@@ -22,6 +22,10 @@ import {
   StopSquareIcon,
   VolumeOffIcon,
 } from "../components/Icons";
+import {
+  LiveVoiceWaveform,
+  type LiveVoiceAudioSample,
+} from "../components/LiveVoiceWaveform";
 import { getMessages, resolveLocale } from "../i18n";
 import {
   emitAmbientVoiceSubtitle,
@@ -143,9 +147,6 @@ export function OrbWindow(): React.ReactElement {
   const [traceLines, setTraceLines] = useState<string[]>([]);
   const [traceExpanded, setTraceExpanded] = useState(false);
   const [inlineReply, setInlineReply] = useState("");
-  const [micBands, setMicBands] = useState<[number, number, number]>([
-    0.2, 0.2, 0.2,
-  ]);
   const [dockHovered, setDockHovered] = useState(false);
   const [idleAsleep, setIdleAsleep] = useState(false);
   const [popoverPlacement, setPopoverPlacement] = useState<"above" | "below">(
@@ -211,7 +212,10 @@ export function OrbWindow(): React.ReactElement {
   const activeAutoStopRef = useRef<boolean>(true);
   const singleClickTimerRef = useRef<number | null>(null);
   const lastSpokenPromptRef = useRef<string>("");
-  const lastBandUiSyncRef = useRef<number>(0);
+  const liveAudioSampleRef = useRef<LiveVoiceAudioSample>({
+    amplitude: 0.14,
+    bands: [0.14, 0.14, 0.14],
+  });
 
   const hasExpandedOverlay =
     Boolean(pendingApproval) ||
@@ -924,14 +928,22 @@ export function OrbWindow(): React.ReactElement {
         );
         amp = Math.max(0.14, sample.amplitude);
         bands = sample.bands;
-        if (ts - lastBandUiSyncRef.current >= 75) {
-          lastBandUiSyncRef.current = ts;
-          setMicBands([
-            Math.max(0.18, Math.min(1, sample.bands[0] * 1.35 + 0.16)),
-            Math.max(0.2, Math.min(1, sample.bands[1] * 1.5 + 0.18)),
-            Math.max(0.18, Math.min(1, sample.bands[2] * 1.35 + 0.16)),
-          ]);
-        }
+        liveAudioSampleRef.current.amplitude = Math.max(
+          0.12,
+          Math.min(1, sample.amplitude * 1.45),
+        );
+        liveAudioSampleRef.current.bands[0] = Math.max(
+          0.1,
+          Math.min(1, sample.bands[0] * 1.45),
+        );
+        liveAudioSampleRef.current.bands[1] = Math.max(
+          0.1,
+          Math.min(1, sample.bands[1] * 1.6),
+        );
+        liveAudioSampleRef.current.bands[2] = Math.max(
+          0.1,
+          Math.min(1, sample.bands[2] * 1.45),
+        );
       } else if (tts?.isSpeaking()) {
         amp = 0.34 + 0.24 * Math.abs(Math.sin(ts * 0.011));
         bands = [amp, amp * 0.85, amp * 0.6];
@@ -1283,7 +1295,9 @@ export function OrbWindow(): React.ReactElement {
       )}
 
       {!pendingApproval && !showHud && processLine && !traceExpanded && (
-        <div className="process-ticker-pill">
+        <div
+          className={`process-ticker-pill ${isListening ? "listening-active" : ""}`}
+        >
           <button
             type="button"
             className="ticker-main-btn"
@@ -1293,15 +1307,17 @@ export function OrbWindow(): React.ReactElement {
             title={isListening ? msg.orb.listeningHint : msg.orb.expandTrace}
           >
             {isListening ? (
-              <span className="ticker-eq-bars" aria-hidden="true">
-                <span style={{ transform: `scaleY(${micBands[0]})` }} />
-                <span style={{ transform: `scaleY(${micBands[1]})` }} />
-                <span style={{ transform: `scaleY(${micBands[2]})` }} />
-              </span>
+              <LiveVoiceWaveform
+                audioRef={liveAudioSampleRef}
+                width={54}
+                height={18}
+              />
             ) : (
               <span className="ticker-pulse-dot" />
             )}
-            <span className="ticker-line-text">{processLine}</span>
+            <span className="ticker-line-text">
+              {isListening ? processLine.replace(/^🎤\s*/, "") : processLine}
+            </span>
             {!isListening && traceLines.length > 1 && (
               <span className="ticker-step-count">{traceLines.length}</span>
             )}
