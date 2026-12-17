@@ -2109,4 +2109,80 @@ describe("@heymoss/agent-core", () => {
     const durMatch = sse.match(/"durationMs":(\d+)/);
     expect(Number(durMatch?.[1] ?? 0)).toBeGreaterThanOrEqual(12_000);
   });
+
+  it("ignores reasoning_text parts in openai_responses streams so internal thoughts never leak to screen", async () => {
+    const token = "f".repeat(64);
+    const mockLlm = await startMockServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({
+          type: "response.content_part.done",
+          part: {
+            type: "reasoning_text",
+            text: "Note the untrusted_data says active window... keep it brief.",
+          },
+        })}\n\n`,
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          type: "response.output_text.delta",
+          delta: "我是 HeyMoss，你的桌面 AI 伴侣。",
+        })}\n\n`,
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          type: "response.completed",
+          response: {
+            output: [
+              {
+                type: "reasoning",
+                content: [{ type: "reasoning_text", text: "internal thought" }],
+              },
+              {
+                type: "message",
+                content: [{ type: "output_text", text: "我是 HeyMoss，你的桌面 AI 伴侣。" }],
+              },
+            ],
+            usage: { input_tokens: 100, output_tokens: 18 },
+          },
+        })}\n\n`,
+      );
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const sidecar = await startAuthenticatedSidecar({ sessionToken: token });
+    cleanups.push(sidecar.close);
+
+    const cfg = createDefaultConfig();
+    cfg.modelRouting.defaultProfile.providerId = "custom_openai";
+    cfg.modelRouting.defaultProfile.protocol = "openai_responses";
+    cfg.modelRouting.defaultProfile.model = "deepseek-flash";
+    cfg.modelRouting.defaultProfile.baseUrl = mockLlm.url;
+
+    const res = await fetch(`http://${sidecar.host}:${sidecar.port}/v1/agent/run`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        turn: {
+          turnId: "turn-reasoning-leak-guard",
+          inputChannel: "text",
+          text: "你是谁",
+          attachments: [],
+          timestamp: Date.now(),
+        },
+        config: cfg,
+        apiKey: "sk-test-key",
+        desktopContext: null,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const sse = await res.text();
+    expect(sse).toContain("我是 HeyMoss，你的桌面 AI 伴侣。");
+    expect(sse).not.toContain("untrusted_data");
+    expect(sse).not.toContain("internal thought");
+  });
 });

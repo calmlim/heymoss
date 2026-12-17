@@ -2624,4 +2624,143 @@ mod perception_tests {
         assert_eq!(resolve_tray_labels("ja-JP").quit, "HeyMoss を終了");
         assert_eq!(resolve_tray_labels("zh-CN").quit, "退出 HeyMoss");
     }
+
+    #[test]
+    fn every_configured_window_has_capability_permission() {
+        let tauri_conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json"))
+                .expect("valid tauri.conf.json");
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json"))
+                .expect("valid capabilities/default.json");
+
+        let allowed: std::collections::HashSet<String> = capability["windows"]
+            .as_array()
+            .expect("capabilities windows array")
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+
+        let configured = tauri_conf["app"]["windows"]
+            .as_array()
+            .expect("tauri app.windows array");
+        assert!(!configured.is_empty());
+
+        for win in configured {
+            let label = win["label"].as_str().expect("window label");
+            assert!(
+                allowed.contains(label),
+                "Window '{label}' is missing from capabilities/default.json and would be blocked by Tauri v2 ACL"
+            );
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "live local E2E diagnostic sending a real turn through local config, encrypted vault, and Sidecar"]
+    async fn live_e2e_sidecar_turn_diagnostic() {
+        let cfg = config_file_path()
+            .map(|p| load_config_from_path(&p))
+            .unwrap_or_default();
+        let platform = platform::create_desktop_platform();
+        let provider_id = cfg.model_routing.default_profile.provider_id.clone();
+        let secret_mode = SecretStorageMode::from_config_str(&cfg.secret_storage_mode);
+        let api_key = security::secret_store::load_api_key(&*platform, secret_mode, &provider_id)
+            .expect("vault read should succeed");
+        eprintln!(
+            "[E2E] provider_id={}, model={}, protocol={:?}, api_key_present={}",
+            provider_id,
+            cfg.model_routing.default_profile.model,
+            cfg.model_routing.default_profile.protocol,
+            api_key.as_ref().is_some_and(|k| !k.is_empty())
+        );
+        assert!(
+            api_key.as_ref().is_some_and(|k| !k.is_empty()),
+            "API key must be loaded from migrated vault"
+        );
+
+        let token = generate_session_token();
+        let sidecar = SidecarManager::new(token.clone());
+        let endpoint = sidecar.get_or_spawn().await.expect("sidecar spawn");
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(12))
+            .build()
+            .unwrap();
+
+        let mut turn = UserTurnPayload {
+            turn_id: "e2e-diag-1".into(),
+            input_channel: "text".into(),
+            text: "你是谁".into(),
+            attachments: Vec::new(),
+            timestamp: now_unix_ms(),
+            override_execution_mode: None,
+        };
+        let desktop_ctx = collect_desktop_context_and_optional_screen(&*platform, &cfg, &mut turn);
+
+        let res = client
+            .post(format!("{}/v1/agent/run", endpoint.base_url()))
+            .header("Authorization", format!("Bearer {token}"))
+            .json(&serde_json::json!({
+                "turn": turn,
+                "config": cfg,
+                "apiKey": api_key,
+                "history": [],
+                "desktopContext": desktop_ctx
+            }))
+            .send()
+            .await
+            .expect("sidecar /v1/agent/run request");
+
+        let status = res.status();
+        eprintln!("[E2E] HTTP status={status}");
+        if !status.is_success() {
+            let err_body = res.text().await.unwrap_or_default();
+            sidecar.emergency_stop().await;
+            panic!("sidecar returned error status {status}: {err_body}");
+        }
+
+        let mut events = Vec::new();
+        let mut stream = res.bytes_stream();
+        let mut buf = String::new();
+        while let Some(chunk) = stream.next().await {
+            let bytes = chunk.expect("chunk");
+            buf.push_str(&String::from_utf8_lossy(&bytes));
+            while let Some(pos) = buf.find('\n') {
+                let line = buf[..pos].trim().to_string();
+                buf = buf[pos + 1..].to_string();
+                if let Some(payload) = line.strip_prefix("data: ") {
+                    eprintln!("[E2E EVENT] {payload}");
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(payload) {
+                        events.push(v);
+                    }
+                }
+            }
+        }
+        sidecar.emergency_stop().await;
+
+        let has_stage_or_delta = events.iter().any(|e| {
+            let t = e.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            (t == "stage_present"
+                && !e
+                    .pointer("/presentation/content")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .is_empty())
+                || (t == "delta"
+                    && !e
+                        .get("text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .is_empty())
+        });
+        let has_done = events
+            .iter()
+            .any(|e| e.get("type").and_then(|v| v.as_str()) == Some("done"));
+        assert!(
+            has_stage_or_delta,
+            "Expected non-empty stage_present or delta event, got {events:?}"
+        );
+        assert!(has_done, "Expected done event, got {events:?}");
+    }
 }

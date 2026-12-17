@@ -80,7 +80,9 @@ impl SidecarManager {
             .spawn()
             .map_err(|e| format!("Failed to spawn Agent Core sidecar (node): {e}"))?;
 
-        if let Some(mut stdin) = child.stdin.take() {
+        // Keep stdin pipe open after flushing the one-time token so the Node sidecar
+        // automatically detects parent process termination via stdin EOF (zero orphan processes).
+        if let Some(stdin) = child.stdin.as_mut() {
             stdin
                 .write_all(format!("{}\n", self.session_token).as_bytes())
                 .await

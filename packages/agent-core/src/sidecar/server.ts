@@ -55,7 +55,9 @@ const ChatRequestBodySchema = z.object({
   config: HeyMossConfigSchema,
   apiKey: OptionalApiKeySchema,
   decisionPlaneApiKey: OptionalApiKeySchema,
-  desktopContext: DesktopContextSnapshotSchema.optional(),
+  desktopContext: DesktopContextSnapshotSchema.nullish().transform(
+    (v) => v ?? undefined,
+  ),
   hostBridgeUrl: z.string().nullish(),
   history: z
     .array(

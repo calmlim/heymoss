@@ -507,6 +507,7 @@ async function* streamOpenAiResponses(
       if (
         !emittedDelta &&
         part &&
+        part.type === "output_text" &&
         typeof part.text === "string" &&
         part.text.length > 0
       ) {
@@ -614,7 +615,9 @@ async function* streamOpenAiResponses(
           typeof resp.output_text === "string" ? resp.output_text : "";
         if (!fallbackText && Array.isArray(resp.output)) {
           fallbackText = resp.output
+            .filter((item) => item.type === "message")
             .flatMap((item) => item.content ?? [])
+            .filter((part) => part.type === "output_text")
             .map((part) => (typeof part.text === "string" ? part.text : ""))
             .join("");
         }

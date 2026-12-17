@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capability for HeyMoss desktop windows",
-  "windows": ["orb", "command-bar", "pip-stage", "settings", "action-overlay"],
+  "windows": ["orb", "command-bar", "pip-stage", "settings", "action-overlay", "ambient-stage"],
   "permissions": [
     "core:default",
     "core:event:default",
