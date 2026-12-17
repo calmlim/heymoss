@@ -437,7 +437,7 @@ export function SettingsWindow(): React.ReactElement {
           <BrandWispMark size={24} />
           <div>
             <div className="brand-title">HeyMoss</div>
-            <div className="brand-sub">HeyMoss</div>
+            <div className="brand-sub">Ambient AI</div>
           </div>
         </div>
 

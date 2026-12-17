@@ -37,7 +37,7 @@ use super::traits::{
     InstalledAppInfo, MediaAction, MouseButton, OcrScreenResult, OcrTextBlock, PermissionManager,
     PermissionStatus, PlatformError, PlatformResult, PrivacyMonitor, ScreenPerceptionProvider,
     SecretProtectionProvider, SpeechRecognizerProvider, SpeechTranscriptionResult,
-    SystemPermissionCheck, UiTreeNode, UiTreeSnapshot,
+    SystemPermissionCheck, TrayIconStyle, UiTreeNode, UiTreeSnapshot,
 };
 
 #[cfg(target_os = "macos")]
@@ -2762,6 +2762,10 @@ impl SecretProtectionProvider for MacOsPlatform {
 impl DesktopPlatform for MacOsPlatform {
     fn platform_name(&self) -> &'static str {
         "macos"
+    }
+
+    fn preferred_tray_icon_style(&self) -> TrayIconStyle {
+        TrayIconStyle::MonochromeTemplate
     }
 }
 

@@ -478,6 +478,14 @@ pub trait SecretProtectionProvider: Send + Sync {
     fn harden_secret_file_permissions(&self, path: &std::path::Path) -> PlatformResult<()>;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayIconStyle {
+    /// Monochrome alpha-mask template icon (adapts automatically to light/dark OS menu bar).
+    MonochromeTemplate,
+    /// Full-color crisp icon (standard system tray panels).
+    FullColor,
+}
+
 pub trait DesktopPlatform:
     FocusTracker
     + PrivacyMonitor
@@ -492,4 +500,8 @@ pub trait DesktopPlatform:
     + Sync
 {
     fn platform_name(&self) -> &'static str;
+
+    fn preferred_tray_icon_style(&self) -> TrayIconStyle {
+        TrayIconStyle::FullColor
+    }
 }

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useId } from "react";
 
 interface IconProps {
   size?: number;
@@ -147,23 +147,34 @@ export const CheckIcon = ({ size = 13, className }: IconProps) => (
   </svg>
 );
 
-export const BrandWispMark = ({ size = 22 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden>
-    <defs>
-      <radialGradient id="mw-body" cx="38%" cy="30%" r="72%">
-        <stop offset="0%" stopColor="#A6C4D8" />
-        <stop offset="48%" stopColor="#3B485A" />
-        <stop offset="100%" stopColor="#161B24" />
-      </radialGradient>
-    </defs>
-    <path
-      d="M16 4C10.5 4 7.8 8.2 7.8 14.2c0 2.6-.7 5.2-1.8 6.8 1.5.7 3.1.4 4.1 1.6 1.1 1.3 1.4 3.4 2.5 3.4 1.3 0 1.8-1.9 3.4-1.9s2.1 2.2 3.4 2.2c1.1 0 1.6-2.2 2.7-3.5 1-1.2 2.4-1 3.9-1.8-1.1-1.6-1.8-4.2-1.8-6.8C24.2 8.2 21.5 4 16 4Z"
-      fill="url(#mw-body)"
-      stroke="#B9E2F8"
-      strokeOpacity="0.65"
-      strokeWidth="1.2"
-    />
-    <rect x="11.7" y="11.5" width="2.6" height="4.8" rx="1.3" fill="#F4FAFF" />
-    <rect x="17.7" y="11.5" width="2.6" height="4.8" rx="1.3" fill="#F4FAFF" />
-  </svg>
-);
+export const BrandWispMark = ({ size = 22 }: { size?: number }) => {
+  const uid = useId().replace(/:/g, "");
+  const bodyId = `heymoss-wisp-body-${uid}`;
+  const eyesId = `heymoss-wisp-eyes-${uid}`;
+  return (
+    <svg width={size} height={size} viewBox="0 0 512 512" fill="none" aria-hidden>
+      <defs>
+        <linearGradient id={bodyId} x1="256" y1="44" x2="256" y2="468" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#1A242E" />
+          <stop offset="55%" stopColor="#0E141A" />
+          <stop offset="100%" stopColor="#090D11" />
+        </linearGradient>
+        <linearGradient id={eyesId} x1="152" y1="180" x2="360" y2="282" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2FD19D" />
+          <stop offset="48%" stopColor="#3CD4B1" />
+          <stop offset="100%" stopColor="#61DDE6" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M 256 44 C 360 44, 438 118, 438 220 L 438 424 C 438 446, 424 458, 406 458 C 383 458, 366 428, 338 428 C 310 428, 288 466, 256 466 C 224 466, 202 428, 174 428 C 146 428, 129 458, 106 458 C 88 458, 74 446, 74 424 L 74 220 C 74 118, 152 44, 256 44 Z"
+        fill={`url(#${bodyId})`}
+        stroke="#67E8F9"
+        strokeOpacity="0.28"
+        strokeWidth="12"
+        strokeLinejoin="round"
+      />
+      <rect x="152" y="182" width="66" height="98" rx="33" fill={`url(#${eyesId})`} />
+      <rect x="294" y="182" width="66" height="98" rx="33" fill={`url(#${eyesId})`} />
+    </svg>
+  );
+};

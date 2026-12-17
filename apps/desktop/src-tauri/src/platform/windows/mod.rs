@@ -30,7 +30,7 @@ use super::traits::{
     InstalledAppInfo, MediaAction, MouseButton, OcrScreenResult, OcrTextBlock, PermissionManager,
     PermissionStatus, PlatformError, PlatformResult, PrivacyMonitor, ScreenPerceptionProvider,
     SecretProtectionProvider, SpeechRecognizerProvider, SpeechTranscriptionResult,
-    SystemPermissionCheck, UiTreeSnapshot,
+    SystemPermissionCheck, TrayIconStyle, UiTreeSnapshot,
 };
 
 #[cfg(target_os = "windows")]
@@ -1542,5 +1542,9 @@ impl SecretProtectionProvider for WindowsPlatform {
 impl DesktopPlatform for WindowsPlatform {
     fn platform_name(&self) -> &'static str {
         "windows"
+    }
+
+    fn preferred_tray_icon_style(&self) -> TrayIconStyle {
+        TrayIconStyle::FullColor
     }
 }
