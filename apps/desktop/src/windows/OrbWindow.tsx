@@ -357,13 +357,10 @@ export function OrbWindow(): React.ReactElement {
 
           if (wasSteering) {
             const disposition = classifySteeringIntent(finalText);
+            lastSpokenPromptRef.current = finalText;
             setShowHud(false);
             setTraceExpanded(false);
-            setProcessLine(
-              disposition === "abort"
-                ? curT.abortedLabel
-                : curT.steeredLabel(finalText.slice(0, 48)),
-            );
+            setProcessLine(`🎤 ${finalText}`);
             setTraceLines((prev) => [
               ...prev.slice(-14),
               disposition === "abort"
@@ -401,7 +398,7 @@ export function OrbWindow(): React.ReactElement {
                 // Seamlessly continue as a fresh contextual turn so speech is never lost
                 isTaskBusyRef.current = true;
                 setOrbState("thinking");
-                setProcessLine(curT.thinkingLabel);
+                setProcessLine(`🎤 ${finalText}`);
                 await submitUserTurn(voiceTurn, []);
               } catch (err) {
                 setOrbState("idle");
@@ -416,13 +413,11 @@ export function OrbWindow(): React.ReactElement {
 
           isTaskBusyRef.current = true;
           lastSpokenPromptRef.current = finalText;
-          const shortSpoken =
-            finalText.length > 26 ? `${finalText.slice(0, 26)}…` : finalText;
           setOrbState("thinking");
           setShowHud(false);
           setTraceExpanded(false);
           setTraceLines([`🎤 ${finalText}`]);
-          setProcessLine(`🎤 「${shortSpoken}」 · ${curT.thinkingLabel}`);
+          setProcessLine(`🎤 ${finalText}`);
           void submitUserTurn(voiceTurn, []).catch((err) => {
             isTaskBusyRef.current = false;
             setOrbState("idle");
@@ -667,15 +662,19 @@ export function OrbWindow(): React.ReactElement {
               });
             }
           } else if (evt.type === "stage_narration") {
-            // Keep live execution status in the Orb's own top capsule; when synthesizing
-            // the final answer after tools complete, gently shift from scanning radar to thinking.
+            // Keep voice capsule clean (only user's recognized speech); store narration in trace.
             if (
               evt.text.includes("正在整理结果") ||
               evt.text.includes("Synthesizing")
             ) {
               setOrbState("thinking");
             }
-            setProcessLine(evt.text);
+            const keepVoiceTranscriptOnly =
+              lastTurnChannelRef.current === "voice" &&
+              Boolean(lastSpokenPromptRef.current);
+            if (!keepVoiceTranscriptOnly) {
+              setProcessLine(evt.text);
+            }
             setTraceLines((prev) => [...prev.slice(-14), `⋯ ${evt.text}`]);
           } else if (evt.type === "stage_present") {
             if (useAmbientCanvas) {
@@ -694,9 +693,14 @@ export function OrbWindow(): React.ReactElement {
               .map(([k, v]) => `${k}=${v}`)
               .join(" ");
             const entry = `⚡ ${evt.toolName}${paramPreview ? ` (${paramPreview})` : ""}`;
-            // Keep thinking/execution tucked in the Orb's top capsule
+            // Keep voice capsule showing only recognized user speech; show tool activity only for text turns
             setShowHud(false);
-            setProcessLine(entry);
+            const keepVoiceTranscriptOnly =
+              lastTurnChannelRef.current === "voice" &&
+              Boolean(lastSpokenPromptRef.current);
+            if (!keepVoiceTranscriptOnly) {
+              setProcessLine(entry);
+            }
             setTraceLines((prev) => [...prev.slice(-14), entry]);
             if (evt.toolName.startsWith("browser.")) {
               void openDesktopWindow("pip-stage");
@@ -722,7 +726,12 @@ export function OrbWindow(): React.ReactElement {
             const prefix = evt.ok ? "✓" : "✕";
             const oneLine = evt.summary.replace(/\s+/g, " ").trim().slice(0, 96);
             lastToolOutcomeRef.current = `${prefix} ${evt.toolName}: ${evt.summary.slice(0, 220)}`;
-            setProcessLine(`${prefix} ${evt.toolName} · ${oneLine}`);
+            const keepVoiceTranscriptOnly =
+              lastTurnChannelRef.current === "voice" &&
+              Boolean(lastSpokenPromptRef.current);
+            if (!keepVoiceTranscriptOnly) {
+              setProcessLine(`${prefix} ${evt.toolName} · ${oneLine}`);
+            }
             setTraceLines((prev) => [
               ...prev.slice(-14),
               `${prefix} ${evt.toolName}: ${evt.summary.slice(0, 200)}`,
@@ -742,13 +751,11 @@ export function OrbWindow(): React.ReactElement {
                 ? lastSpokenPromptRef.current
                 : "";
             if (spoken) {
-              const shortSpoken =
-                spoken.length > 26 ? `${spoken.slice(0, 26)}…` : spoken;
               setTraceLines([
                 `🎤 ${spoken}`,
                 `→ ${evt.modelUsed} (${evt.target})`,
               ]);
-              setProcessLine(`🎤 「${shortSpoken}」 · ${evt.modelUsed}`);
+              setProcessLine(`🎤 ${spoken}`);
             } else {
               setTraceLines([`→ ${evt.modelUsed} (${evt.target})`]);
               setProcessLine(msgRef.current.orb.thinkingLabel);
@@ -773,22 +780,12 @@ export function OrbWindow(): React.ReactElement {
               rawAnswerStreamRef.current += evt.text;
             }
 
-            const { thinking, answer, inThink } = splitThinkingAndAnswer(
+            const { thinking, answer } = splitThinkingAndAnswer(
               rawAnswerStreamRef.current,
             );
             if (thinking) {
-              const latestThought = thinking
-                .split(/\r?\n/)
-                .map((s) => s.trim())
-                .filter(Boolean)
-                .slice(-1)[0];
-              if (inThink) {
-                setProcessLine(
-                  latestThought
-                    ? `💭 ${latestThought.slice(0, 64)}`
-                    : msgRef.current.orb.thinkingLabel,
-                );
-              }
+              // Keep internal LLM reasoning exclusively inside the expandable trace drawer,
+              // never leaking into the voice/status capsule.
               setTraceLines((prev) => {
                 const withoutOldThink = prev.filter((l) => !l.startsWith("💭 "));
                 return [...withoutOldThink.slice(-12), `💭 ${thinking.slice(0, 600)}`];

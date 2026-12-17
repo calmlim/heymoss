@@ -2185,4 +2185,71 @@ describe("@heymoss/agent-core", () => {
     expect(sse).not.toContain("untrusted_data");
     expect(sse).not.toContain("internal thought");
   });
+
+  it("propagates autonomous surfaceOpacity and alwaysOnTop controls from hud_present", async () => {
+    const token = "g".repeat(64);
+    const mockLlm = await startMockServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_hud_opacity",
+                    type: "function",
+                    function: {
+                      name: "hud_present",
+                      arguments: JSON.stringify({
+                        style: "canvas_text",
+                        surfaceOpacity: 0,
+                        alwaysOnTop: false,
+                        position: "center",
+                        content: "纯透明悬浮展示\n\n不遮挡也不强制置顶。",
+                        durationMs: 9000,
+                      }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        })}\n\n`,
+      );
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const sidecar = await startAuthenticatedSidecar({ sessionToken: token });
+    cleanups.push(sidecar.close);
+
+    const cfg = createDefaultConfig();
+    cfg.modelRouting.defaultProfile.baseUrl = mockLlm.url;
+
+    const res = await fetch(`http://${sidecar.host}:${sidecar.port}/v1/chat/stream`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        turn: {
+          turnId: "turn-hud-opacity",
+          inputChannel: "text",
+          text: "透明展示一段参考文字，不要置顶",
+          attachments: [],
+          timestamp: Date.now(),
+        },
+        config: cfg,
+        apiKey: "sk-opacity-test",
+      }),
+    });
+    expect(res.status).toBe(200);
+    const sse = await res.text();
+    expect(sse).toContain('"style":"canvas_text"');
+    expect(sse).toContain('"surfaceOpacity":0');
+    expect(sse).toContain('"alwaysOnTop":false');
+  });
 });

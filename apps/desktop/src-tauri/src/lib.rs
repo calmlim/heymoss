@@ -439,10 +439,16 @@ struct AmbientStagePlacement {
     focus: bool,
     #[serde(default)]
     click_through: bool,
+    #[serde(default = "default_stage_always_on_top")]
+    always_on_top: bool,
 }
 
 fn default_stage_pos() -> String {
     "center".into()
+}
+
+fn default_stage_always_on_top() -> bool {
+    true
 }
 
 fn show_ambient_stage_window(
@@ -506,15 +512,17 @@ fn show_ambient_stage_window(
         };
 
         let _ = win.set_shadow(false);
+        let _ = win.set_always_on_top(placement.always_on_top || is_full_canvas);
         let _ = win.set_ignore_cursor_events(effective_click_through);
         let _ = win.set_focusable(!effective_click_through);
         let _ = win.set_size(Size::Logical(LogicalSize::new(stage_w, stage_h)));
         let _ = win.set_position(Position::Logical(LogicalPosition::new(target_x, target_y)));
-        let _ = win.set_visible_on_all_workspaces(true);
+        let _ = win.set_visible_on_all_workspaces(placement.always_on_top || is_full_canvas);
         if !only_if_visible {
             let _ = win.show();
         }
-        // Re-assert cursor pass-through after show/resize on macOS
+        // Re-assert cursor pass-through & always-on-top after show/resize on macOS
+        let _ = win.set_always_on_top(placement.always_on_top || is_full_canvas);
         let _ = win.set_ignore_cursor_events(effective_click_through);
         if !only_if_visible && placement.focus && !effective_click_through {
             let _ = win.set_focus();

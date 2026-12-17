@@ -276,6 +276,10 @@ export const AmbientStageDirectiveSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
     .optional(),
+  /** Optional surface background opacity (0 = pure transparent frameless text, 0.25-0.48 = airy frosted glass, max 0.85) */
+  surfaceOpacity: z.number().min(0).max(0.85).optional(),
+  /** Whether the projection window stays pinned above all other desktop windows (defaults to true; set false for background reading) */
+  alwaysOnTop: z.boolean().default(true),
   /** Optional subtle dim backdrop opacity (0 = pure transparent over desktop, up to 0.65) */
   backdropDim: z.number().min(0).max(0.65).default(0),
 });

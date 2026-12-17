@@ -60,6 +60,7 @@ function stripThinkingTags(raw: string): string {
 function normalizeVisualStyle(
   style: AmbientHudStyle,
   content?: string,
+  explicitSurfaceOpacity?: number,
 ): "pill" | "canvas_text" | "editorial" | "toast" {
   const txt = (content ?? "").trim();
   const isRichOrLong =
@@ -67,8 +68,13 @@ function normalizeVisualStyle(
     /^#{1,4}\s/m.test(txt) ||
     /^\s*[-*•\d]+[.)]?\s/m.test(txt) ||
     txt.includes("```") ||
-    txt.length > 96;
-  if (isRichOrLong && (style === "canvas_text" || style === "subtitle" || style === "pill" || style === "toast")) {
+    txt.length > 110;
+  // Respect explicit transparent `surfaceOpacity` chosen autonomously by HeyMoss
+  if (
+    isRichOrLong &&
+    explicitSurfaceOpacity === undefined &&
+    (style === "canvas_text" || style === "subtitle" || style === "pill" || style === "toast")
+  ) {
     return "editorial";
   }
   if (style === "subtitle") return "canvas_text";
@@ -93,6 +99,8 @@ function buildPreviewPresentation(demo: string | null): AmbientStageDirective | 
       content: "听到了，已为你打开网易云音乐并开始播放。",
       durationMs: 4800,
       autoDismiss: true,
+      surfaceOpacity: 0.56,
+      alwaysOnTop: true,
       backdropDim: 0,
     };
   }
@@ -108,6 +116,8 @@ function buildPreviewPresentation(demo: string | null): AmbientStageDirective | 
         "已总结完当前页面\n\nHeyMoss 现已支持零 Python 原生 OCR 与全屏空间文字投影。",
       durationMs: 7500,
       autoDismiss: true,
+      surfaceOpacity: 0,
+      alwaysOnTop: true,
       backdropDim: 0,
     };
   }
@@ -124,6 +134,8 @@ function buildPreviewPresentation(demo: string | null): AmbientStageDirective | 
         "这是一个跨平台桌面 AI 伴侣核心仓库：\n\n- **原生感知闭环**：直接读取主浏览器正文与全屏 Vision OCR 坐标\n- **无界空间输出**：结果直接以大字铺在屏幕上，默认零弹窗边框\n- **外发硬确认**：发邮件与删文件前始终在中央核对真实参数",
       durationMs: 14000,
       autoDismiss: true,
+      surfaceOpacity: 0,
+      alwaysOnTop: true,
       backdropDim: 0.42,
     };
   }
@@ -139,6 +151,8 @@ function buildPreviewPresentation(demo: string | null): AmbientStageDirective | 
         "### HeyMoss 架构要点\n\n- `apps/desktop`：Tauri v2 + macOS / Windows 隔离层\n- `packages/agent-core`：Tool-First 循环 + MCP 动态连接池\n- `packages/security-guard`：三色策略 + 不可伪造参数硬确认\n\n> 需要我继续翻看最近 Commit 还是整理成邮件草稿？",
       durationMs: demo === "editorial_hover" ? 0 : 12000,
       autoDismiss: demo !== "editorial_hover",
+      surfaceOpacity: 0.36,
+      alwaysOnTop: true,
       backdropDim: 0,
     };
   }
@@ -151,6 +165,8 @@ function buildPreviewPresentation(demo: string | null): AmbientStageDirective | 
     content: "已完成操作。",
     durationMs: 5200,
     autoDismiss: true,
+    surfaceOpacity: 0,
+    alwaysOnTop: true,
     backdropDim: 0,
   };
 }
@@ -200,6 +216,9 @@ export function AmbientStageWindow(): React.ReactElement {
   const [pinned, setPinned] = useState<boolean>(
     () => previewDemo === "editorial_hover",
   );
+  const [manualTopOverride, setManualTopOverride] = useState<boolean | null>(
+    null,
+  );
   const [hovered, setHovered] = useState<boolean>(
     () => previewDemo === "editorial_hover",
   );
@@ -238,6 +257,7 @@ export function AmbientStageWindow(): React.ReactElement {
       setTraceOpen(false);
       setReplyOpen(false);
       setIsErrorStage(false);
+      setManualTopOverride(null);
       setFadingOut(false);
       setRemainingMs(0);
       stageWindowShownRef.current = false;
@@ -298,6 +318,8 @@ export function AmbientStageWindow(): React.ReactElement {
             content: notice,
             durationMs: 4200,
             autoDismiss: true,
+            surfaceOpacity: 0.56,
+            alwaysOnTop: true,
             backdropDim: 0,
           };
           setPresentation(dir);
@@ -376,6 +398,7 @@ export function AmbientStageWindow(): React.ReactElement {
             const vs = normalizeVisualStyle(
               evt.presentation.style,
               evt.presentation.content,
+              evt.presentation.surfaceOpacity,
             );
             const clickThrough =
               effectivePos === "full_canvas" ||
@@ -406,6 +429,7 @@ export function AmbientStageWindow(): React.ReactElement {
               durationMs: safeAutoDismiss ? safeDuration : 0,
             };
             setPinned(!safeAutoDismiss || safeDuration === 0);
+            setManualTopOverride(null);
             setPresentation(normalizedPres);
             setRemainingMs(safeAutoDismiss ? safeDuration : 0);
           } else if (evt.type === "delta") {
@@ -444,6 +468,8 @@ export function AmbientStageWindow(): React.ReactElement {
                   content: fallbackText,
                   durationMs: dur,
                   autoDismiss: true,
+                  surfaceOpacity: isShort ? 0.56 : isRichOrLong ? 0.36 : 0,
+                  alwaysOnTop: true,
                   backdropDim: 0,
                 });
                 setRemainingMs(dur);
@@ -464,6 +490,8 @@ export function AmbientStageWindow(): React.ReactElement {
               content: evt.message,
               durationMs: 0,
               autoDismiss: false,
+              surfaceOpacity: 0.52,
+              alwaysOnTop: true,
               backdropDim: 0,
             });
             setRemainingMs(0);
@@ -540,8 +568,31 @@ export function AmbientStageWindow(): React.ReactElement {
       : (presentation?.position ?? "center");
 
   const visualStyle = presentation
-    ? normalizeVisualStyle(presentation.style, presentation.content)
+    ? normalizeVisualStyle(
+        presentation.style,
+        presentation.content,
+        presentation.surfaceOpacity,
+      )
     : "editorial";
+
+  const effectiveSurfaceOpacity =
+    presentation?.surfaceOpacity !== undefined
+      ? Math.max(0, Math.min(0.85, presentation.surfaceOpacity))
+      : visualStyle === "canvas_text"
+        ? 0
+        : visualStyle === "editorial"
+          ? 0.36
+          : 0.56;
+
+  const isFramelessSurface = effectiveSurfaceOpacity <= 0.02;
+
+  const effectiveAlwaysOnTop = pendingApproval
+    ? true
+    : manualTopOverride !== null
+      ? manualTopOverride
+      : pinned
+        ? true
+        : (presentation?.alwaysOnTop ?? true);
 
   const isClickThroughMode =
     !pendingApproval &&
@@ -576,6 +627,7 @@ export function AmbientStageWindow(): React.ReactElement {
         position: "full_canvas",
         focus: false,
         clickThrough: true,
+        alwaysOnTop: true,
       });
       return;
     }
@@ -643,7 +695,7 @@ export function AmbientStageWindow(): React.ReactElement {
       const measured = computeBounds(allowShow);
       if (!measured) return;
       const { desiredW, desiredH } = measured;
-      const key = `${effectivePosition}:${presentation?.nx ?? ""}:${presentation?.ny ?? ""}:${isClickThroughMode ? 1 : 0}:${pendingApproval ? 1 : 0}`;
+      const key = `${effectivePosition}:${presentation?.nx ?? ""}:${presentation?.ny ?? ""}:${isClickThroughMode ? 1 : 0}:${pendingApproval ? 1 : 0}:${effectiveAlwaysOnTop ? 1 : 0}`;
       if (
         !allowShow &&
         Math.abs(desiredW - lastW) < 6 &&
@@ -663,6 +715,7 @@ export function AmbientStageWindow(): React.ReactElement {
         heightPx: desiredH,
         focus: Boolean(pendingApproval),
         clickThrough: isClickThroughMode,
+        alwaysOnTop: effectiveAlwaysOnTop,
       };
       if (allowShow || !stageWindowShownRef.current) {
         stageWindowShownRef.current = true;
@@ -697,6 +750,7 @@ export function AmbientStageWindow(): React.ReactElement {
     };
   }, [
     effectivePosition,
+    effectiveAlwaysOnTop,
     isClickThroughMode,
     fadingOut,
     pendingApproval,
@@ -770,6 +824,10 @@ export function AmbientStageWindow(): React.ReactElement {
       style={
         {
           "--stage-accent": accentColor,
+          "--stage-surface-opacity": String(effectiveSurfaceOpacity),
+          "--stage-surface-hover-opacity": String(
+            Math.min(0.68, effectiveSurfaceOpacity + 0.14),
+          ),
           ...(customTextColor ? { "--stage-text-color": customTextColor } : {}),
           background:
             backdropDim > 0.01
@@ -889,7 +947,13 @@ export function AmbientStageWindow(): React.ReactElement {
               <button
                 type="button"
                 className={`spatial-micro-btn ${pinned ? "active" : ""}`}
-                onClick={() => setPinned((p) => !p)}
+                onClick={() => {
+                  setPinned((wasPinned) => {
+                    const nextPinned = !wasPinned;
+                    setManualTopOverride(nextPinned);
+                    return nextPinned;
+                  });
+                }}
                 title={msg.stage.pinHint}
               >
                 <PinIcon size={12} />
@@ -944,7 +1008,9 @@ export function AmbientStageWindow(): React.ReactElement {
 
             {/* Mode B: Pure Transparent Frameless Typography Directly on Desktop */}
             {visualStyle === "canvas_text" && (
-              <div className="spatial-canvas-text">
+              <div
+                className={`spatial-canvas-text ${isFramelessSurface ? "surface-frameless" : ""}`}
+              >
                 {presentation.title && (
                   <div className="spatial-canvas-kicker">{presentation.title}</div>
                 )}
@@ -965,9 +1031,11 @@ export function AmbientStageWindow(): React.ReactElement {
               </div>
             )}
 
-            {/* Mode C: Borderless Clean Reading Block (Zero Header/Footer Chrome) */}
+            {/* Mode C: Airy Translucent Reading Projection (Zero Header/Footer Chrome) */}
             {visualStyle === "editorial" && (
-              <div className="spatial-editorial-sheet">
+              <div
+                className={`spatial-editorial-sheet ${isFramelessSurface ? "surface-frameless" : ""}`}
+              >
                 {presentation.title && (
                   <div className="spatial-editorial-title">{presentation.title}</div>
                 )}

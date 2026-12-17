@@ -141,6 +141,7 @@ export interface AmbientStagePlacement {
   heightPx?: number;
   focus?: boolean;
   clickThrough?: boolean;
+  alwaysOnTop?: boolean;
 }
 
 export async function showAmbientStage(

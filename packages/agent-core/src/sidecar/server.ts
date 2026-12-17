@@ -997,6 +997,8 @@ export async function startAuthenticatedSidecar(options: {
               content: hit.action.reply,
               durationMs: 4200,
               autoDismiss: true,
+              surfaceOpacity: 0.56,
+              alwaysOnTop: true,
               backdropDim: 0,
             },
           });
@@ -1139,6 +1141,8 @@ export async function startAuthenticatedSidecar(options: {
             content: sandboxMsg,
             durationMs: 0,
             autoDismiss: false,
+            surfaceOpacity: 0.42,
+            alwaysOnTop: true,
             backdropDim: 0,
           },
         });

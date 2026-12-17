@@ -435,7 +435,7 @@ const HUD_TOOLS: LlmToolDefinition[] = [
   {
     name: "hud_present",
     description:
-      "Project final text output directly onto the user's screen (Skydive-style frameless spatial typography with zero chrome until hovered). You have full autonomous control over style, screen placement/coordinates, typography scale, color, alignment, backdrop dim, and auto-dismiss timing.",
+      "Project final text output directly onto the user's screen (Skydive-style airy transparent typography with zero chrome until hovered). You have full autonomous control over style, background translucency (surfaceOpacity), always-on-top window layering (alwaysOnTop), screen placement/coordinates, typography scale, color, alignment, backdrop dim, and auto-dismiss timing.",
     parameters: {
       type: "object",
       properties: {
@@ -443,7 +443,7 @@ const HUD_TOOLS: LlmToolDefinition[] = [
           type: "string",
           enum: ["pill", "canvas_text", "editorial", "toast", "subtitle", "spotlight"],
           description:
-            "pill = Skydive crisp black pill + dot for 1-line replies; canvas_text = pure transparent frameless big typography directly over the desktop (zero box); editorial = borderless dark reading block for Markdown lists/code; toast = ultra-light notice.",
+            "pill = Skydive translucent dark pill + dot for 1-line replies; canvas_text = pure transparent frameless big typography directly over the desktop (zero box); editorial = airy frosted-glass borderless reading overlay for Markdown lists/code; toast = ultra-light notice.",
         },
         tone: {
           type: "string",
@@ -508,6 +508,16 @@ const HUD_TOOLS: LlmToolDefinition[] = [
         textColorHex: {
           type: "string",
           description: "Optional custom #RRGGBB text color for canvas_text.",
+        },
+        surfaceOpacity: {
+          type: "number",
+          description:
+            "Background surface opacity in [0, 0.85]: 0 = 100% transparent frameless floating text (Skydive pure canvas); 0.25-0.44 = airy frosted glass (default for multi-line editorial); avoid heavy opaque boxes.",
+        },
+        alwaysOnTop: {
+          type: "boolean",
+          description:
+            "Whether this overlay floats above all other windows (default true for live subtitles/short replies; set false for long reference reading so it yields cleanly when the user clicks another app).",
         },
         backdropDim: {
           type: "number",
@@ -598,7 +608,7 @@ const NATIVE_AGENT_SYSTEM_PROMPT = [
   "Media & Clipboard: use desktop_media_control for play/pause/next/previous/volume; use desktop_clipboard_read / desktop_clipboard_write when copying/pasting structured text.",
   "Irreversible external actions (sending emails/messages, deleting files): you may invoke the appropriate tool (e.g. Mail/MCP/script); HeyMoss's security guard will automatically present an unforgeable confirmation bar to the user before execution.",
   "Batching & focus: you may batch 1-4 sequential tool calls per turn. Emit tool calls cleanly WITHOUT outputting internal English chain-of-thought.",
-  "Ambient spatial output: once done, reply concisely in the user's language (Markdown supported). HeyMoss automatically projects your final text reply onto the screen using the optimal high-contrast layout (crisp pill for 1-line acks, frameless typography for short lines, clean borderless dark reading block for multi-item summaries). You ONLY need to call `hud_present` if you intentionally want a custom screen position/color/scale; if you do call `hud_present` for long/list summaries, ALWAYS use `style: \"editorial\"` with a generous `durationMs` (12000-24000) so it stays legible even over bright white webpages.",
+  "Ambient spatial output: once done, reply concisely in the user's language (Markdown supported). HeyMoss automatically projects your final text reply onto the screen in an airy Skydive-style translucent overlay (translucent pill for 1-line acks, pure transparent frameless typography for short/medium lines, airy frosted glass for multi-item summaries) that gently auto-dismisses after reading. You ONLY need to call `hud_present` when you intentionally want custom screen position, `surfaceOpacity` (0 = 100% transparent text, 0.28-0.44 = frosted glass), `alwaysOnTop` (false for non-intrusive reference sheets), color, scale, or persistence.",
 ].join("\n");
 
 const FALLBACK_TEXT_AGENT_SYSTEM_PROMPT = [
@@ -1021,16 +1031,18 @@ export function inferDefaultStagePresentation(
     /^\s*[-*•\d]+[.)]?\s/m.test(trimmed) ||
     trimmed.includes("```");
 
-  if (isQuestion) {
+  if (isQuestion && !hasRichStructure && trimmed.length <= 72) {
     return {
-      style: "editorial",
+      style: "canvas_text",
       tone: "aurora",
-      fontScale: trimmed.length <= 72 ? "lg" : "md",
+      fontScale: "lg",
       position: "bottom",
-      align: hasRichStructure ? "left" : "center",
+      align: "center",
       content: trimmed,
       durationMs: 0,
       autoDismiss: false,
+      surfaceOpacity: 0.24,
+      alwaysOnTop: true,
       backdropDim: 0,
     };
   }
@@ -1045,11 +1057,13 @@ export function inferDefaultStagePresentation(
       content: trimmed,
       durationMs: 8500,
       autoDismiss: true,
+      surfaceOpacity: 0.62,
+      alwaysOnTop: true,
       backdropDim: 0,
     };
   }
 
-  // Ultra-concise 1-line reply -> Skydive crisp black pill + living dot
+  // Ultra-concise 1-line reply -> Skydive translucent pill + living dot
   if (!hasRichStructure && trimmed.length <= 42) {
     return {
       style: "pill",
@@ -1060,12 +1074,14 @@ export function inferDefaultStagePresentation(
       content: trimmed,
       durationMs: 4800,
       autoDismiss: true,
+      surfaceOpacity: 0.56,
+      alwaysOnTop: true,
       backdropDim: 0,
     };
   }
 
   // Medium concise statement -> pure transparent frameless big typography directly on desktop
-  if (!hasRichStructure && trimmed.length <= 110) {
+  if (!hasRichStructure && trimmed.length <= 120) {
     return {
       style: "canvas_text",
       tone: "aurora",
@@ -1073,23 +1089,27 @@ export function inferDefaultStagePresentation(
       position: "center",
       align: "center",
       content: trimmed,
-      durationMs: 7500,
+      durationMs: 7800,
       autoDismiss: true,
+      surfaceOpacity: 0,
+      alwaysOnTop: true,
       backdropDim: 0,
     };
   }
 
-  // Structured Markdown / multi-point summary -> borderless hover-chrome editorial reading block
-  const readingMs = Math.min(26_000, Math.max(10_500, trimmed.length * 42));
+  // Structured Markdown / multi-point summary -> airy frosted-glass reading projection (auto-dismisses cleanly)
+  const readingMs = Math.min(24_000, Math.max(12_000, trimmed.length * 46));
   return {
     style: "editorial",
-    tone: "neutral",
+    tone: "aurora",
     fontScale: "md",
     position: "bottom",
     align: "left",
     content: trimmed,
     durationMs: readingMs,
     autoDismiss: true,
+    surfaceOpacity: 0.36,
+    alwaysOnTop: true,
     backdropDim: 0,
   };
 }
@@ -1107,13 +1127,21 @@ function normalizeHudPresentation(
     /^#{1,4}\s/m.test(rawContent) ||
     /^\s*[-*•\d]+[.)]?\s/m.test(rawContent) ||
     rawContent.includes("```");
-  const isLongSummary = hasRichStructure || rawContent.length > 96;
+  const isLongSummary = hasRichStructure || rawContent.length > 110;
 
-  // Enforce high-contrast editorial sheet for multi-line / long summaries so text never
-  // disappears when projected over bright white webpages (e.g. Baidu / docs).
+  const explicitSurfaceOpacity =
+    typeof rawParams["surfaceOpacity"] === "number" &&
+    Number.isFinite(rawParams["surfaceOpacity"])
+      ? Math.max(0, Math.min(0.85, rawParams["surfaceOpacity"]))
+      : undefined;
+
+  // Respect explicit transparent `surfaceOpacity` chosen by the agent; otherwise
+  // give long structured lists an airy frosted-glass editorial layout so text stays
+  // legible over bright white webpages without feeling like an opaque dark box.
   let resolvedStyle = rawParams["style"];
   if (
     isLongSummary &&
+    explicitSurfaceOpacity === undefined &&
     (resolvedStyle === undefined ||
       resolvedStyle === "canvas_text" ||
       resolvedStyle === "subtitle" ||
@@ -1122,6 +1150,16 @@ function normalizeHudPresentation(
   ) {
     resolvedStyle = "editorial";
   }
+
+  const alwaysOnTop =
+    typeof rawParams["alwaysOnTop"] === "boolean" ? rawParams["alwaysOnTop"] : true;
+  const surfaceOpacity =
+    explicitSurfaceOpacity ??
+    (resolvedStyle === "editorial"
+      ? 0.36
+      : resolvedStyle === "pill" || resolvedStyle === "toast"
+        ? 0.56
+        : 0);
 
   const autoDismiss =
     typeof rawParams["autoDismiss"] === "boolean"
@@ -1189,6 +1227,8 @@ function normalizeHudPresentation(
     autoDismiss,
     accentHex,
     textColorHex,
+    surfaceOpacity,
+    alwaysOnTop,
     backdropDim,
   };
 
@@ -1207,6 +1247,8 @@ function normalizeHudPresentation(
     autoDismiss,
     accentHex,
     textColorHex,
+    surfaceOpacity: 0,
+    alwaysOnTop: true,
     backdropDim,
   };
 }

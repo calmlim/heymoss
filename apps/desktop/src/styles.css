@@ -2697,9 +2697,12 @@ pre,
   position: relative;
   padding: 11px 22px;
   border-radius: 999px;
-  background: #080a0f;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(8, 12, 20, var(--stage-surface-opacity, 0.56));
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   color: var(--stage-text-color, #ffffff);
+  text-shadow: 0 1px 6px rgba(2, 6, 16, 0.6);
   overflow: hidden;
   max-width: 680px;
 }
@@ -2734,27 +2737,31 @@ pre,
   50% { transform: scale(0.84); opacity: 0.68; }
 }
 
-/* Mode B: Frameless Typography Directly Projected on Screen (Soft Edge-less Contrast Halo for Bright Webpages) */
+/* Mode B: Pure Transparent Frameless Typography Directly Projected on Screen (Skydive style) */
 .spatial-canvas-text {
   background: radial-gradient(
-    ellipse 74% 72% at 50% 50%,
-    rgba(6, 10, 20, 0.72) 0%,
-    rgba(6, 10, 20, 0.38) 62%,
+    ellipse 78% 76% at 50% 50%,
+    rgba(6, 10, 20, var(--stage-surface-opacity, 0)) 0%,
+    rgba(6, 10, 20, calc(var(--stage-surface-opacity, 0) * 0.45)) 64%,
     transparent 100%
   );
   border: none;
   border-radius: 28px;
-  padding: 16px 28px;
+  padding: 14px 26px;
   color: var(--stage-text-color, #ffffff);
   text-wrap: balance;
-  /* Crisp multi-layer readable halo ensures high legibility on both pure-white webpages & dark wallpapers with ZERO hard box */
+  /* Crisp multi-layer readable shadow ensures high legibility on both white webpages & dark wallpapers with ZERO box */
   text-shadow:
-    0 2px 16px rgba(2, 6, 16, 0.94),
-    0 1px 5px rgba(2, 6, 16, 0.98),
-    0 0 2px rgba(2, 6, 16, 0.96);
+    0 2px 18px rgba(2, 6, 16, 0.92),
+    0 1px 6px rgba(2, 6, 16, 0.96),
+    0 0 2px rgba(2, 6, 16, 0.95);
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.spatial-canvas-text.surface-frameless {
+  background: transparent;
 }
 
 .spatial-canvas-kicker {
@@ -2785,18 +2792,47 @@ pre,
   text-shadow: none;
 }
 
-/* Mode C: Borderless Clean Reading Sheet (Zero Header Bar, Zero Footer Bar, Zero Bleed-Through) */
+/* Mode C: Skydive Airy Frosted-Glass Reading Projection (Translucent, Zero Heavy Solid Box) */
 .spatial-editorial-sheet {
   position: relative;
   padding: 18px 22px 17px;
-  border-radius: 16px;
-  background: #0a0e18;
-  border: 1px solid color-mix(in srgb, var(--stage-accent, #38bdf8) 26%, rgba(148, 163, 184, 0.2));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  color: var(--stage-text-color, #f1f5f9);
+  border-radius: 18px;
+  background: rgba(8, 13, 22, var(--stage-surface-opacity, 0.36));
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid color-mix(in srgb, var(--stage-accent, #38bdf8) 24%, rgba(255, 255, 255, 0.16));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 10px 30px rgba(2, 6, 16, 0.18);
+  color: var(--stage-text-color, #f8fafc);
+  text-shadow:
+    0 1px 10px rgba(2, 6, 16, 0.78),
+    0 0 2px rgba(2, 6, 16, 0.72);
   overflow: hidden;
   max-height: 580px;
   overflow-y: auto;
+  transition: background 180ms ease, border-color 180ms ease;
+}
+
+.spatial-content-anchor.chrome-revealed .spatial-editorial-sheet:not(.surface-frameless) {
+  background: rgba(8, 13, 22, var(--stage-surface-hover-opacity, 0.5));
+  border-color: color-mix(in srgb, var(--stage-accent, #38bdf8) 38%, rgba(255, 255, 255, 0.22));
+}
+
+.spatial-editorial-sheet.surface-frameless {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: transparent;
+  box-shadow: none;
+  text-shadow:
+    0 2px 16px rgba(2, 6, 16, 0.94),
+    0 1px 5px rgba(2, 6, 16, 0.98),
+    0 0 2px rgba(2, 6, 16, 0.96);
+}
+
+.spatial-editorial-sheet.surface-frameless::before {
+  display: none;
 }
 
 .spatial-editorial-sheet::before {
@@ -2830,16 +2866,19 @@ pre,
 .spatial-output-wrap.visual-editorial.scale-xl .spatial-editorial-sheet { font-size: 20px; line-height: 1.48; }
 .spatial-output-wrap.visual-editorial.scale-giant .spatial-editorial-sheet { font-size: 24px; line-height: 1.42; }
 
-/* Mode D: Ultra-Light Toast */
+/* Mode D: Ultra-Light Translucent Toast */
 .spatial-toast-strip {
   display: inline-flex;
   align-items: center;
   gap: 9px;
   padding: 9px 16px;
   border-radius: 999px;
-  background: rgba(9, 13, 21, 0.92);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  color: #f1f5f9;
+  background: rgba(9, 13, 21, var(--stage-surface-opacity, 0.56));
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  text-shadow: 0 1px 6px rgba(2, 6, 16, 0.6);
   font-size: 13.5px;
 }
 
