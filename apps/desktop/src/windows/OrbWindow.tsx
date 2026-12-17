@@ -186,9 +186,9 @@ export function OrbWindow(): React.ReactElement {
   }>({ active: false, startedDrag: false, startX: 0, startY: 0 });
   const lastInteractionAtRef = useRef<number>(Date.now());
 
-  const orbSizePx = Math.max(44, Math.min(128, config.orbSizePx || 76));
+  const orbSizePx = Math.max(28, Math.min(180, config.orbSizePx || 76));
   const canvasSize = Math.round(
-    Math.max(112, Math.min(268, orbSizePx * 2.1)),
+    Math.max(64, Math.min(368, orbSizePx * 2.05)),
   );
   const canvasSizeRef = useRef<number>(canvasSize);
   canvasSizeRef.current = canvasSize;
@@ -1495,9 +1495,14 @@ export function OrbWindow(): React.ReactElement {
     </>
   );
 
+  const isActiveWork =
+    orbState === "thinking" ||
+    orbState === "acting" ||
+    orbState === "waiting_approval";
+
   const companionStage = (
     <div
-      className={`companion-stage-zone ${dockHovered || isListening ? "dock-visible" : ""}`}
+      className={`companion-stage-zone ${dockHovered && isActiveWork ? "stop-visible" : ""}`}
       onMouseEnter={() => {
         wakeCompanion();
         setDockHovered(true);
@@ -1532,52 +1537,21 @@ export function OrbWindow(): React.ReactElement {
         <div className="companion-canvas-host" ref={orbHostRef} />
       </div>
 
-      <div className="micro-pill-dock" role="toolbar" aria-label="HeyMoss actions">
+      {isActiveWork && (
         <button
           type="button"
-          className={`micro-dock-btn ${isListening ? "active" : ""}`}
-          onClick={toggleVoiceClick}
-          title={isListening ? msg.orb.dockMicStop : msg.orb.dockMicStart}
-        >
-          <MicIcon size={14} />
-        </button>
-        <button
-          type="button"
-          className="micro-dock-btn"
-          onClick={openTextCommandBar}
-          title={msg.orb.dockCommand}
-        >
-          <CommandIcon size={14} />
-        </button>
-        <button
-          type="button"
-          className="micro-dock-btn"
-          onClick={() => void openDesktopWindow("pip-stage")}
-          title={msg.orb.dockPip}
-        >
-          <PipIcon size={14} />
-        </button>
-        <button
-          type="button"
-          className="micro-dock-btn"
-          onClick={() => void openDesktopWindow("settings")}
-          title={msg.orb.dockSettings}
-        >
-          <SettingsIcon size={14} />
-        </button>
-        <button
-          type="button"
-          className="micro-dock-btn danger"
+          className="orb-hover-stop-btn"
           onClick={() => {
             ttsRef.current?.stop();
             micRef.current?.cancel();
             void triggerEmergencyStop();
           }}
           title={msg.orb.dockStop}
+          aria-label={msg.orb.dockStop}
         >
-          <StopSquareIcon size={13} />
+          <StopSquareIcon size={11} />
         </button>
-      </div>
+      )}
     </div>
   );
 
@@ -1672,11 +1646,46 @@ export function OrbWindow(): React.ReactElement {
             className="ctx-item"
             onClick={() => {
               setContextMenu(null);
+              openTextCommandBar();
+            }}
+          >
+            <span>{msg.orb.dockCommand}</span>
+            <CommandIcon size={13} />
+          </button>
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              setContextMenu(null);
+              void openDesktopWindow("pip-stage");
+            }}
+          >
+            <span>{msg.orb.dockPip}</span>
+            <PipIcon size={13} />
+          </button>
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              setContextMenu(null);
               void openDesktopWindow("settings");
             }}
           >
             <span>{msg.orb.ctxSettings}</span>
             <SettingsIcon size={13} />
+          </button>
+          <button
+            type="button"
+            className="ctx-item danger"
+            onClick={() => {
+              setContextMenu(null);
+              ttsRef.current?.stop();
+              micRef.current?.cancel();
+              void triggerEmergencyStop();
+            }}
+          >
+            <span>{msg.orb.dockStop}</span>
+            <StopSquareIcon size={12} />
           </button>
         </div>
       )}

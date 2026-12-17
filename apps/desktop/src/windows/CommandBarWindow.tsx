@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   classifySteeringIntent,
   createDefaultConfig,
@@ -7,7 +7,7 @@ import {
   type HeyMossConfig,
   type OrbState,
 } from "@heymoss/shared";
-import { BrandWispMark, CloseIcon, MicIcon, SearchIcon } from "../components/Icons";
+import { ArrowUpIcon, BrandWispMark, MicIcon } from "../components/Icons";
 import { getMessages } from "../i18n";
 import {
   getActiveTargetApp,
@@ -16,6 +16,7 @@ import {
   listenOrbState,
   listenTargetApp,
   loadAppConfig,
+  resizeCommandBar,
   runAutonomousAgent,
   steerAutonomousAgent,
   submitUserTurn,
@@ -61,13 +62,18 @@ export function CommandBarWindow(): React.ReactElement {
   const [agentOrbState, setAgentOrbState] = useState<OrbState>("idle");
   const [targetApp, setTargetApp] = useState<ActiveTargetAppInfo | null>(null);
   const [sending, setSending] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [isMultiline, setIsMultiline] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const lastWindowHRef = useRef<number>(0);
 
   const msg = useMemo(() => getMessages(config.language), [config.language]);
   const isAgentBusy =
     agentOrbState === "thinking" ||
     agentOrbState === "acting" ||
     agentOrbState === "waiting_approval";
+  const hasPayload = text.trim().length > 0 || attachments.length > 0;
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -100,6 +106,31 @@ export function CommandBarWindow(): React.ReactElement {
     };
   }, []);
 
+  // Auto-grow the single-line textarea smoothly and sync native window height
+  useLayoutEffect(() => {
+    const ta = inputRef.current;
+    if (ta) {
+      ta.style.height = "0px";
+      const nextTaH = Math.max(24, Math.min(126, ta.scrollHeight));
+      ta.style.height = `${nextTaH}px`;
+      setIsMultiline(nextTaH > 32 || attachments.length > 0);
+    }
+
+    const syncWindowH = () => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      const desiredH = Math.ceil(stage.getBoundingClientRect().height) + 12;
+      const clampedH = Math.max(102, Math.min(286, desiredH));
+      if (Math.abs(clampedH - lastWindowHRef.current) >= 4) {
+        lastWindowHRef.current = clampedH;
+        void resizeCommandBar(clampedH);
+      }
+    };
+    syncWindowH();
+    const timer = window.setTimeout(syncWindowH, 32);
+    return () => window.clearTimeout(timer);
+  }, [text, attachments.length, targetApp]);
+
   const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = Array.from(e.clipboardData.items);
     for (const item of items) {
@@ -117,6 +148,7 @@ export function CommandBarWindow(): React.ReactElement {
 
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
+    setDragOver(false);
     const files = Array.from(e.dataTransfer.files);
     for (const file of files) {
       const att = await fileToAttachment(file, "drop");
@@ -157,7 +189,7 @@ export function CommandBarWindow(): React.ReactElement {
     const useAutonomous = autonomousMode;
 
     // Immediately clear and hide the command bar BEFORE awaiting LLM streaming,
-    // so the button feels instantaneous and OS focus returns to the target desktop app!
+    // so the action feels instantaneous and OS focus returns to the target desktop app.
     setText("");
     setAttachments([]);
     setOverrideMode("default");
@@ -182,149 +214,191 @@ export function CommandBarWindow(): React.ReactElement {
           await submitUserTurn(payload, []);
         }
       } catch {
-        // Rust side emits heymoss://chat-stream error events directly to the Orb popover
+        // Rust side emits heymoss://chat-stream error events directly to the stage/orb
       }
     })();
   };
 
+  const cycleExecutionMode = () => {
+    const order: Array<ExecutionMode | "default"> = [
+      "default",
+      "host_native",
+      "virtual_stage",
+    ];
+    const next =
+      order[(order.indexOf(overrideMode) + 1) % order.length] ?? "default";
+    setOverrideMode(next);
+  };
+
+  const modeLabel =
+    overrideMode === "default"
+      ? msg.commandBar.modeAuto
+      : overrideMode === "host_native"
+        ? msg.commandBar.modeHost
+        : msg.commandBar.modeVirtual;
+
   return (
     <div
-      className="command-bar-shell"
-      onDragOver={(e) => e.preventDefault()}
+      className="spotlight-stage"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
       onDrop={(e) => void handleDrop(e)}
     >
-      <div className="command-bar-input-row" data-tauri-drag-region>
-        <div className="cmd-lead-icon" data-tauri-drag-region>
-          <BrandWispMark size={20} />
-          <SearchIcon size={15} />
+      <div className="spotlight-stack" ref={stageRef}>
+        <div
+          className={[
+            "spotlight-glass-pill",
+            isMultiline ? "expanded" : "",
+            hasPayload ? "has-text" : "",
+            dragOver ? "drag-over" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          <div className="spotlight-main-row">
+            <div
+              className="spotlight-brand-anchor"
+              data-tauri-drag-region
+              title="HeyMoss"
+            >
+              <BrandWispMark size={24} />
+            </div>
+
+            <textarea
+              ref={inputRef}
+              className="spotlight-input"
+              rows={1}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onPaste={(e) => void handlePaste(e)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  void handleSend();
+                }
+              }}
+              placeholder={
+                isAgentBusy && attachments.length === 0
+                  ? msg.commandBar.steerPlaceholder
+                  : msg.commandBar.placeholder
+              }
+            />
+
+            <div className="spotlight-actions">
+              <button
+                type="button"
+                className="spotlight-circle-btn mic"
+                onClick={() => void triggerVoiceFromUi()}
+                title={msg.commandBar.switchToVoice}
+                aria-label={msg.commandBar.switchToVoice}
+              >
+                <MicIcon size={15} />
+              </button>
+              <button
+                type="button"
+                className={`spotlight-circle-btn send ${hasPayload ? "ready" : ""}`}
+                disabled={sending || !hasPayload}
+                onClick={() => void handleSend()}
+                title={
+                  isAgentBusy && attachments.length === 0
+                    ? msg.commandBar.steerSend
+                    : msg.commandBar.send
+                }
+                aria-label={msg.commandBar.send}
+              >
+                <ArrowUpIcon size={15} />
+              </button>
+            </div>
+          </div>
+
+          {attachments.length > 0 && (
+            <div className="spotlight-attachments">
+              {attachments.map((att, idx) => (
+                <div key={att.id} className="spotlight-att-chip">
+                  <img
+                    src={`data:${att.mimeType};base64,${att.base64Data}`}
+                    alt="attachment"
+                  />
+                  <span>
+                    img_{idx + 1}.{att.mimeType.split("/")[1]}
+                  </span>
+                  <button
+                    type="button"
+                    className="spotlight-att-remove"
+                    onClick={() =>
+                      setAttachments((prev) => prev.filter((x) => x.id !== att.id))
+                    }
+                    aria-label="Remove attachment"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-        <textarea
-          ref={inputRef}
-          className="cmd-textarea"
-          rows={2}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onPaste={(e) => void handlePaste(e)}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing
-            ) {
-              e.preventDefault();
-              void handleSend();
-            }
-          }}
-          placeholder={
-            isAgentBusy && attachments.length === 0
-              ? msg.commandBar.steerPlaceholder
-              : msg.commandBar.placeholder
-          }
-        />
-        <div className="cmd-hotkey-group">
-          <span className="kbd-chip">⌘⇧Space</span>
+
+        {/* Floating Frameless Micro-Meta Line below the Pill */}
+        <div className="spotlight-subbar" data-tauri-drag-region>
+          <div className="spotlight-sub-left">
+            {targetApp?.privacyLocked ? (
+              <span className="spotlight-meta-item locked">
+                🔒 {msg.commandBar.targetLocked}
+              </span>
+            ) : targetApp?.appName ? (
+              <span
+                className="spotlight-meta-item target"
+                title={targetApp.windowTitle || targetApp.appName}
+              >
+                <span className="spotlight-meta-dot" aria-hidden="true" />
+                {targetApp.appName}
+              </span>
+            ) : null}
+
+            {(targetApp?.privacyLocked || targetApp?.appName) && (
+              <span className="spotlight-meta-sep" aria-hidden="true">
+                ·
+              </span>
+            )}
+
+            <button
+              type="button"
+              className={`spotlight-meta-link ${overrideMode !== "default" ? "active" : ""}`}
+              onClick={cycleExecutionMode}
+              title={msg.commandBar.cycleModeHint}
+            >
+              {modeLabel}
+            </button>
+
+            <span className="spotlight-meta-sep" aria-hidden="true">
+              ·
+            </span>
+
+            <button
+              type="button"
+              className={`spotlight-meta-link ${autonomousMode ? "active" : ""}`}
+              onClick={() => setAutonomousMode((v) => !v)}
+            >
+              {autonomousMode
+                ? msg.commandBar.multiStep
+                : msg.commandBar.singleStep}
+            </button>
+          </div>
+
           <button
             type="button"
-            className="icon-ghost-btn close-btn"
+            className="spotlight-esc-hint"
             onClick={() => void hideDesktopWindow("command-bar")}
             title={msg.commandBar.close}
           >
-            <CloseIcon size={13} />
-          </button>
-        </div>
-      </div>
-
-      {attachments.length > 0 && (
-        <div className="attachment-strip">
-          {attachments.map((att, idx) => (
-            <div key={att.id} className="attachment-chip">
-              <img
-                src={`data:${att.mimeType};base64,${att.base64Data}`}
-                alt="attachment"
-              />
-              <span>
-                image_{idx + 1}.{att.mimeType.split("/")[1]}
-              </span>
-              <button
-                type="button"
-                className="remove-att"
-                onClick={() =>
-                  setAttachments((prev) => prev.filter((x) => x.id !== att.id))
-                }
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="command-bar-footer">
-        <div className="cmd-mode-pills">
-          {targetApp?.privacyLocked ? (
-            <span className="cmd-target-chip locked">
-              🔒 {msg.commandBar.targetLocked}
-            </span>
-          ) : targetApp?.appName ? (
-            <span
-              className="cmd-target-chip"
-              title={targetApp.windowTitle || targetApp.appName}
-            >
-              → {targetApp.appName}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            className={`mini-btn mono ${overrideMode !== "default" ? "active" : ""}`}
-            onClick={() => {
-              const order: Array<ExecutionMode | "default"> = [
-                "default",
-                "host_native",
-                "virtual_stage",
-              ];
-              const next =
-                order[(order.indexOf(overrideMode) + 1) % order.length] ??
-                "default";
-              setOverrideMode(next);
-            }}
-            title={msg.commandBar.cycleModeHint}
-          >
-            {overrideMode === "default"
-              ? msg.commandBar.modeAuto
-              : overrideMode === "host_native"
-                ? msg.commandBar.modeHost
-                : msg.commandBar.modeVirtual}
-          </button>
-          <button
-            type="button"
-            className={`mini-btn ${autonomousMode ? "active" : ""}`}
-            onClick={() => setAutonomousMode((v) => !v)}
-          >
-            {autonomousMode ? msg.commandBar.multiStep : msg.commandBar.singleStep}
-          </button>
-        </div>
-
-        <div className="cmd-send-group">
-          <button
-            type="button"
-            className="mini-btn"
-            onClick={() => void triggerVoiceFromUi()}
-            title={msg.commandBar.switchToVoice}
-          >
-            <MicIcon size={12} />
-            {msg.commandBar.voiceBtn}
-          </button>
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={sending}
-            onClick={() => void handleSend()}
-          >
-            {sending
-              ? msg.commandBar.sending
-              : isAgentBusy && attachments.length === 0
-                ? msg.commandBar.steerSend
-                : msg.commandBar.send}
+            Esc
           </button>
         </div>
       </div>

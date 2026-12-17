@@ -186,6 +186,11 @@ export async function toggleCommandBar(): Promise<boolean> {
   return invoke<boolean>("toggle_command_bar");
 }
 
+export async function resizeCommandBar(heightPx: number): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("resize_command_bar", { heightPx });
+}
+
 export async function triggerEmergencyStop(): Promise<boolean> {
   if (!isTauriRuntime()) return true;
   return invoke<boolean>("trigger_emergency_stop");

@@ -145,7 +145,7 @@ export const HeyMossConfigSchema = z.object({
   orbClickAction: OrbClickActionSchema.default("command_bar"),
   micTriggerMode: MicTriggerModeSchema,
   orbThemeId: z.string().min(1),
-  orbSizePx: z.number().int().min(44).max(128),
+  orbSizePx: z.number().int().min(28).max(180),
   companionBehavior: CompanionBehaviorSchema.default({
     eyeTracking: true,
     audioResonance: true,

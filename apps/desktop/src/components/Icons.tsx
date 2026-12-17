@@ -147,6 +147,13 @@ export const CheckIcon = ({ size = 13, className }: IconProps) => (
   </svg>
 );
 
+export const ArrowUpIcon = ({ size = 15, className }: IconProps) => (
+  <svg {...baseProps(size, className)} strokeWidth={2.1}>
+    <path d="M12 19V5" />
+    <path d="m6 11 6-6 6 6" />
+  </svg>
+);
+
 export const BrandWispMark = ({ size = 22 }: { size?: number }) => {
   const uid = useId().replace(/:/g, "");
   const bodyId = `heymoss-wisp-body-${uid}`;

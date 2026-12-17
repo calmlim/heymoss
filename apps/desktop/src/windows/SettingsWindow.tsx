@@ -1261,10 +1261,11 @@ export function SettingsWindow(): React.ReactElement {
                     <div className="segmented-control">
                       {(
                         [
-                          [56, msg.companion.sizePresets[0]],
-                          [76, msg.companion.sizePresets[1]],
-                          [100, msg.companion.sizePresets[2]],
-                          [124, msg.companion.sizePresets[3]],
+                          [32, msg.companion.sizePresets[0]],
+                          [52, msg.companion.sizePresets[1]],
+                          [76, msg.companion.sizePresets[2]],
+                          [116, msg.companion.sizePresets[3]],
+                          [160, msg.companion.sizePresets[4]],
                         ] as Array<[number, string]>
                       ).map(([px, label]) => (
                         <button
@@ -1284,8 +1285,8 @@ export function SettingsWindow(): React.ReactElement {
                     </div>
                     <input
                       type="range"
-                      min={44}
-                      max={128}
+                      min={28}
+                      max={180}
                       step={2}
                       className="obs-slider"
                       value={config.orbSizePx || 76}

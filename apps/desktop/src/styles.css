@@ -568,58 +568,47 @@ pre,
   color: #fde68a;
 }
 
-/* Hover-only Micro 5-Icon Pill Dock */
-.micro-pill-dock {
+/* Active-work Hover-only Single Mini Stop Button (Zero Idle Clutter) */
+.orb-hover-stop-btn {
+  width: 26px;
+  height: 26px;
+  margin-top: 2px;
+  border-radius: 999px;
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  background: rgba(16, 18, 28, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #fca5a5;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  border-radius: 12px;
-  background: #10141e;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  justify-content: center;
+  cursor: pointer;
   opacity: 0;
-  transform: translateY(6px) scale(0.96);
+  transform: translateY(4px) scale(0.9);
   pointer-events: none;
-  transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 4px 14px rgba(2, 6, 16, 0.36);
+  transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background 0.14s ease;
 }
 
-.companion-stage-zone.dock-visible .micro-pill-dock {
+.companion-stage-zone.stop-visible .orb-hover-stop-btn {
   opacity: 1;
   transform: translateY(0) scale(1);
   pointer-events: auto;
 }
 
-.micro-dock-btn {
-  width: 30px;
-  height: 28px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all 0.14s ease;
+.orb-hover-stop-btn:hover {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: rgba(248, 113, 113, 0.8);
+  color: #fee2e2;
 }
 
-.micro-dock-btn:hover {
-  background: rgba(255, 255, 255, 0.07);
-  border-color: rgba(255, 255, 255, 0.08);
-  color: var(--text-primary);
+.ctx-item.danger {
+  color: #fda4af;
 }
 
-.micro-dock-btn.active {
-  background: rgba(45, 212, 191, 0.16);
-  border-color: rgba(45, 212, 191, 0.45);
-  color: #5eead4;
-}
-
-.micro-dock-btn.danger:hover {
-  background: rgba(248, 113, 113, 0.16);
-  border-color: rgba(248, 113, 113, 0.48);
-  color: #fca5a5;
+.ctx-item.danger:hover {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fecdd3;
 }
 
 /* Right-click Obsidian Context Menu */
@@ -681,146 +670,335 @@ pre,
 }
 
 /* ============================================================================
- * 2. Raycast-style Silent Quick Command Bar (CommandBarWindow)
+ * 2. Spotlight Glass Floating Command Pill (CommandBarWindow — Plan A)
  * ========================================================================== */
 
-.command-bar-shell {
+.spotlight-stage {
   width: 100%;
   height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: #0f1219;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  border-radius: 16px;
-  overflow: hidden;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-}
-
-.command-bar-input-row {
+  padding: 6px 12px 10px;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 14px 16px 10px;
-  border-bottom: 1px solid var(--border-hairline);
-  flex: 1;
+  justify-content: center;
+  background: transparent;
 }
 
-.cmd-lead-icon {
-  margin-top: 2px;
+.spotlight-stack {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.spotlight-glass-pill {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 28px;
+  background: rgba(10, 15, 24, 0.58);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid rgba(103, 232, 249, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 32px rgba(2, 6, 16, 0.26);
+  overflow: hidden;
+  transition:
+    border-radius 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s ease,
+    background 0.18s ease,
+    box-shadow 0.2s ease;
+}
+
+.spotlight-glass-pill::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 34px;
+  right: 34px;
+  height: 1.3px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(47, 209, 157, 0.65) 32%,
+    rgba(97, 221, 230, 0.92) 50%,
+    rgba(47, 209, 157, 0.65) 68%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.spotlight-glass-pill.expanded {
+  border-radius: 22px;
+}
+
+.spotlight-glass-pill:focus-within,
+.spotlight-glass-pill.has-text {
+  background: rgba(10, 15, 24, 0.68);
+  border-color: rgba(47, 209, 157, 0.44);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 0 24px rgba(47, 209, 157, 0.14),
+    0 14px 36px rgba(2, 6, 16, 0.32);
+}
+
+.spotlight-glass-pill.drag-over {
+  border-color: rgba(97, 221, 230, 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgba(97, 221, 230, 0.35),
+    0 0 28px rgba(97, 221, 230, 0.24);
+}
+
+.spotlight-main-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  color: var(--text-muted);
-  flex-shrink: 0;
+  gap: 11px;
+  min-height: 54px;
+  padding: 10px 10px 10px 16px;
 }
 
-.cmd-textarea {
+.spotlight-glass-pill.expanded .spotlight-main-row {
+  align-items: flex-end;
+  padding-top: 13px;
+  padding-bottom: 12px;
+}
+
+.spotlight-brand-anchor {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: grab;
+  filter: drop-shadow(0 0 8px rgba(47, 209, 157, 0.3));
+}
+
+.spotlight-glass-pill.expanded .spotlight-brand-anchor {
+  margin-bottom: 3px;
+}
+
+.spotlight-input {
   flex: 1;
-  width: 100%;
-  height: 100%;
+  min-width: 0;
+  min-height: 24px;
+  max-height: 126px;
+  padding: 0;
+  margin: 0;
   resize: none;
   background: transparent;
   border: none;
-  color: var(--text-primary);
+  color: #f8fafc;
   font-family: var(--font-sans);
-  font-size: 14.5px;
-  line-height: 1.5;
+  font-size: 15px;
+  line-height: 24px;
+  letter-spacing: 0.005em;
   outline: none;
+  overflow-y: auto;
+  text-shadow: 0 1px 6px rgba(2, 6, 16, 0.55);
 }
 
-.cmd-textarea::placeholder {
-  color: var(--text-muted);
+.spotlight-input::placeholder {
+  color: rgba(226, 232, 240, 0.58);
 }
 
-.cmd-hotkey-group {
-  display: flex;
+.spotlight-actions {
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-shrink: 0;
-  margin-top: 1px;
 }
 
-.kbd-chip {
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-hairline);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--text-secondary);
+.spotlight-circle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(241, 245, 249, 0.84);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.attachment-strip {
+.spotlight-circle-btn.mic:hover {
+  background: rgba(47, 209, 157, 0.22);
+  border-color: rgba(47, 209, 157, 0.52);
+  color: #99f6e4;
+  transform: scale(1.04);
+}
+
+.spotlight-circle-btn.send {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: rgba(226, 232, 240, 0.38);
+}
+
+.spotlight-circle-btn.send.ready {
+  background: linear-gradient(135deg, #2fd19d 0%, #4ed8c9 55%, #67e8f9 100%);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #071216;
+  box-shadow: 0 0 16px rgba(47, 209, 157, 0.45);
+}
+
+.spotlight-circle-btn.send.ready:hover {
+  transform: translateY(-1px) scale(1.05);
+  box-shadow: 0 0 22px rgba(97, 221, 230, 0.62);
+}
+
+.spotlight-circle-btn:disabled {
+  cursor: default;
+}
+
+.spotlight-attachments {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 8px 16px;
-  background: rgba(11, 13, 18, 0.7);
-  border-bottom: 1px solid var(--border-hairline);
+  padding: 0 16px 12px 54px;
 }
 
-.attachment-chip {
+.spotlight-att-chip {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
   padding: 3px 24px 3px 4px;
-  border-radius: 8px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   font-family: var(--font-mono);
   font-size: 10.5px;
-  color: var(--text-secondary);
+  color: rgba(241, 245, 249, 0.85);
 }
 
-.attachment-chip img {
-  width: 26px;
-  height: 26px;
-  border-radius: 5px;
+.spotlight-att-chip img {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
   object-fit: cover;
 }
 
-.remove-att {
+.spotlight-att-remove {
   position: absolute;
   top: 50%;
-  right: 5px;
+  right: 4px;
   transform: translateY(-50%);
   width: 16px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: 999px;
   border: none;
   background: transparent;
-  color: var(--text-muted);
+  color: rgba(226, 232, 240, 0.68);
   font-size: 12px;
   cursor: pointer;
 }
 
-.remove-att:hover {
-  color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.08);
+.spotlight-att-remove:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
 }
 
-.command-bar-footer {
+/* Frameless airy micro-meta bar floating underneath the glass pill */
+.spotlight-subbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 14px;
-  background: rgba(10, 12, 17, 0.72);
+  padding: 0 10px;
+  min-height: 24px;
+  font-size: 11.5px;
+  line-height: 1;
 }
 
-.cmd-mode-pills {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-
-.cmd-send-group {
+.spotlight-sub-left {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(10, 15, 24, 0.48);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(241, 245, 249, 0.9);
+  box-shadow: 0 4px 14px rgba(2, 6, 16, 0.16);
+}
+
+.spotlight-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: rgba(248, 250, 252, 0.95);
+}
+
+.spotlight-meta-item.locked {
+  color: #fde68a;
+}
+
+.spotlight-meta-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #2fd19d;
+  box-shadow: 0 0 8px rgba(47, 209, 157, 0.85);
   flex-shrink: 0;
+}
+
+.spotlight-meta-sep {
+  opacity: 0.38;
+  user-select: none;
+}
+
+.spotlight-meta-link {
+  padding: 1px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(226, 232, 240, 0.86);
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.spotlight-meta-link:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.spotlight-meta-link.active {
+  color: #67e8f9;
+  font-weight: 600;
+}
+
+.spotlight-esc-hint {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(10, 15, 24, 0.44);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: rgba(226, 232, 240, 0.78);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(2, 6, 16, 0.14);
+  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.spotlight-esc-hint:hover {
+  color: #ffffff;
+  background: rgba(10, 15, 24, 0.68);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 
 /* ============================================================================

@@ -105,7 +105,7 @@ export interface UiMessages {
     formSection: string;
     auroraSkin: string;
     floatingSize: string;
-    sizePresets: [string, string, string, string];
+    sizePresets: [string, string, string, string, string];
     eyeTracking: string;
     audioResonance: string;
     outputMode: string;
@@ -375,7 +375,7 @@ const ZH_CN: UiMessages = {
     formSection: "灵体形态",
     auroraSkin: "流动极光球 (WebGL2)",
     floatingSize: "悬浮大小",
-    sizePresets: ["小", "中", "大", "超大"],
+    sizePresets: ["微", "小", "中", "大", "巨"],
     eyeTracking: "眼神追随",
     audioResonance: "声波律动",
     outputMode: "输出模式",
@@ -525,7 +525,7 @@ const ZH_CN: UiMessages = {
     fixOpenSecurity: "打开安全与权限授权 →",
   },
   commandBar: {
-    placeholder: "输入指令或直接粘贴截图...（回车发送，Shift+回车换行）",
+    placeholder: "告诉 HeyMoss 要做什么，或直接粘贴截图...",
     steerPlaceholder: "任务执行中 — 输入可实时插话转向，或输入「停下」立即中止...",
     defaultMode: "默认",
     modeAuto: "自动模式",
@@ -653,7 +653,7 @@ const EN_US: UiMessages = {
     formSection: "Companion Form",
     auroraSkin: "Aurora Fluid (WebGL2)",
     floatingSize: "Floating Size",
-    sizePresets: ["S", "M", "L", "XL"],
+    sizePresets: ["XS", "S", "M", "L", "XL"],
     eyeTracking: "Eye Tracking",
     audioResonance: "Audio Resonance",
     outputMode: "Output Mode",
@@ -803,7 +803,7 @@ const EN_US: UiMessages = {
     fixOpenSecurity: "Open Permissions Settings →",
   },
   commandBar: {
-    placeholder: "Ask HeyMoss or paste a screenshot... (Enter to send)",
+    placeholder: "Ask HeyMoss anything, or paste a screenshot...",
     steerPlaceholder: "Task running — type to steer live or say 'stop' to abort...",
     defaultMode: "Default",
     modeAuto: "Auto",
@@ -931,7 +931,7 @@ const JA_JP: UiMessages = {
     formSection: "外観スタイル",
     auroraSkin: "Aurora Fluid (WebGL2)",
     floatingSize: "表示サイズ",
-    sizePresets: ["小", "中", "大", "特大"],
+    sizePresets: ["極小", "小", "中", "大", "特大"],
     eyeTracking: "視線追従",
     audioResonance: "音声波紋連動",
     outputMode: "出力モード",
@@ -1081,7 +1081,7 @@ const JA_JP: UiMessages = {
     fixOpenSecurity: "権限設定を開く →",
   },
   commandBar: {
-    placeholder: "指示を入力または画像を貼り付け... (Enter で送信)",
+    placeholder: "HeyMoss に指示する、または画像を貼り付け...",
     steerPlaceholder: "実行中 — 入力して即座に軌道修正、または「止めて」で中断...",
     defaultMode: "標準",
     modeAuto: "自動",

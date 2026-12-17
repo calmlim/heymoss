@@ -233,10 +233,10 @@ fn setup_system_tray(
 }
 
 fn compute_orb_compact_dims(orb_size_px: u32) -> (f64, f64) {
-    let clamped = (orb_size_px as f64).clamp(44.0, 128.0);
-    let canvas_px = (clamped * 2.1).clamp(112.0, 268.0);
-    let w = canvas_px.max(196.0) + 24.0;
-    let h = canvas_px + 58.0;
+    let clamped = (orb_size_px as f64).clamp(28.0, 180.0);
+    let canvas_px = (clamped * 2.05).clamp(64.0, 368.0);
+    let w = canvas_px + 16.0;
+    let h = canvas_px + 34.0;
     (w, h)
 }
 
@@ -1036,7 +1036,7 @@ fn sync_orb_window_layout(
     orb_size_px: Option<u32>,
 ) -> Result<String, String> {
     let mut layout = state.orb_layout.lock().map_err(|e| e.to_string())?;
-    let next_size = orb_size_px.unwrap_or(layout.orb_size_px).clamp(44, 128);
+    let next_size = orb_size_px.unwrap_or(layout.orb_size_px).clamp(28, 180);
     if layout.expanded == expanded && layout.orb_size_px == next_size {
         return Ok(layout.placement.clone());
     }
@@ -1146,6 +1146,16 @@ fn hide_window(app: AppHandle, label: String) -> Result<(), String> {
 #[tauri::command]
 fn toggle_command_bar(app: AppHandle) -> Result<bool, String> {
     toggle_window_visibility(&app, "command-bar")
+}
+
+#[tauri::command]
+fn resize_command_bar(app: AppHandle, height_px: f64) -> Result<(), String> {
+    let Some(win) = app.get_webview_window("command-bar") else {
+        return Ok(());
+    };
+    let target_h = height_px.clamp(98.0, 292.0);
+    let _ = win.set_size(Size::Logical(LogicalSize::new(640.0, target_h)));
+    Ok(())
 }
 
 #[tauri::command]
@@ -2554,6 +2564,7 @@ pub fn run() {
             get_active_target_app,
             hide_window,
             toggle_command_bar,
+            resize_command_bar,
             trigger_voice_from_ui,
             trigger_emergency_stop,
             save_provider_secret,
