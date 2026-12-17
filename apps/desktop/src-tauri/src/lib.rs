@@ -34,7 +34,7 @@ use security::secret_store::SecretStorageMode;
 use security::session_token::generate_session_token;
 use sidecar::SidecarManager;
 
-const ORB_CAPSULE_EXTRA_H: f64 = 58.0;
+const ORB_CAPSULE_EXTRA_H: f64 = 68.0;
 const ORB_POPOVER_EXTRA_H: f64 = 236.0;
 const ORB_MENU_EXTRA_H: f64 = 382.0;
 
@@ -1419,7 +1419,7 @@ fn load_voice_key_or_default(
 }
 
 #[tauri::command]
-fn start_native_mic(app: AppHandle, state: State<'_, AppRuntimeState>) -> Result<(), String> {
+async fn start_native_mic(app: AppHandle, state: State<'_, AppRuntimeState>) -> Result<(), String> {
     let (threshold, use_system_stt, stt_lang) = state
         .config
         .read()
@@ -1432,38 +1432,53 @@ fn start_native_mic(app: AppHandle, state: State<'_, AppRuntimeState>) -> Result
         })
         .unwrap_or((0.035, true, "zh-CN".into()));
 
-    let live_stt = if use_system_stt {
-        let emit_app = app.clone();
-        match state.platform.start_live_speech_stream(
-            &stt_lang,
-            Box::new(move |text, is_final| {
-                let _ = emit_app.emit(
-                    "heymoss://voice-interim",
-                    audio::VoiceInterimPayload { text, is_final },
-                );
-            }),
-        ) {
-            Ok(stream) => stream,
-            Err(err) => {
-                tracing::debug!("Live speech stream skipped (fallback to WAV STT): {err}");
-                None
+    let platform = state.platform.clone();
+    let audio = state.audio.clone();
+
+    tokio::task::spawn_blocking(move || {
+        let live_stt = if use_system_stt {
+            let emit_app = app.clone();
+            match platform.start_live_speech_stream(
+                &stt_lang,
+                Box::new(move |text, is_final| {
+                    let _ = emit_app.emit(
+                        "heymoss://voice-interim",
+                        audio::VoiceInterimPayload { text, is_final },
+                    );
+                }),
+            ) {
+                Ok(stream) => stream,
+                Err(err) => {
+                    tracing::debug!("Live speech stream skipped (fallback to WAV STT): {err}");
+                    None
+                }
             }
-        }
-    } else {
-        None
-    };
+        } else {
+            None
+        };
 
-    state.audio.start_recording(app, threshold, live_stt)
+        audio.start_recording(app, threshold, live_stt)
+    })
+    .await
+    .map_err(|e| format!("Audio start worker panicked: {e}"))?
 }
 
 #[tauri::command]
-fn stop_native_mic(state: State<'_, AppRuntimeState>) -> Result<NativeRecordingResult, String> {
-    state.audio.stop_recording()
+async fn stop_native_mic(
+    state: State<'_, AppRuntimeState>,
+) -> Result<NativeRecordingResult, String> {
+    let audio = state.audio.clone();
+    tokio::task::spawn_blocking(move || audio.stop_recording())
+        .await
+        .map_err(|e| format!("Audio stop worker panicked: {e}"))?
 }
 
 #[tauri::command]
-fn cancel_native_mic(state: State<'_, AppRuntimeState>) -> Result<(), String> {
-    state.audio.cancel_recording()
+async fn cancel_native_mic(state: State<'_, AppRuntimeState>) -> Result<(), String> {
+    let audio = state.audio.clone();
+    tokio::task::spawn_blocking(move || audio.cancel_recording())
+        .await
+        .map_err(|e| format!("Audio cancel worker panicked: {e}"))?
 }
 
 #[tauri::command]

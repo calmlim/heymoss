@@ -488,7 +488,7 @@ pub fn encode_wav_16khz_mono_i16(samples: &[f32]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::encode_wav_16khz_mono_i16;
+    use super::{encode_wav_16khz_mono_i16, NativeAudioEngine};
 
     #[test]
     fn encodes_valid_16khz_pcm16_wav_header_and_payload() {
@@ -498,5 +498,16 @@ mod tests {
         assert_eq!(&wav[8..12], b"WAVE");
         assert_eq!(&wav[36..40], b"data");
         assert_eq!(wav.len(), 44 + samples.len() * 2);
+    }
+
+    #[test]
+    fn cancel_and_stop_when_idle_return_cleanly_without_blocking() {
+        let engine = NativeAudioEngine::new();
+        assert!(engine.cancel_recording().is_ok());
+        let idle = engine
+            .stop_recording()
+            .expect("stop_recording when idle succeeds");
+        assert_eq!(idle.sample_count, 0);
+        assert!(idle.live_transcript.is_none());
     }
 }

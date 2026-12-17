@@ -593,8 +593,9 @@ export function AmbientStageWindow(): React.ReactElement {
                 if (!isStreamingRef.current && !stagePresentedThisTurnRef.current) {
                   isStreamingRef.current = true;
                   setIsStreaming(true);
-                  streamCursorRef.current = 0;
-                  setDisplayedContent("");
+                  const initialChars = Math.min(2, cleanLive.length);
+                  streamCursorRef.current = initialChars;
+                  setDisplayedContent(cleanLive.slice(0, initialChars));
                   streamUpgradedToEditorialRef.current = shouldUpgradeEditorial;
                   setPinned(false);
                   setManualTopOverride(null);

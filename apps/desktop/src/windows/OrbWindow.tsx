@@ -272,6 +272,7 @@ export function OrbWindow(): React.ReactElement {
   const liveSpeechTextRef = useRef<string>(liveSpeechText);
   liveSpeechTextRef.current = liveSpeechText;
   const resumeListenTimerRef = useRef<number | null>(null);
+  const consecutiveEmptyVoiceRef = useRef<number>(0);
   const noticeTimerRef = useRef<number | null>(null);
   const singleClickTimerRef = useRef<number | null>(null);
   const lastSpokenPromptRef = useRef<string>("");
@@ -549,6 +550,9 @@ export function OrbWindow(): React.ReactElement {
 
       const enterContinuous =
         cfg.micTriggerMode === "continuous" && source !== "hotkey_hold";
+      if (source !== "live_resume") {
+        consecutiveEmptyVoiceRef.current = 0;
+      }
       if (enterContinuous) {
         liveVoiceSessionRef.current = true;
         setLiveVoiceSession(true);
@@ -594,6 +598,7 @@ export function OrbWindow(): React.ReactElement {
             setProcessLine(`🎤 ${interim}`);
           },
           onFinalTranscript: (finalText) => {
+            consecutiveEmptyVoiceRef.current = 0;
             const curT = msgRef.current.orb;
             const useCanvasNow = configRef.current.hudDisplayMode === "ambient_canvas";
             const wasSteering =
@@ -724,20 +729,30 @@ export function OrbWindow(): React.ReactElement {
             const trimmed = message.trim();
             if (!trimmed) {
               if (liveVoiceSessionRef.current) {
-                scheduleLiveVoiceResume(420);
+                consecutiveEmptyVoiceRef.current += 1;
+                if (consecutiveEmptyVoiceRef.current >= 3) {
+                  endLiveVoiceSession(msgRef.current.orb.liveIdleSleepBody);
+                } else {
+                  scheduleLiveVoiceResume(480);
+                }
               }
               return;
             }
             const kind = classifySystemNoticeKind(trimmed);
             if (kind === "no_speech" && liveVoiceSessionRef.current) {
-              // In Live Chat mode, silently resume listening rather than popping a jarring alert
+              consecutiveEmptyVoiceRef.current += 1;
+              if (consecutiveEmptyVoiceRef.current >= 3) {
+                endLiveVoiceSession(msgRef.current.orb.liveIdleSleepBody);
+                return;
+              }
+              // In Live Chat mode, gently resume listening rather than popping a jarring alert
               presentSystemNotice(trimmed, {
                 kind: "no_speech",
                 tone: "amber",
                 transient: true,
                 autoDismissMs: 2000,
               });
-              scheduleLiveVoiceResume(550);
+              scheduleLiveVoiceResume(620);
               return;
             }
             presentSystemNotice(trimmed, { kind });
@@ -927,7 +942,11 @@ export function OrbWindow(): React.ReactElement {
               } else {
                 stopVoiceListening();
               }
-            } else if (mode === "continuous" && liveVoiceSessionRef.current) {
+            } else if (
+              mode === "continuous" &&
+              liveVoiceSessionRef.current &&
+              !isTaskBusyRef.current
+            ) {
               endLiveVoiceSession(msgRef.current.orb.liveEndedBody);
             } else {
               void startVoiceListening("click");
@@ -1353,14 +1372,15 @@ export function OrbWindow(): React.ReactElement {
 
   const toggleVoiceClick = () => {
     if (micRef.current?.isActive()) {
-      if (liveVoiceSessionRef.current) {
+      if (liveVoiceSessionRef.current && !liveSpeechTextRef.current.trim()) {
         endLiveVoiceSession(msgRef.current.orb.liveEndedBody);
       } else {
         stopVoiceListening();
       }
-    } else if (liveVoiceSessionRef.current) {
+    } else if (liveVoiceSessionRef.current && !isTaskBusyRef.current) {
       endLiveVoiceSession(msgRef.current.orb.liveEndedBody);
     } else {
+      // Also allows immediate live voice steering/interruption while the agent is busy
       void startVoiceListening("click");
     }
   };

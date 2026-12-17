@@ -362,11 +362,9 @@ void *heymoss_macos_stream_stt_start(
 
         SFSpeechAudioBufferRecognitionRequest *request = [[SFSpeechAudioBufferRecognitionRequest alloc] init];
         request.shouldReportPartialResults = YES;
-        if (@available(macOS 10.15, *)) {
-            if (recognizer.supportsOnDeviceRecognition) {
-                request.requiresOnDeviceRecognition = YES;
-            }
-        }
+        // Leave `requiresOnDeviceRecognition` at system default (NO): macOS automatically
+        // prefers downloaded on-device models when present and seamlessly falls back to
+        // Apple dictation when offline language assets aren't installed yet.
         if (@available(macOS 13.0, *)) {
             request.addsPunctuation = YES;
         }

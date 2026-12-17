@@ -2270,6 +2270,15 @@ describe("@heymoss/agent-core", () => {
     expect(xmlGate.push('launch_app>{"appName":"Notes"}</desktop.launch_app>')).toBe("");
     expect(xmlGate.flush()).toBe("");
     expect(xmlGate.didEmit()).toBe(false);
+
+    // Strips leaked untagged English monologue paragraph even when arriving in a single chunk
+    const monoGate = new StreamingAnswerGate("帮我查一下天气");
+    expect(
+      monoGate.push(
+        "The user wants to check the weather. Let me answer.\n\n今天北京晴，气温 12°C。",
+      ),
+    ).toBe("今天北京晴，气温 12°C。");
+    expect(monoGate.flush()).toBe("");
   });
 
   it("emits incremental streaming=true deltas over SSE without duplicating final reply text", async () => {
