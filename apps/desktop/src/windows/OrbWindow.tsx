@@ -52,6 +52,7 @@ import {
   syncOrbWindowLayout,
   toggleCommandBar,
   triggerEmergencyStop,
+  type OrbOverlayKind,
 } from "../bridge";
 import {
   RealtimeMicCapture,
@@ -223,15 +224,19 @@ export function OrbWindow(): React.ReactElement {
     config.companionBehavior?.voiceCapsulePlacement ?? "auto";
   const hasQuickDock = quickDockPlacement !== "hidden";
 
-  const hasExpandedOverlay =
-    Boolean(pendingApproval) ||
-    showHud ||
-    Boolean(contextMenu) ||
-    Boolean(processLine);
+  const overlayKind: OrbOverlayKind = contextMenu
+    ? "menu"
+    : pendingApproval || showHud || traceExpanded
+      ? "hud"
+      : processLine
+        ? "capsule"
+        : "none";
+
+  const hasExpandedOverlay = overlayKind !== "none";
 
   // Dynamically grow/shrink the native frameless orb window so dragging up is
   // never blocked by an invisible empty area hitting the OS top menu bar,
-  // and live-resizes immediately whenever size, quick-dock, or capsule placement changes.
+  // and live-resizes immediately whenever size, quick-dock, overlay type, or capsule placement changes.
   useEffect(() => {
     let active = true;
     suppressMoveUntilRef.current = performance.now() + 220;
@@ -240,6 +245,7 @@ export function OrbWindow(): React.ReactElement {
       orbSizePx,
       hasQuickDock,
       voiceCapsulePlacement,
+      overlayKind,
     )
       .then((placement) => {
         if (active) setPopoverPlacement(placement);
@@ -248,7 +254,13 @@ export function OrbWindow(): React.ReactElement {
     return () => {
       active = false;
     };
-  }, [hasExpandedOverlay, orbSizePx, hasQuickDock, voiceCapsulePlacement]);
+  }, [
+    hasExpandedOverlay,
+    orbSizePx,
+    hasQuickDock,
+    voiceCapsulePlacement,
+    overlayKind,
+  ]);
 
   // Listen to native OS window move events so dragging triggers genuine spring
   // tilt, tail swoosh, and jelly squash-stretch even while OS owns the drag loop.
@@ -1265,7 +1277,7 @@ export function OrbWindow(): React.ReactElement {
   const isListening = orbState === "listening";
   const showingTickerPill = !pendingApproval && !showHud && Boolean(processLine);
   const showStateChip =
-    !showingTickerPill && (orbState !== "idle" || idleAsleep);
+    orbSizePx >= 50 && !showingTickerPill && (orbState !== "idle" || idleAsleep);
 
   const overlayPanel = (
     <>
@@ -1629,6 +1641,128 @@ export function OrbWindow(): React.ReactElement {
     </div>
   );
 
+  const contextMenuNode = contextMenu ? (
+    <div
+      className="orb-context-menu"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className="ctx-section-label">{msg.orb.ctxForm}</div>
+      {QUICK_SKIN_IDS.map((id) => {
+        const meta = themes.find((t) => t.id === id);
+        if (!meta) return null;
+        const selected = config.orbThemeId === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            className={`ctx-item ${selected ? "selected" : ""}`}
+            onClick={() => void handleSelectSkin(id)}
+          >
+            <span>{locale === "zh-CN" ? meta.chineseName : meta.name}</span>
+            {selected && <CheckIcon size={12} />}
+          </button>
+        );
+      })}
+      <div className="ctx-divider" />
+      <button
+        type="button"
+        className="ctx-item"
+        onClick={() => {
+          setContextMenu(null);
+          void toggleClickActionPref();
+        }}
+      >
+        <span>
+          {config.orbClickAction === "voice"
+            ? msg.orb.ctxClickToText
+            : msg.orb.ctxClickToVoice}
+        </span>
+        {config.orbClickAction === "voice" ? (
+          <CommandIcon size={13} />
+        ) : (
+          <MicIcon size={13} />
+        )}
+      </button>
+      <button
+        type="button"
+        className="ctx-item"
+        onClick={() => {
+          setContextMenu(null);
+          void toggleSilentMode();
+        }}
+      >
+        <span>
+          {config.outputMode === "silent_hud"
+            ? msg.orb.ctxSilentOff
+            : msg.orb.ctxSilentOn}
+        </span>
+        <VolumeOffIcon size={13} />
+      </button>
+      <button
+        type="button"
+        className="ctx-item"
+        onClick={() => {
+          setContextMenu(null);
+          togglePrivacyLock();
+        }}
+      >
+        <span>
+          {orbState === "privacy_locked"
+            ? msg.orb.ctxPrivacyOff
+            : msg.orb.ctxPrivacyOn}
+        </span>
+        <MoonSleepIcon size={13} />
+      </button>
+      <div className="ctx-divider" />
+      <button
+        type="button"
+        className="ctx-item"
+        onClick={() => {
+          setContextMenu(null);
+          openTextCommandBar();
+        }}
+      >
+        <span>{msg.orb.dockCommand}</span>
+        <CommandIcon size={13} />
+      </button>
+      <button
+        type="button"
+        className="ctx-item"
+        onClick={() => {
+          setContextMenu(null);
+          void openDesktopWindow("pip-stage");
+        }}
+      >
+        <span>{msg.orb.dockPip}</span>
+        <PipIcon size={13} />
+      </button>
+      <button
+        type="button"
+        className="ctx-item"
+        onClick={() => {
+          setContextMenu(null);
+          void openDesktopWindow("settings");
+        }}
+      >
+        <span>{msg.orb.ctxSettings}</span>
+        <SettingsIcon size={13} />
+      </button>
+      <button
+        type="button"
+        className="ctx-item danger"
+        onClick={() => {
+          setContextMenu(null);
+          ttsRef.current?.stop();
+          micRef.current?.cancel();
+          void triggerEmergencyStop();
+        }}
+      >
+        <span>{msg.orb.dockStop}</span>
+        <StopSquareIcon size={12} />
+      </button>
+    </div>
+  ) : null;
+
   const windowClass = hasExpandedOverlay
     ? `orb-window expanded-${popoverPlacement}`
     : "orb-window";
@@ -1636,133 +1770,7 @@ export function OrbWindow(): React.ReactElement {
   return (
     <div className={windowClass}>
       {companionStage}
-      {overlayPanel}
-
-      {contextMenu && (
-        <div
-          className="orb-context-menu"
-          style={{
-            left: contextMenu.x,
-            top: popoverPlacement === "below" ? 186 : contextMenu.y,
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <div className="ctx-section-label">{msg.orb.ctxForm}</div>
-          {QUICK_SKIN_IDS.map((id) => {
-            const meta = themes.find((t) => t.id === id);
-            if (!meta) return null;
-            const selected = config.orbThemeId === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`ctx-item ${selected ? "selected" : ""}`}
-                onClick={() => void handleSelectSkin(id)}
-              >
-                <span>{locale === "zh-CN" ? meta.chineseName : meta.name}</span>
-                {selected && <CheckIcon size={12} />}
-              </button>
-            );
-          })}
-          <div className="ctx-divider" />
-          <button
-            type="button"
-            className="ctx-item"
-            onClick={() => {
-              setContextMenu(null);
-              void toggleClickActionPref();
-            }}
-          >
-            <span>
-              {config.orbClickAction === "voice"
-                ? msg.orb.ctxClickToText
-                : msg.orb.ctxClickToVoice}
-            </span>
-            {config.orbClickAction === "voice" ? (
-              <CommandIcon size={13} />
-            ) : (
-              <MicIcon size={13} />
-            )}
-          </button>
-          <button
-            type="button"
-            className="ctx-item"
-            onClick={() => {
-              setContextMenu(null);
-              void toggleSilentMode();
-            }}
-          >
-            <span>
-              {config.outputMode === "silent_hud"
-                ? msg.orb.ctxSilentOff
-                : msg.orb.ctxSilentOn}
-            </span>
-            <VolumeOffIcon size={13} />
-          </button>
-          <button
-            type="button"
-            className="ctx-item"
-            onClick={() => {
-              setContextMenu(null);
-              togglePrivacyLock();
-            }}
-          >
-            <span>
-              {orbState === "privacy_locked"
-                ? msg.orb.ctxPrivacyOff
-                : msg.orb.ctxPrivacyOn}
-            </span>
-            <MoonSleepIcon size={13} />
-          </button>
-          <div className="ctx-divider" />
-          <button
-            type="button"
-            className="ctx-item"
-            onClick={() => {
-              setContextMenu(null);
-              openTextCommandBar();
-            }}
-          >
-            <span>{msg.orb.dockCommand}</span>
-            <CommandIcon size={13} />
-          </button>
-          <button
-            type="button"
-            className="ctx-item"
-            onClick={() => {
-              setContextMenu(null);
-              void openDesktopWindow("pip-stage");
-            }}
-          >
-            <span>{msg.orb.dockPip}</span>
-            <PipIcon size={13} />
-          </button>
-          <button
-            type="button"
-            className="ctx-item"
-            onClick={() => {
-              setContextMenu(null);
-              void openDesktopWindow("settings");
-            }}
-          >
-            <span>{msg.orb.ctxSettings}</span>
-            <SettingsIcon size={13} />
-          </button>
-          <button
-            type="button"
-            className="ctx-item danger"
-            onClick={() => {
-              setContextMenu(null);
-              ttsRef.current?.stop();
-              micRef.current?.cancel();
-              void triggerEmergencyStop();
-            }}
-          >
-            <span>{msg.orb.dockStop}</span>
-            <StopSquareIcon size={12} />
-          </button>
-        </div>
-      )}
+      {contextMenu ? contextMenuNode : overlayPanel}
     </div>
   );
 }

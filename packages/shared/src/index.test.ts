@@ -161,4 +161,40 @@ describe("@heymoss/shared schemas", () => {
       }),
     ).toThrow();
   });
+
+  it("validates 28-180px orb scaling and quickDock/voiceCapsule placement defaults with backward compatibility", () => {
+    const def = createDefaultConfig();
+    expect(def.companionBehavior.quickDockPlacement).toBe("hidden");
+    expect(def.companionBehavior.voiceCapsulePlacement).toBe("auto");
+
+    // Backward-compatible parse of legacy config lacking the two new fields
+    const legacyParsed = HeyMossConfigSchema.parse({
+      ...def,
+      orbSizePx: 28,
+      companionBehavior: {
+        eyeTracking: true,
+        audioResonance: true,
+        idleSleepMinutes: 5,
+      },
+    });
+    expect(legacyParsed.orbSizePx).toBe(28);
+    expect(legacyParsed.companionBehavior.quickDockPlacement).toBe("hidden");
+    expect(legacyParsed.companionBehavior.voiceCapsulePlacement).toBe("auto");
+
+    const customParsed = HeyMossConfigSchema.parse({
+      ...def,
+      orbSizePx: 180,
+      companionBehavior: {
+        ...def.companionBehavior,
+        quickDockPlacement: "top",
+        voiceCapsulePlacement: "bottom",
+      },
+    });
+    expect(customParsed.orbSizePx).toBe(180);
+    expect(customParsed.companionBehavior.quickDockPlacement).toBe("top");
+    expect(customParsed.companionBehavior.voiceCapsulePlacement).toBe("bottom");
+
+    expect(() => HeyMossConfigSchema.parse({ ...def, orbSizePx: 20 })).toThrow();
+    expect(() => HeyMossConfigSchema.parse({ ...def, orbSizePx: 200 })).toThrow();
+  });
 });

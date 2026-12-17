@@ -89,11 +89,14 @@ export async function saveAppConfig(cfg: HeyMossConfig): Promise<HeyMossConfig> 
   return invoke<HeyMossConfig>("save_config", { newConfig: cfg });
 }
 
+export type OrbOverlayKind = "none" | "capsule" | "hud" | "menu";
+
 export async function syncOrbWindowLayout(
   expanded: boolean,
   orbSizePx?: number,
   hasQuickDock?: boolean,
   preferredCapsulePlacement?: "auto" | "top" | "bottom",
+  overlayKind?: OrbOverlayKind,
 ): Promise<"above" | "below"> {
   if (!isTauriRuntime()) {
     return preferredCapsulePlacement === "bottom" ? "below" : "above";
@@ -103,6 +106,7 @@ export async function syncOrbWindowLayout(
     orbSizePx,
     hasQuickDock,
     preferredCapsulePlacement,
+    overlayKind,
   });
   return res === "below" ? "below" : "above";
 }

@@ -673,16 +673,22 @@ pre,
   color: #fecdd3;
 }
 
-/* Right-click Obsidian Context Menu */
+/* Right-click Obsidian Glass Context Menu (Flow-anchored, Zero Clipping at 28px-180px) */
 .orb-context-menu {
-  position: fixed;
+  position: relative;
   z-index: 200;
-  min-width: 186px;
+  width: 204px;
+  max-height: 368px;
+  overflow-y: auto;
   padding: 5px;
-  border-radius: 12px;
-  background: #0f1219;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  background: rgba(12, 16, 26, 0.86);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(103, 232, 249, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 12px 30px rgba(2, 6, 16, 0.42);
   display: flex;
   flex-direction: column;
   gap: 2px;

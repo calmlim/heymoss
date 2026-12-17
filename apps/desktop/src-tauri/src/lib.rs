@@ -34,7 +34,18 @@ use security::secret_store::SecretStorageMode;
 use security::session_token::generate_session_token;
 use sidecar::SidecarManager;
 
+const ORB_CAPSULE_EXTRA_H: f64 = 58.0;
 const ORB_POPOVER_EXTRA_H: f64 = 236.0;
+const ORB_MENU_EXTRA_H: f64 = 382.0;
+
+fn resolve_overlay_extra_height(overlay_kind: &str) -> f64 {
+    match overlay_kind {
+        "capsule" => ORB_CAPSULE_EXTRA_H,
+        "menu" => ORB_MENU_EXTRA_H,
+        "hud" => ORB_POPOVER_EXTRA_H,
+        _ => 0.0,
+    }
+}
 const TRAY_ICON_TEMPLATE_PNG: &[u8] = include_bytes!("../icons/tray-template.png");
 const TRAY_ICON_COLOR_PNG: &[u8] = include_bytes!("../icons/tray-color.png");
 
@@ -248,21 +259,32 @@ fn compute_orb_compact_dims(orb_size_px: u32, has_quick_dock: bool) -> (f64, f64
 
 #[derive(Debug, Clone)]
 pub struct OrbWindowLayoutState {
+    pub initialized: bool,
     pub expanded: bool,
+    pub overlay_kind: String,
     pub placement: String,
     pub orb_size_px: u32,
     pub has_quick_dock: bool,
     pub preferred_placement: String,
+    /// Visual sprite center X and sprite top Y captured right before expanding,
+    /// paired with the window origin set during expansion so collapsing restores
+    /// the sprite cleanly even if clamping shifted it near a monitor edge.
+    pub saved_anchor: Option<(f64, f64)>,
+    pub last_set_origin: Option<(f64, f64)>,
 }
 
 impl Default for OrbWindowLayoutState {
     fn default() -> Self {
         Self {
+            initialized: false,
             expanded: false,
+            overlay_kind: "none".into(),
             placement: "above".into(),
             orb_size_px: 76,
             has_quick_dock: false,
             preferred_placement: "auto".into(),
+            saved_anchor: None,
+            last_set_origin: None,
         }
     }
 }
@@ -1046,6 +1068,7 @@ fn sync_orb_window_layout(
     orb_size_px: Option<u32>,
     has_quick_dock: Option<bool>,
     preferred_capsule_placement: Option<String>,
+    overlay_kind: Option<String>,
 ) -> Result<String, String> {
     let mut layout = state.orb_layout.lock().map_err(|e| e.to_string())?;
     let next_size = orb_size_px.unwrap_or(layout.orb_size_px).clamp(28, 180);
@@ -1059,7 +1082,19 @@ fn sync_orb_window_layout(
         "bottom" => "bottom".to_string(),
         _ => "auto".to_string(),
     };
-    if layout.expanded == expanded
+    let next_kind = if !expanded {
+        "none".to_string()
+    } else {
+        match overlay_kind.as_deref().map(str::trim) {
+            Some("capsule") => "capsule".to_string(),
+            Some("menu") => "menu".to_string(),
+            _ => "hud".to_string(),
+        }
+    };
+
+    if layout.initialized
+        && layout.expanded == expanded
+        && layout.overlay_kind == next_kind
         && layout.orb_size_px == next_size
         && layout.has_quick_dock == next_has_dock
         && layout.preferred_placement == next_pref
@@ -1072,6 +1107,7 @@ fn sync_orb_window_layout(
         .ok_or_else(|| "Orb window not found".to_string())?;
     let scale = win.scale_factor().unwrap_or(1.0);
     let pos = win.outer_position().map_err(|e| e.to_string())?;
+    let cur_size = win.outer_size().ok();
     let lx = pos.x as f64 / scale;
     let ly = pos.y as f64 / scale;
 
@@ -1093,36 +1129,77 @@ fn sync_orb_window_layout(
     };
 
     let (prev_cw, prev_ch) = compute_orb_compact_dims(layout.orb_size_px, layout.has_quick_dock);
+    let prev_extra_h = resolve_overlay_extra_height(&layout.overlay_kind);
     let prev_ew = prev_cw.max(340.0);
-    let prev_eh = prev_ch + ORB_POPOVER_EXTRA_H;
+    let prev_eh = prev_ch + prev_extra_h;
 
     let (next_cw, next_ch) = compute_orb_compact_dims(next_size, next_has_dock);
+    let next_extra_h = resolve_overlay_extra_height(&next_kind);
     let next_ew = next_cw.max(340.0);
-    let next_eh = next_ch + ORB_POPOVER_EXTRA_H;
+    let next_eh = next_ch + next_extra_h;
 
-    // Anchor around the visual center of the companion so resizing or expanding
-    // never jumps the floating sprite unexpectedly.
-    let (prev_w, prev_h) = if layout.expanded {
+    let (actual_prev_w, actual_prev_h) = if !layout.initialized {
+        if let Some(sz) = cur_size {
+            (sz.width as f64 / scale, sz.height as f64 / scale)
+        } else {
+            (prev_cw, prev_ch)
+        }
+    } else if layout.expanded {
         (prev_ew, prev_eh)
     } else {
         (prev_cw, prev_ch)
     };
-    let anchor_cx = lx + prev_w / 2.0;
-    let anchor_sprite_top = if layout.expanded && layout.placement == "above" {
-        ly + (prev_h - prev_ch)
+
+    // Detect whether the user manually dragged the window while expanded.
+    // If untouched, restore the exact pre-expansion sprite anchor so edge clamping
+    // never causes permanent drift when overlays open and close.
+    let user_moved_while_expanded = match layout.last_set_origin {
+        Some((sx, sy)) if layout.expanded => (lx - sx).abs() > 6.0 || (ly - sy).abs() > 6.0,
+        _ => true,
+    };
+
+    let (anchor_cx, anchor_sprite_top) = if layout.expanded && !user_moved_while_expanded {
+        if let Some((saved_cx, saved_top)) = layout.saved_anchor {
+            (saved_cx, saved_top)
+        } else {
+            let top = if layout.placement == "above" {
+                ly + (actual_prev_h - prev_ch)
+            } else {
+                ly
+            };
+            (lx + actual_prev_w / 2.0, top)
+        }
     } else {
-        ly
+        let top = if layout.expanded && layout.placement == "above" {
+            ly + (actual_prev_h - prev_ch)
+        } else {
+            ly
+        };
+        (lx + actual_prev_w / 2.0, top)
     };
 
     if expanded {
-        let can_expand_above = anchor_sprite_top - ORB_POPOVER_EXTRA_H >= mon_top + 28.0;
+        // Save the pre-expansion visual anchor before applying edge-clamped overlay bounds
+        if !layout.expanded || user_moved_while_expanded {
+            layout.saved_anchor = Some((anchor_cx, anchor_sprite_top));
+        }
+        let can_expand_above = anchor_sprite_top - next_extra_h >= mon_top + 28.0;
+        let can_expand_below = anchor_sprite_top + next_eh <= mon_bottom - 6.0;
         let use_above = match next_pref.as_str() {
             "top" => true,
             "bottom" => false,
-            _ => can_expand_above,
+            _ => {
+                if can_expand_above {
+                    true
+                } else if can_expand_below {
+                    false
+                } else {
+                    (anchor_sprite_top - mon_top) >= (mon_bottom - (anchor_sprite_top + next_ch))
+                }
+            }
         };
         let (placement, raw_y) = if use_above {
-            ("above".to_string(), anchor_sprite_top - ORB_POPOVER_EXTRA_H)
+            ("above".to_string(), anchor_sprite_top - next_extra_h)
         } else {
             ("below".to_string(), anchor_sprite_top)
         };
@@ -1135,11 +1212,14 @@ fn sync_orb_window_layout(
         let _ = win.set_position(Position::Logical(LogicalPosition::new(new_x, new_y)));
         let _ = win.set_shadow(false);
 
+        layout.initialized = true;
         layout.expanded = true;
+        layout.overlay_kind = next_kind;
         layout.placement = placement.clone();
         layout.orb_size_px = next_size;
         layout.has_quick_dock = next_has_dock;
         layout.preferred_placement = next_pref;
+        layout.last_set_origin = Some((new_x, new_y));
         Ok(placement)
     } else {
         let max_x = (mon_right - next_cw - 6.0).max(mon_left + 6.0);
@@ -1156,11 +1236,15 @@ fn sync_orb_window_layout(
         } else {
             "above"
         };
+        layout.initialized = true;
         layout.expanded = false;
+        layout.overlay_kind = "none".into();
         layout.placement = fallback_placement.into();
         layout.orb_size_px = next_size;
         layout.has_quick_dock = next_has_dock;
         layout.preferred_placement = next_pref;
+        layout.saved_anchor = None;
+        layout.last_set_origin = Some((new_x, new_y));
         Ok(fallback_placement.into())
     }
 }
@@ -1195,6 +1279,7 @@ fn resize_command_bar(app: AppHandle, height_px: f64) -> Result<(), String> {
     };
     let target_h = height_px.clamp(98.0, 292.0);
     let _ = win.set_size(Size::Logical(LogicalSize::new(640.0, target_h)));
+    let _ = win.set_shadow(false);
     Ok(())
 }
 
@@ -2682,6 +2767,34 @@ mod perception_tests {
         assert_eq!(resolve_tray_labels("en-US").quit, "Quit HeyMoss");
         assert_eq!(resolve_tray_labels("ja-JP").quit, "HeyMoss を終了");
         assert_eq!(resolve_tray_labels("zh-CN").quit, "退出 HeyMoss");
+    }
+
+    #[test]
+    fn orb_compact_dims_and_overlay_heights_cover_extreme_scaling() {
+        // Ultra-mini 28px without dock stays ultra-compact; with dock ensures room for 5-icon bar
+        let (w_mini_no_dock, h_mini_no_dock) = compute_orb_compact_dims(28, false);
+        let (w_mini_dock, h_mini_dock) = compute_orb_compact_dims(28, true);
+        assert!(w_mini_no_dock < 100.0 && h_mini_no_dock < 110.0);
+        assert!(w_mini_dock >= 220.0 && h_mini_dock > h_mini_no_dock);
+
+        // Showcase 180px scales cleanly up to full canvas
+        let (w_max, h_max) = compute_orb_compact_dims(180, false);
+        assert!(w_max >= 380.0 && h_max >= 400.0);
+
+        // Clamping beyond bounds matches 28 and 180
+        assert_eq!(
+            compute_orb_compact_dims(8, false),
+            compute_orb_compact_dims(28, false)
+        );
+        assert_eq!(
+            compute_orb_compact_dims(999, false),
+            compute_orb_compact_dims(180, false)
+        );
+
+        // Capsule stays lightweight while context menu reserves full room so zero items clip
+        assert_eq!(resolve_overlay_extra_height("none"), 0.0);
+        assert!(resolve_overlay_extra_height("capsule") < 80.0);
+        assert!(resolve_overlay_extra_height("menu") >= 360.0);
     }
 
     #[test]
