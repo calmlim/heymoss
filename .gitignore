@@ -28,6 +28,9 @@ apps/desktop/src-tauri/gen/schemas/
 .cache/
 coverage/
 
+# Standalone documentation repository (calmlim/heymoss-docs)
+/docs/
+
 # OS files
 .DS_Store
 Thumbs.db
