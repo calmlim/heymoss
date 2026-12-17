@@ -289,6 +289,7 @@ export function AmbientStageWindow(): React.ReactElement {
           setReplyOpen(false);
           setTraceOpen(false);
           const dir: AmbientStageDirective = {
+            id: `notice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             style: "pill",
             tone: "rose",
             fontScale: "md",
@@ -397,6 +398,9 @@ export function AmbientStageWindow(): React.ReactElement {
             const safeAutoDismiss = clickThrough ? true : evt.presentation.autoDismiss;
             const normalizedPres: AmbientStageDirective = {
               ...evt.presentation,
+              id:
+                evt.presentation.id ??
+                `stage-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
               style: vs,
               autoDismiss: safeAutoDismiss,
               durationMs: safeAutoDismiss ? safeDuration : 0,
@@ -431,6 +435,7 @@ export function AmbientStageWindow(): React.ReactElement {
                     : Math.min(18_000, Math.max(7000, fallbackText.length * 52));
                 setPinned(false);
                 setPresentation({
+                  id: `done-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                   style,
                   tone: "aurora",
                   fontScale: isShort ? "md" : isRichOrLong ? "md" : "xl",
@@ -450,6 +455,7 @@ export function AmbientStageWindow(): React.ReactElement {
             setIsErrorStage(true);
             setPinned(true);
             setPresentation({
+              id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
               style: "editorial",
               tone: "rose",
               fontScale: "md",
@@ -544,12 +550,14 @@ export function AmbientStageWindow(): React.ReactElement {
       visualStyle === "canvas_text" ||
       visualStyle === "toast");
 
-  // Single authoritative window lifecycle controller (eliminates empty-frame flashes and
-  // show/hide races):
-  // - When empty, hide immediately.
-  // - When content mounts, wait 2 animation frames so React & fonts lay out the actual text,
-  //   measure exact rendered dimensions, then invoke `showAmbientStage` once with exact bounds.
-  // - Subsequent dynamic changes (hover/trace/reply expand) only call `resizeAmbientStage`.
+  // Single authoritative window lifecycle controller (eliminates empty-frame flashes,
+  // show/hide races, AND macOS hidden-WKWebView requestAnimationFrame stalls):
+  // - NEVER rely on `requestAnimationFrame` to trigger the initial `showAmbientStage`:
+  //   macOS WKWebView suspends DisplayLink/rAF while an NSWindow is hidden (`visible: false`),
+  //   which would deadlock the stage permanently invisible.
+  // - Instead, measure synchronously via `setTimeout` (never throttled to infinity while hidden)
+  //   with a deterministic content-based fallback size if hidden layout returns 0x0, then refine
+  //   once visible via ResizeObserver.
   useEffect(() => {
     if (!isTauriRuntime()) return;
     if (!pendingApproval && !presentation) {
@@ -573,17 +581,43 @@ export function AmbientStageWindow(): React.ReactElement {
     }
 
     let cancelled = false;
-    let raf1 = 0;
-    let raf2 = 0;
+    let showTimer = 0;
+    let settleTimer = 0;
+    let resizeTimer = 0;
     let lastW = -1;
     let lastH = -1;
     let lastKey = "";
 
-    const computeBounds = () => {
+    const estimateFallbackBounds = () => {
+      if (pendingApproval) {
+        return { desiredW: 680, desiredH: 340 };
+      }
+      const text = presentation?.content ?? "";
+      const lines = Math.max(1, text.split("\n").length);
+      if (visualStyle === "pill" || visualStyle === "toast") {
+        const estW = Math.min(720, Math.max(260, text.length * 18 + 96));
+        return { desiredW: estW, desiredH: 76 };
+      }
+      if (visualStyle === "canvas_text") {
+        const estW = Math.min(
+          920,
+          Math.max(460, presentation?.maxWidthPx ?? Math.min(820, text.length * 22 + 120)),
+        );
+        const estH = Math.min(520, Math.max(120, lines * 58 + 72));
+        return { desiredW: estW, desiredH: estH };
+      }
+      const estW = Math.min(860, Math.max(540, presentation?.maxWidthPx ?? 640));
+      const estH = Math.min(560, Math.max(210, lines * 32 + 140));
+      return { desiredW: estW, desiredH: estH };
+    };
+
+    const computeBounds = (allowFallback: boolean) => {
       const rect = el.getBoundingClientRect();
       const naturalW = Math.max(rect.width, el.scrollWidth);
       const naturalH = Math.max(rect.height, el.scrollHeight);
-      if (naturalW <= 4 || naturalH <= 4) return null;
+      if (naturalW <= 4 || naturalH <= 4) {
+        return allowFallback ? estimateFallbackBounds() : null;
+      }
       const padW = isClickThroughMode ? 28 : 32;
       const padH = isClickThroughMode ? 24 : 32;
       const preferredMinW = pendingApproval
@@ -606,7 +640,7 @@ export function AmbientStageWindow(): React.ReactElement {
 
     const syncBounds = (allowShow: boolean) => {
       if (cancelled) return;
-      const measured = computeBounds();
+      const measured = computeBounds(allowShow);
       if (!measured) return;
       const { desiredW, desiredH } = measured;
       const key = `${effectivePosition}:${presentation?.nx ?? ""}:${presentation?.ny ?? ""}:${isClickThroughMode ? 1 : 0}:${pendingApproval ? 1 : 0}`;
@@ -638,24 +672,28 @@ export function AmbientStageWindow(): React.ReactElement {
       }
     };
 
-    raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        syncBounds(true);
-      });
-    });
+    // Use setTimeout (never suspended by hidden macOS WKWebView) for initial reveal,
+    // followed by a settle pass once the window is visible and fonts finish laying out.
+    showTimer = window.setTimeout(() => {
+      syncBounds(true);
+      settleTimer = window.setTimeout(() => {
+        syncBounds(false);
+      }, 110);
+    }, 24);
 
     const ro = new ResizeObserver(() => {
       if (!stageWindowShownRef.current) return;
-      window.cancelAnimationFrame(raf2);
-      raf2 = window.requestAnimationFrame(() => syncBounds(false));
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => syncBounds(false), 20);
     });
     ro.observe(el);
 
     return () => {
       cancelled = true;
       ro.disconnect();
-      window.cancelAnimationFrame(raf1);
-      window.cancelAnimationFrame(raf2);
+      window.clearTimeout(showTimer);
+      window.clearTimeout(settleTimer);
+      window.clearTimeout(resizeTimer);
     };
   }, [
     effectivePosition,
