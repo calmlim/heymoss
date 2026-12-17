@@ -104,6 +104,10 @@ pub struct CompanionBehaviorConfig {
     pub audio_resonance: bool,
     #[serde(default = "default_idle_sleep_minutes")]
     pub idle_sleep_minutes: u32,
+    #[serde(default = "default_quick_dock_placement")]
+    pub quick_dock_placement: String,
+    #[serde(default = "default_voice_capsule_placement")]
+    pub voice_capsule_placement: String,
 }
 
 impl Default for CompanionBehaviorConfig {
@@ -112,6 +116,8 @@ impl Default for CompanionBehaviorConfig {
             eye_tracking: true,
             audio_resonance: true,
             idle_sleep_minutes: 5,
+            quick_dock_placement: default_quick_dock_placement(),
+            voice_capsule_placement: default_voice_capsule_placement(),
         }
     }
 }
@@ -122,6 +128,14 @@ fn default_true() -> bool {
 
 fn default_idle_sleep_minutes() -> u32 {
     5
+}
+
+fn default_quick_dock_placement() -> String {
+    "hidden".into()
+}
+
+fn default_voice_capsule_placement() -> String {
+    "auto".into()
 }
 
 fn default_language() -> String {

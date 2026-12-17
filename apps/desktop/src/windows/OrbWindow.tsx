@@ -217,6 +217,12 @@ export function OrbWindow(): React.ReactElement {
     bands: [0.14, 0.14, 0.14],
   });
 
+  const quickDockPlacement =
+    config.companionBehavior?.quickDockPlacement ?? "hidden";
+  const voiceCapsulePlacement =
+    config.companionBehavior?.voiceCapsulePlacement ?? "auto";
+  const hasQuickDock = quickDockPlacement !== "hidden";
+
   const hasExpandedOverlay =
     Boolean(pendingApproval) ||
     showHud ||
@@ -225,11 +231,16 @@ export function OrbWindow(): React.ReactElement {
 
   // Dynamically grow/shrink the native frameless orb window so dragging up is
   // never blocked by an invisible empty area hitting the OS top menu bar,
-  // and live-resizes immediately whenever the user changes Floating Size.
+  // and live-resizes immediately whenever size, quick-dock, or capsule placement changes.
   useEffect(() => {
     let active = true;
     suppressMoveUntilRef.current = performance.now() + 220;
-    void syncOrbWindowLayout(hasExpandedOverlay, orbSizePx)
+    void syncOrbWindowLayout(
+      hasExpandedOverlay,
+      orbSizePx,
+      hasQuickDock,
+      voiceCapsulePlacement,
+    )
       .then((placement) => {
         if (active) setPopoverPlacement(placement);
       })
@@ -237,7 +248,7 @@ export function OrbWindow(): React.ReactElement {
     return () => {
       active = false;
     };
-  }, [hasExpandedOverlay, orbSizePx]);
+  }, [hasExpandedOverlay, orbSizePx, hasQuickDock, voiceCapsulePlacement]);
 
   // Listen to native OS window move events so dragging triggers genuine spring
   // tilt, tail swoosh, and jelly squash-stretch even while OS owns the drag loop.
@@ -1500,9 +1511,68 @@ export function OrbWindow(): React.ReactElement {
     orbState === "acting" ||
     orbState === "waiting_approval";
 
+  const quickDockBar = hasQuickDock ? (
+    <div
+      className={`micro-pill-dock pos-${quickDockPlacement}`}
+      role="toolbar"
+      aria-label="HeyMoss actions"
+    >
+      <button
+        type="button"
+        className={`micro-dock-btn ${isListening ? "active" : ""}`}
+        onClick={toggleVoiceClick}
+        title={isListening ? msg.orb.dockMicStop : msg.orb.dockMicStart}
+      >
+        <MicIcon size={14} />
+      </button>
+      <button
+        type="button"
+        className="micro-dock-btn"
+        onClick={openTextCommandBar}
+        title={msg.orb.dockCommand}
+      >
+        <CommandIcon size={14} />
+      </button>
+      <button
+        type="button"
+        className="micro-dock-btn"
+        onClick={() => void openDesktopWindow("pip-stage")}
+        title={msg.orb.dockPip}
+      >
+        <PipIcon size={14} />
+      </button>
+      <button
+        type="button"
+        className="micro-dock-btn"
+        onClick={() => void openDesktopWindow("settings")}
+        title={msg.orb.dockSettings}
+      >
+        <SettingsIcon size={14} />
+      </button>
+      <button
+        type="button"
+        className="micro-dock-btn danger"
+        onClick={() => {
+          ttsRef.current?.stop();
+          micRef.current?.cancel();
+          void triggerEmergencyStop();
+        }}
+        title={msg.orb.dockStop}
+      >
+        <StopSquareIcon size={13} />
+      </button>
+    </div>
+  ) : null;
+
   const companionStage = (
     <div
-      className={`companion-stage-zone ${dockHovered && isActiveWork ? "stop-visible" : ""}`}
+      className={[
+        "companion-stage-zone",
+        dockHovered && isActiveWork ? "stop-visible" : "",
+        hasQuickDock && (dockHovered || isListening) ? "dock-visible" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       onMouseEnter={() => {
         wakeCompanion();
         setDockHovered(true);
@@ -1513,6 +1583,8 @@ export function OrbWindow(): React.ReactElement {
         dragOffsetRef.current = [0, 0];
       }}
     >
+      {quickDockPlacement === "top" && quickDockBar}
+
       <div
         className="companion-canvas-shell"
         style={{ width: canvasSize, height: canvasSize }}
@@ -1537,7 +1609,9 @@ export function OrbWindow(): React.ReactElement {
         <div className="companion-canvas-host" ref={orbHostRef} />
       </div>
 
-      {isActiveWork && (
+      {quickDockPlacement === "bottom" && quickDockBar}
+
+      {!hasQuickDock && isActiveWork && (
         <button
           type="button"
           className="orb-hover-stop-btn"

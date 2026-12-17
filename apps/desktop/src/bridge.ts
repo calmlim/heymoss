@@ -92,11 +92,17 @@ export async function saveAppConfig(cfg: HeyMossConfig): Promise<HeyMossConfig> 
 export async function syncOrbWindowLayout(
   expanded: boolean,
   orbSizePx?: number,
+  hasQuickDock?: boolean,
+  preferredCapsulePlacement?: "auto" | "top" | "bottom",
 ): Promise<"above" | "below"> {
-  if (!isTauriRuntime()) return "above";
+  if (!isTauriRuntime()) {
+    return preferredCapsulePlacement === "bottom" ? "below" : "above";
+  }
   const res = await invoke<string>("sync_orb_window_layout", {
     expanded,
     orbSizePx,
+    hasQuickDock,
+    preferredCapsulePlacement,
   });
   return res === "below" ? "below" : "above";
 }

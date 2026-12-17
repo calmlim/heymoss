@@ -113,10 +113,18 @@ export const OrbSignalFrameSchema = z.object({
 });
 export type OrbSignalFrame = z.infer<typeof OrbSignalFrameSchema>;
 
+export const QuickDockPlacementSchema = z.enum(["hidden", "top", "bottom"]);
+export type QuickDockPlacement = z.infer<typeof QuickDockPlacementSchema>;
+
+export const VoiceCapsulePlacementSchema = z.enum(["auto", "top", "bottom"]);
+export type VoiceCapsulePlacement = z.infer<typeof VoiceCapsulePlacementSchema>;
+
 export const CompanionBehaviorSchema = z.object({
   eyeTracking: z.boolean().default(true),
   audioResonance: z.boolean().default(true),
   idleSleepMinutes: z.number().int().min(0).max(60).default(5),
+  quickDockPlacement: QuickDockPlacementSchema.default("hidden"),
+  voiceCapsulePlacement: VoiceCapsulePlacementSchema.default("auto"),
 });
 export type CompanionBehavior = z.infer<typeof CompanionBehaviorSchema>;
 
@@ -150,6 +158,8 @@ export const HeyMossConfigSchema = z.object({
     eyeTracking: true,
     audioResonance: true,
     idleSleepMinutes: 5,
+    quickDockPlacement: "hidden",
+    voiceCapsulePlacement: "auto",
   }),
   costPolicy: TokenBudgetPolicySchema,
   modelRouting: ModelRoutingConfigSchema,
@@ -218,6 +228,8 @@ export function createDefaultConfig(): HeyMossConfig {
       eyeTracking: true,
       audioResonance: true,
       idleSleepMinutes: 5,
+      quickDockPlacement: "hidden",
+      voiceCapsulePlacement: "auto",
     },
     costPolicy: createBudgetPolicyForPreset("balanced"),
     modelRouting: createDefaultModelRoutingConfig(),

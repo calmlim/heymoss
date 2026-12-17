@@ -106,6 +106,14 @@ export interface UiMessages {
     auroraSkin: string;
     floatingSize: string;
     sizePresets: [string, string, string, string, string];
+    quickDockPlacement: string;
+    quickDockHidden: string;
+    quickDockTop: string;
+    quickDockBottom: string;
+    voiceCapsulePlacement: string;
+    capsuleAuto: string;
+    capsuleTop: string;
+    capsuleBottom: string;
     eyeTracking: string;
     audioResonance: string;
     outputMode: string;
@@ -376,6 +384,14 @@ const ZH_CN: UiMessages = {
     auroraSkin: "流动极光球 (WebGL2)",
     floatingSize: "悬浮大小",
     sizePresets: ["微", "小", "中", "大", "巨"],
+    quickDockPlacement: "悬停快捷条",
+    quickDockHidden: "不显示",
+    quickDockTop: "上方",
+    quickDockBottom: "下方",
+    voiceCapsulePlacement: "语音识别胶囊",
+    capsuleAuto: "自动",
+    capsuleTop: "上方",
+    capsuleBottom: "下方",
     eyeTracking: "眼神追随",
     audioResonance: "声波律动",
     outputMode: "输出模式",
@@ -654,6 +670,14 @@ const EN_US: UiMessages = {
     auroraSkin: "Aurora Fluid (WebGL2)",
     floatingSize: "Floating Size",
     sizePresets: ["XS", "S", "M", "L", "XL"],
+    quickDockPlacement: "Hover Quick Dock",
+    quickDockHidden: "Hidden",
+    quickDockTop: "Top",
+    quickDockBottom: "Bottom",
+    voiceCapsulePlacement: "Voice Capsule",
+    capsuleAuto: "Auto",
+    capsuleTop: "Top",
+    capsuleBottom: "Bottom",
     eyeTracking: "Eye Tracking",
     audioResonance: "Audio Resonance",
     outputMode: "Output Mode",
@@ -932,6 +956,14 @@ const JA_JP: UiMessages = {
     auroraSkin: "Aurora Fluid (WebGL2)",
     floatingSize: "表示サイズ",
     sizePresets: ["極小", "小", "中", "大", "特大"],
+    quickDockPlacement: "ホバークイックバー",
+    quickDockHidden: "非表示",
+    quickDockTop: "上",
+    quickDockBottom: "下",
+    voiceCapsulePlacement: "音声認識カプセル",
+    capsuleAuto: "自動",
+    capsuleTop: "上",
+    capsuleBottom: "下",
     eyeTracking: "視線追従",
     audioResonance: "音声波紋連動",
     outputMode: "出力モード",

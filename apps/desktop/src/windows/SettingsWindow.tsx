@@ -228,10 +228,14 @@ export function SettingsWindow(): React.ReactElement {
     : msg.models.localVaultBadge;
   const activeThemeMeta =
     themes.find((t) => t.id === config.orbThemeId) ?? themes[0];
-  const behavior = config.companionBehavior ?? {
-    eyeTracking: true,
-    audioResonance: true,
-    idleSleepMinutes: 5,
+  const behavior = {
+    eyeTracking: config.companionBehavior?.eyeTracking ?? true,
+    audioResonance: config.companionBehavior?.audioResonance ?? true,
+    idleSleepMinutes: config.companionBehavior?.idleSleepMinutes ?? 5,
+    quickDockPlacement:
+      config.companionBehavior?.quickDockPlacement ?? ("hidden" as const),
+    voiceCapsulePlacement:
+      config.companionBehavior?.voiceCapsulePlacement ?? ("auto" as const),
   };
 
   const persistConfig = async (next: HeyMossConfig, toast?: string) => {
@@ -1300,6 +1304,76 @@ export function SettingsWindow(): React.ReactElement {
                     <span className="size-px-readout">
                       {config.orbSizePx || 76}px
                     </span>
+                  </div>
+                </div>
+
+                <div className="control-row">
+                  <span className="control-title">
+                    {msg.companion.quickDockPlacement}
+                  </span>
+                  <div className="segmented-control">
+                    {(
+                      [
+                        ["hidden", msg.companion.quickDockHidden],
+                        ["top", msg.companion.quickDockTop],
+                        ["bottom", msg.companion.quickDockBottom],
+                      ] as const
+                    ).map(([pos, label]) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        className={`seg-btn ${behavior.quickDockPlacement === pos ? "active" : ""}`}
+                        onClick={() =>
+                          void persistConfig(
+                            {
+                              ...config,
+                              companionBehavior: {
+                                ...behavior,
+                                quickDockPlacement: pos,
+                              },
+                            },
+                            label,
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="control-row">
+                  <span className="control-title">
+                    {msg.companion.voiceCapsulePlacement}
+                  </span>
+                  <div className="segmented-control">
+                    {(
+                      [
+                        ["auto", msg.companion.capsuleAuto],
+                        ["top", msg.companion.capsuleTop],
+                        ["bottom", msg.companion.capsuleBottom],
+                      ] as const
+                    ).map(([pos, label]) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        className={`seg-btn ${behavior.voiceCapsulePlacement === pos ? "active" : ""}`}
+                        onClick={() =>
+                          void persistConfig(
+                            {
+                              ...config,
+                              companionBehavior: {
+                                ...behavior,
+                                voiceCapsulePlacement: pos,
+                              },
+                            },
+                            label,
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 

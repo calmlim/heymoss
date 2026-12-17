@@ -232,12 +232,18 @@ fn setup_system_tray(
     Ok(())
 }
 
-fn compute_orb_compact_dims(orb_size_px: u32) -> (f64, f64) {
+fn compute_orb_compact_dims(orb_size_px: u32, has_quick_dock: bool) -> (f64, f64) {
     let clamped = (orb_size_px as f64).clamp(28.0, 180.0);
     let canvas_px = (clamped * 2.05).clamp(64.0, 368.0);
-    let w = canvas_px + 16.0;
-    let h = canvas_px + 34.0;
-    (w, h)
+    if has_quick_dock {
+        let w = canvas_px.max(196.0) + 24.0;
+        let h = canvas_px + 58.0;
+        (w, h)
+    } else {
+        let w = canvas_px + 16.0;
+        let h = canvas_px + 34.0;
+        (w, h)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -245,6 +251,8 @@ pub struct OrbWindowLayoutState {
     pub expanded: bool,
     pub placement: String,
     pub orb_size_px: u32,
+    pub has_quick_dock: bool,
+    pub preferred_placement: String,
 }
 
 impl Default for OrbWindowLayoutState {
@@ -253,6 +261,8 @@ impl Default for OrbWindowLayoutState {
             expanded: false,
             placement: "above".into(),
             orb_size_px: 76,
+            has_quick_dock: false,
+            preferred_placement: "auto".into(),
         }
     }
 }
@@ -1034,10 +1044,26 @@ fn sync_orb_window_layout(
     state: State<'_, AppRuntimeState>,
     expanded: bool,
     orb_size_px: Option<u32>,
+    has_quick_dock: Option<bool>,
+    preferred_capsule_placement: Option<String>,
 ) -> Result<String, String> {
     let mut layout = state.orb_layout.lock().map_err(|e| e.to_string())?;
     let next_size = orb_size_px.unwrap_or(layout.orb_size_px).clamp(28, 180);
-    if layout.expanded == expanded && layout.orb_size_px == next_size {
+    let next_has_dock = has_quick_dock.unwrap_or(layout.has_quick_dock);
+    let next_pref = match preferred_capsule_placement
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or(layout.preferred_placement.as_str())
+    {
+        "top" => "top".to_string(),
+        "bottom" => "bottom".to_string(),
+        _ => "auto".to_string(),
+    };
+    if layout.expanded == expanded
+        && layout.orb_size_px == next_size
+        && layout.has_quick_dock == next_has_dock
+        && layout.preferred_placement == next_pref
+    {
         return Ok(layout.placement.clone());
     }
 
@@ -1066,11 +1092,11 @@ fn sync_orb_window_layout(
         _ => (0.0, 0.0, 1920.0, 1080.0),
     };
 
-    let (prev_cw, prev_ch) = compute_orb_compact_dims(layout.orb_size_px);
+    let (prev_cw, prev_ch) = compute_orb_compact_dims(layout.orb_size_px, layout.has_quick_dock);
     let prev_ew = prev_cw.max(340.0);
     let prev_eh = prev_ch + ORB_POPOVER_EXTRA_H;
 
-    let (next_cw, next_ch) = compute_orb_compact_dims(next_size);
+    let (next_cw, next_ch) = compute_orb_compact_dims(next_size, next_has_dock);
     let next_ew = next_cw.max(340.0);
     let next_eh = next_ch + ORB_POPOVER_EXTRA_H;
 
@@ -1090,7 +1116,12 @@ fn sync_orb_window_layout(
 
     if expanded {
         let can_expand_above = anchor_sprite_top - ORB_POPOVER_EXTRA_H >= mon_top + 28.0;
-        let (placement, raw_y) = if can_expand_above {
+        let use_above = match next_pref.as_str() {
+            "top" => true,
+            "bottom" => false,
+            _ => can_expand_above,
+        };
+        let (placement, raw_y) = if use_above {
             ("above".to_string(), anchor_sprite_top - ORB_POPOVER_EXTRA_H)
         } else {
             ("below".to_string(), anchor_sprite_top)
@@ -1107,6 +1138,8 @@ fn sync_orb_window_layout(
         layout.expanded = true;
         layout.placement = placement.clone();
         layout.orb_size_px = next_size;
+        layout.has_quick_dock = next_has_dock;
+        layout.preferred_placement = next_pref;
         Ok(placement)
     } else {
         let max_x = (mon_right - next_cw - 6.0).max(mon_left + 6.0);
@@ -1118,10 +1151,17 @@ fn sync_orb_window_layout(
         let _ = win.set_position(Position::Logical(LogicalPosition::new(new_x, new_y)));
         let _ = win.set_shadow(false);
 
+        let fallback_placement = if next_pref == "bottom" {
+            "below"
+        } else {
+            "above"
+        };
         layout.expanded = false;
-        layout.placement = "above".into();
+        layout.placement = fallback_placement.into();
         layout.orb_size_px = next_size;
-        Ok("above".into())
+        layout.has_quick_dock = next_has_dock;
+        layout.preferred_placement = next_pref;
+        Ok(fallback_placement.into())
     }
 }
 
