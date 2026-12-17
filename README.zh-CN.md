@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./assets/heymoss-logo.svg" width="96" height="96" alt="HeyMoss 云墨灵眸 Logo" />
+
 # HeyMoss
 
 **常驻桌面的开源多模态 AI 伴侣 — 无底框 3D 表情灵体 · 实时语音与办公静默双模 · 混合电脑操控 · 自定义模型（BYOK & 本地优先）**

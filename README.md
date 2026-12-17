@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./assets/heymoss-logo.svg" width="96" height="96" alt="HeyMoss Mist Wisp Logo" />
+
 # HeyMoss
 
 **Your Ambient Desktop AI Companion — Frameless 3D Sprite, Real-Time Voice & Silent Office Mode, Hybrid Computer Control, BYOK & Local-First.**

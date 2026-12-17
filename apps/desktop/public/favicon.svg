@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1024" height="1024" fill="none">
+  <defs>
+    <linearGradient id="heymoss-body" x1="256" y1="44" x2="256" y2="468" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141B22"/>
+      <stop offset="55%" stop-color="#0D1217"/>
+      <stop offset="100%" stop-color="#0A0E12"/>
+    </linearGradient>
+    <linearGradient id="heymoss-eyes" x1="152" y1="180" x2="360" y2="282" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2FD19D"/>
+      <stop offset="48%" stop-color="#3CD4B1"/>
+      <stop offset="100%" stop-color="#61DDE6"/>
+    </linearGradient>
+  </defs>
+  <!-- Mist Wisp (#1) Obsidian Silhouette -->
+  <path
+    d="M 256 44
+       C 360 44, 438 118, 438 220
+       L 438 424
+       C 438 446, 424 458, 406 458
+       C 383 458, 366 428, 338 428
+       C 310 428, 288 466, 256 466
+       C 224 466, 202 428, 174 428
+       C 146 428, 129 458, 106 458
+       C 88 458, 74 446, 74 424
+       L 74 220
+       C 74 118, 152 44, 256 44 Z"
+    fill="url(#heymoss-body)"
+    stroke="#67E8F9"
+    stroke-opacity="0.16"
+    stroke-width="2.2"
+    stroke-linejoin="round"
+  />
+  <!-- Luminous Moss-to-Aurora Pill Eyes -->
+  <rect x="152" y="182" width="66" height="98" rx="33" fill="url(#heymoss-eyes)"/>
+  <rect x="294" y="182" width="66" height="98" rx="33" fill="url(#heymoss-eyes)"/>
+</svg>
