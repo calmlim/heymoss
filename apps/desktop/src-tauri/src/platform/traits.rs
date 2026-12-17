@@ -158,7 +158,7 @@ pub struct ForegroundAppInfo {
     pub app_id: String,
     pub app_name: String,
     pub window_title: String,
-    pub is_mingor_self: bool,
+    pub is_heymoss_self: bool,
     #[serde(default)]
     pub pid: u32,
 }
@@ -292,7 +292,7 @@ pub enum MouseButton {
 }
 
 pub trait FocusTracker: Send + Sync {
-    /// Returns the last active external application window (excluding Mingor itself).
+    /// Returns the last active external application window (excluding HeyMoss itself).
     fn get_last_external_target(&self) -> PlatformResult<ExternalWindowRef>;
     fn record_external_target(&self, target: ExternalWindowRef) -> PlatformResult<()>;
     fn restore_focus(&self, target: &ExternalWindowRef) -> PlatformResult<()>;
@@ -394,7 +394,7 @@ pub trait ApplicationLauncher: Send + Sync {
 
 pub trait ScreenPerceptionProvider: Send + Sync {
     /// Returns visible top-level external windows ordered front-to-back (Z-order),
-    /// strictly excluding Mingor's own windows.
+    /// strictly excluding HeyMoss's own windows.
     fn list_visible_windows(&self, max_count: usize) -> PlatformResult<Vec<DesktopWindowInfo>>;
 
     /// Lists all active display bounds in the OS virtual desktop coordinate space.

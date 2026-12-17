@@ -2,10 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  MingorSkillSchema,
-  type MingorSkill,
+  HeyMossSkillSchema,
+  type HeyMossSkill,
   type SkillStep,
-} from "@mingor/shared";
+} from "@heymoss/shared";
 
 export interface SkillStepRunner {
   navigate(url: string): Promise<void>;
@@ -40,7 +40,7 @@ export interface SkillReplayReport {
  * localized single-step self-heal callback ONLY when a UI selector breaks.
  */
 export class SkillCacheEngine {
-  private readonly skills = new Map<string, MingorSkill>();
+  private readonly skills = new Map<string, HeyMossSkill>();
 
   constructor(private readonly storagePath?: string) {
     this.loadFromDisk();
@@ -48,7 +48,7 @@ export class SkillCacheEngine {
 
   private resolvePath(): string {
     return (
-      this.storagePath ?? path.join(os.homedir(), ".mingor", "skills.json")
+      this.storagePath ?? path.join(os.homedir(), ".heymoss", "skills.json")
     );
   }
 
@@ -59,7 +59,7 @@ export class SkillCacheEngine {
       const raw = JSON.parse(fs.readFileSync(file, "utf-8")) as unknown[];
       if (Array.isArray(raw)) {
         for (const item of raw) {
-          const parsed = MingorSkillSchema.safeParse(item);
+          const parsed = HeyMossSkillSchema.safeParse(item);
           if (parsed.success) {
             this.skills.set(parsed.data.id, parsed.data);
           }
@@ -80,18 +80,18 @@ export class SkillCacheEngine {
     );
   }
 
-  list(): MingorSkill[] {
+  list(): HeyMossSkill[] {
     return Array.from(this.skills.values()).sort(
       (a, b) => b.updatedAt - a.updatedAt,
     );
   }
 
-  get(id: string): MingorSkill | undefined {
+  get(id: string): HeyMossSkill | undefined {
     return this.skills.get(id);
   }
 
-  save(skill: MingorSkill): MingorSkill {
-    const validated = MingorSkillSchema.parse(skill);
+  save(skill: HeyMossSkill): HeyMossSkill {
+    const validated = HeyMossSkillSchema.parse(skill);
     this.skills.set(validated.id, validated);
     this.persistToDisk();
     return validated;
@@ -103,7 +103,7 @@ export class SkillCacheEngine {
     return removed;
   }
 
-  match(userText: string): MingorSkill | null {
+  match(userText: string): HeyMossSkill | null {
     const normalized = userText.trim().toLowerCase();
     if (!normalized) return null;
     for (const skill of this.skills.values()) {
@@ -230,7 +230,7 @@ export class SkillCacheEngine {
       }
     }
 
-    const refreshed: MingorSkill = {
+    const refreshed: HeyMossSkill = {
       ...skill,
       steps: updatedSteps,
       replayCount: skill.replayCount + 1,

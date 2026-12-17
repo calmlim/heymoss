@@ -17,13 +17,13 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@mingor/orb-engine':
+      '@heymoss/orb-engine':
         specifier: workspace:*
         version: link:../../packages/orb-engine
-      '@mingor/security-guard':
+      '@heymoss/security-guard':
         specifier: workspace:*
         version: link:../../packages/security-guard
-      '@mingor/shared':
+      '@heymoss/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@tauri-apps/api':
@@ -54,16 +54,16 @@ importers:
 
   packages/agent-core:
     dependencies:
-      '@mingor/drivers':
+      '@heymoss/drivers':
         specifier: workspace:*
         version: link:../drivers
-      '@mingor/extensions-api':
+      '@heymoss/extensions-api':
         specifier: workspace:*
         version: link:../extensions-api
-      '@mingor/security-guard':
+      '@heymoss/security-guard':
         specifier: workspace:*
         version: link:../security-guard
-      '@mingor/shared':
+      '@heymoss/shared':
         specifier: workspace:*
         version: link:../shared
       zod:
@@ -79,10 +79,10 @@ importers:
 
   packages/drivers:
     dependencies:
-      '@mingor/security-guard':
+      '@heymoss/security-guard':
         specifier: workspace:*
         version: link:../security-guard
-      '@mingor/shared':
+      '@heymoss/shared':
         specifier: workspace:*
         version: link:../shared
     devDependencies:
@@ -94,13 +94,13 @@ importers:
 
   packages/orb-engine:
     dependencies:
-      '@mingor/shared':
+      '@heymoss/shared':
         specifier: workspace:*
         version: link:../shared
 
   packages/security-guard:
     dependencies:
-      '@mingor/shared':
+      '@heymoss/shared':
         specifier: workspace:*
         version: link:../shared
 

@@ -285,7 +285,7 @@ unsafe extern "system" fn enum_windows_cb(
         return 1;
     }
     let pid = native_win32::window_pid(hwnd);
-    if pid == state.self_pid || title.eq_ignore_ascii_case("Mingor") {
+    if pid == state.self_pid || title.eq_ignore_ascii_case("HeyMoss") {
         return 1;
     }
     state.windows.push(DesktopWindowInfo {
@@ -362,7 +362,7 @@ impl FocusTracker for WindowsPlatform {
     }
 
     fn record_external_target(&self, target: ExternalWindowRef) -> PlatformResult<()> {
-        if target.app_id == "ai.mingor.desktop" || target.pid == std::process::id() {
+        if target.app_id == "ai.heymoss.desktop" || target.pid == std::process::id() {
             return Ok(());
         }
         let mut guard = self
@@ -399,25 +399,25 @@ impl PrivacyMonitor for WindowsPlatform {
         let hwnd = unsafe { native_win32::GetForegroundWindow() };
         let pid = native_win32::window_pid(hwnd);
         let title = native_win32::window_title(hwnd);
-        let is_self = pid == std::process::id() || title.eq_ignore_ascii_case("Mingor");
+        let is_self = pid == std::process::id() || title.eq_ignore_ascii_case("HeyMoss");
         if !title.is_empty() {
             return Ok(ForegroundAppInfo {
                 app_id: if is_self {
-                    "ai.mingor.desktop".into()
+                    "ai.heymoss.desktop".into()
                 } else {
                     String::new()
                 },
                 app_name: title.clone(),
                 window_title: title,
-                is_mingor_self: is_self,
+                is_heymoss_self: is_self,
                 pid,
             });
         }
         Ok(ForegroundAppInfo {
-            app_id: "ai.mingor.desktop".into(),
-            app_name: "Mingor".into(),
-            window_title: "Mingor".into(),
-            is_mingor_self: true,
+            app_id: "ai.heymoss.desktop".into(),
+            app_name: "HeyMoss".into(),
+            window_title: "HeyMoss".into(),
+            is_heymoss_self: true,
             pid: std::process::id(),
         })
     }
@@ -964,9 +964,9 @@ impl InputController for WindowsPlatform {
                 "-WindowStyle",
                 "Hidden",
                 "-Command",
-                "Set-Clipboard -Value $env:MINGOR_CLIP_TEXT",
+                "Set-Clipboard -Value $env:HEYMOSS_CLIP_TEXT",
             ])
-            .env("MINGOR_CLIP_TEXT", text)
+            .env("HEYMOSS_CLIP_TEXT", text)
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .map_err(|e| PlatformError::Internal(format!("Windows Set-Clipboard failed: {e}")))?;
@@ -1179,14 +1179,14 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
-$ox = [int]$env:MINGOR_OCR_X
-$oy = [int]$env:MINGOR_OCR_Y
-$ow = [Math]::Max(1, [int]$env:MINGOR_OCR_W)
-$oh = [Math]::Max(1, [int]$env:MINGOR_OCR_H)
+$ox = [int]$env:HEYMOSS_OCR_X
+$oy = [int]$env:HEYMOSS_OCR_Y
+$ow = [Math]::Max(1, [int]$env:HEYMOSS_OCR_W)
+$oh = [Math]::Max(1, [int]$env:HEYMOSS_OCR_H)
 $bmp = New-Object System.Drawing.Bitmap($ow, $oh)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen((New-Object System.Drawing.Point($ox, $oy)), [System.Drawing.Point]::Empty, (New-Object System.Drawing.Size($ow, $oh)))
-$tmp = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "mingor-win-ocr-" + [guid]::NewGuid().ToString("N") + ".png")
+$tmp = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "heymoss-win-ocr-" + [guid]::NewGuid().ToString("N") + ".png")
 $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
 $g.Dispose(); $bmp.Dispose()
 try {
@@ -1227,14 +1227,14 @@ try {
                 "-Command",
                 script,
             ])
-            .env("MINGOR_OCR_X", (disp.origin_x.round() as i32).to_string())
-            .env("MINGOR_OCR_Y", (disp.origin_y.round() as i32).to_string())
+            .env("HEYMOSS_OCR_X", (disp.origin_x.round() as i32).to_string())
+            .env("HEYMOSS_OCR_Y", (disp.origin_y.round() as i32).to_string())
             .env(
-                "MINGOR_OCR_W",
+                "HEYMOSS_OCR_W",
                 (disp.width.round().max(1.0) as i32).to_string(),
             )
             .env(
-                "MINGOR_OCR_H",
+                "HEYMOSS_OCR_H",
                 (disp.height.round().max(1.0) as i32).to_string(),
             )
             .creation_flags(CREATE_NO_WINDOW)
@@ -1317,7 +1317,7 @@ impl SpeechRecognizerProvider for WindowsPlatform {
             .unwrap_or(0);
         let seq = WIN_STT_COUNTER.fetch_add(1, AtomicOrdering::Relaxed);
         let pid = std::process::id();
-        let wav_path = std::env::temp_dir().join(format!("mingor-stt-{pid}-{stamp}-{seq}.wav"));
+        let wav_path = std::env::temp_dir().join(format!("heymoss-stt-{pid}-{stamp}-{seq}.wav"));
         fs::write(&wav_path, wav_bytes)
             .map_err(|e| PlatformError::Internal(format!("failed staging WAV for STT: {e}")))?;
         let _cleanup = WinTempFileGuard(wav_path.clone());
@@ -1328,8 +1328,8 @@ impl SpeechRecognizerProvider for WindowsPlatform {
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Speech
-$wav = $env:MINGOR_WAV_PATH
-$want = $env:MINGOR_STT_LOCALE
+$wav = $env:HEYMOSS_WAV_PATH
+$want = $env:HEYMOSS_STT_LOCALE
 $installed = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
 if (-not $installed -or $installed.Count -eq 0) {
   throw 'NO_WINDOWS_SPEECH_PACK'
@@ -1363,8 +1363,8 @@ $engine.Dispose()
                 script,
             ])
             .creation_flags(CREATE_NO_WINDOW)
-            .env("MINGOR_WAV_PATH", &wav_path)
-            .env("MINGOR_STT_LOCALE", language)
+            .env("HEYMOSS_WAV_PATH", &wav_path)
+            .env("HEYMOSS_STT_LOCALE", language)
             .output()
             .map_err(|e| {
                 PlatformError::Internal(format!("Windows System.Speech invocation failed: {e}"))
@@ -1374,7 +1374,7 @@ $engine.Dispose()
             let stderr = String::from_utf8_lossy(&output.stderr);
             if stderr.contains("NO_WINDOWS_SPEECH_PACK") {
                 return Err(PlatformError::PermissionDenied(
-                    "Windows 尚未安装离线语音识别包，请前往「设置 → 时间和语言 → 语音」添加中文/英文语音包，或在 Mingor 设置切换至云端 STT。".into(),
+                    "Windows 尚未安装离线语音识别包，请前往「设置 → 时间和语言 → 语音」添加中文/英文语音包，或在 HeyMoss 设置切换至云端 STT。".into(),
                 ));
             }
             return Err(PlatformError::Internal(format!(
@@ -1393,10 +1393,16 @@ $engine.Dispose()
 }
 
 #[cfg(target_os = "windows")]
-const WIN_VAULT_MAGIC: &[u8; 8] = b"MGRV1W\0\0";
+const WIN_VAULT_MAGIC: &[u8; 8] = b"HMSV1W\0\0";
 
 #[cfg(target_os = "windows")]
-const WIN_VAULT_ENTROPY: &[u8] = b"ai.mingor.desktop.vault.v1";
+const LEGACY_WIN_VAULT_MAGIC: &[u8; 8] = b"MGRV1W\0\0";
+
+#[cfg(target_os = "windows")]
+const WIN_VAULT_ENTROPY: &[u8] = b"ai.heymoss.desktop.vault.v1";
+
+#[cfg(target_os = "windows")]
+const LEGACY_WIN_VAULT_ENTROPY: &[u8] = b"ai.mingor.desktop.vault.v1";
 
 #[cfg(target_os = "windows")]
 struct DpapiBlobGuard(native_win32::DataBlob);
@@ -1466,15 +1472,24 @@ impl SecretProtectionProvider for WindowsPlatform {
     }
 
     fn unprotect_secret_bytes(&self, ciphertext: &[u8]) -> PlatformResult<Vec<u8>> {
-        if ciphertext.len() <= WIN_VAULT_MAGIC.len() || &ciphertext[..8] != WIN_VAULT_MAGIC {
+        if ciphertext.len() <= WIN_VAULT_MAGIC.len() {
             return Err(PlatformError::Internal(
                 "invalid or corrupted Windows DPAPI vault blob".into(),
             ));
         }
+        let magic = &ciphertext[..8];
+        let mut entropy_buf = if magic == WIN_VAULT_MAGIC {
+            WIN_VAULT_ENTROPY.to_vec()
+        } else if magic == LEGACY_WIN_VAULT_MAGIC {
+            LEGACY_WIN_VAULT_ENTROPY.to_vec()
+        } else {
+            return Err(PlatformError::Internal(
+                "invalid or corrupted Windows DPAPI vault blob".into(),
+            ));
+        };
         let mut raw_cipher = ciphertext[8..].to_vec();
         let len_u32 = u32::try_from(raw_cipher.len())
             .map_err(|_| PlatformError::Internal("ciphertext exceeds DPAPI limit".into()))?;
-        let mut entropy_buf = WIN_VAULT_ENTROPY.to_vec();
 
         let in_blob = native_win32::DataBlob {
             cb_data: len_u32,

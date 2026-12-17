@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   createDefaultConfig,
-  type MingorConfig,
+  type HeyMossConfig,
   type PipControlState,
   type PrunedDomSnapshot,
-} from "@mingor/shared";
+} from "@heymoss/shared";
 import { getMessages } from "../i18n";
 import {
   hideDesktopWindow,
@@ -22,7 +22,7 @@ import {
 } from "../bridge";
 
 export function PipStageWindow(): React.ReactElement {
-  const [config, setConfig] = useState<MingorConfig>(() => createDefaultConfig());
+  const [config, setConfig] = useState<HeyMossConfig>(() => createDefaultConfig());
   const [pipState, setPipState] = useState<PipControlState>("closed");
   const [urlInput, setUrlInput] = useState("https://example.com");
   const [currentUrl, setCurrentUrl] = useState("about:blank");

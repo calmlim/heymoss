@@ -8,8 +8,8 @@ import {
   AuditTimeline,
   wrapUntrustedData,
   type ProposedToolAction,
-} from "@mingor/security-guard";
-import type { ApprovalRequest } from "@mingor/shared";
+} from "@heymoss/security-guard";
+import type { ApprovalRequest } from "@heymoss/shared";
 
 const execFileAsync = promisify(execFile);
 

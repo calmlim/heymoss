@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Mingor",
+  "productName": "HeyMoss",
   "version": "0.1.0",
-  "identifier": "ai.mingor.desktop",
+  "identifier": "ai.heymoss.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "orb",
-        "title": "Mingor",
+        "title": "HeyMoss",
         "url": "index.html?window=orb",
         "width": 220,
         "height": 216,
@@ -29,7 +29,7 @@
       },
       {
         "label": "command-bar",
-        "title": "Mingor Quick Command",
+        "title": "HeyMoss Quick Command",
         "url": "index.html?window=command-bar",
         "width": 620,
         "height": 182,
@@ -44,7 +44,7 @@
       },
       {
         "label": "pip-stage",
-        "title": "Mingor Virtual Stage",
+        "title": "HeyMoss Virtual Stage",
         "url": "index.html?window=pip-stage",
         "width": 520,
         "height": 390,
@@ -61,7 +61,7 @@
       },
       {
         "label": "settings",
-        "title": "Mingor Settings",
+        "title": "HeyMoss Settings",
         "url": "index.html?window=settings",
         "width": 980,
         "height": 700,
@@ -74,7 +74,7 @@
       },
       {
         "label": "action-overlay",
-        "title": "Mingor Action Overlay",
+        "title": "HeyMoss Action Overlay",
         "url": "index.html?window=action-overlay",
         "width": 1280,
         "height": 800,
@@ -89,7 +89,7 @@
       },
       {
         "label": "ambient-stage",
-        "title": "Mingor Ambient Stage",
+        "title": "HeyMoss Ambient Stage",
         "url": "index.html?window=ambient-stage",
         "width": 780,
         "height": 440,

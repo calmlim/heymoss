@@ -1,4 +1,4 @@
-import type { ExecutionMode, UserTurnInput } from "@mingor/shared";
+import type { ExecutionMode, UserTurnInput } from "@heymoss/shared";
 
 export * from "./tier0.js";
 export * from "./mcp.js";

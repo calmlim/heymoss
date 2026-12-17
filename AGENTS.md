@@ -1,4 +1,4 @@
-# AGENTS.md — Mingor (OpenMingor) AI Coding 工程宪法
+# AGENTS.md — HeyMoss AI Coding 工程宪法
 
 任何在本仓库工作的 AI 编程助手与开发者必须严格遵守以下规范。完整背景见 `docs/AI_CODING_GUIDE.md` 与 `docs/TECHNICAL_ARCHITECTURE.md`。
 
@@ -14,7 +14,7 @@
 8. **禁止假实现与跳过验证红线**：禁止用 `TODO` 或假数据宣称完成；未实际运行编译与测试前绝不宣称通过。
 9. **Token 节流与防膨胀红线**：严禁向 LLM 传递未剪枝的全量 DOM/AX 树；严禁空闲态持续推音视频流；历史上下文严禁保留超过 1 步旧图与旧 DOM；所有多步循环必须绑定 `LoopAndBudgetGuard`。
 10. **防间接提示词注入与真实参数审批红线**：一切外部网页/屏幕/文件/第三方 MCP 内容必须包裹在 `<untrusted_data>` 边界内；黄色审批弹窗必须硬渲染不可伪造的原始机械参数（真实路径/完整命令/目标域名）。
-11. **杀软友好与隐私最小侵入红线**：严禁待机常驻低级全局键盘钩子（`WH_KEYBOARD_LL`），急停仅在 `Acting` 窗口期按需挂载；严禁读取用户主浏览器加密 Cookie 数据库；所有屏幕/点击坐标必须使用 `DisplayNormalizedCoord` 并通过 `FocusTracker` 隔离 Mingor 自身焦点。
+11. **杀软友好与隐私最小侵入红线**：严禁待机常驻低级全局键盘钩子（`WH_KEYBOARD_LL`），急停仅在 `Acting` 窗口期按需挂载；严禁读取用户主浏览器加密 Cookie 数据库；所有屏幕/点击坐标必须使用 `DisplayNormalizedCoord` 并通过 `FocusTracker` 隔离 HeyMoss 自身焦点。
 
 ## Git 提交规范（国际开源标准）
 

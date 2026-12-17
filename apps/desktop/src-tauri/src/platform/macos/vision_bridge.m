@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char *mingor_vision_strdup(NSString *s) {
+static char *heymoss_vision_strdup(NSString *s) {
     if (!s) return NULL;
     const char *utf8 = [s UTF8String];
     if (!utf8) return NULL;
@@ -16,7 +16,7 @@ static char *mingor_vision_strdup(NSString *s) {
     return copy;
 }
 
-void mingor_macos_vision_free_cstr(char *ptr) {
+void heymoss_macos_vision_free_cstr(char *ptr) {
     if (ptr) free(ptr);
 }
 
@@ -25,7 +25,7 @@ void mingor_macos_vision_free_cstr(char *ptr) {
  * Returns 0 on success with a compact JSON array of recognized text blocks in top-left
  * normalized [0, 1] coordinates: [{"text":"...","confidence":0.95,"nx":0.5,"ny":0.4}, ...]
  */
-int32_t mingor_macos_ocr_image_file(
+int32_t heymoss_macos_ocr_image_file(
     const char *image_path,
     const char *locale_id,
     char **out_json,
@@ -34,7 +34,7 @@ int32_t mingor_macos_ocr_image_file(
     if (out_json) *out_json = NULL;
     if (out_error) *out_error = NULL;
     if (!image_path || image_path[0] == '\0') {
-        if (out_error) *out_error = mingor_vision_strdup(@"Empty image path for OCR");
+        if (out_error) *out_error = heymoss_vision_strdup(@"Empty image path for OCR");
         return -1;
     }
 
@@ -42,13 +42,13 @@ int32_t mingor_macos_ocr_image_file(
         NSString *pathStr = [NSString stringWithUTF8String:image_path];
         NSURL *url = [NSURL fileURLWithPath:pathStr];
         if (!url) {
-            if (out_error) *out_error = mingor_vision_strdup(@"Invalid image URL for OCR");
+            if (out_error) *out_error = heymoss_vision_strdup(@"Invalid image URL for OCR");
             return -1;
         }
 
         VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithURL:url options:@{}];
         if (!handler) {
-            if (out_error) *out_error = mingor_vision_strdup(@"Failed creating VNImageRequestHandler");
+            if (out_error) *out_error = heymoss_vision_strdup(@"Failed creating VNImageRequestHandler");
             return -1;
         }
 
@@ -111,7 +111,7 @@ int32_t mingor_macos_ocr_image_file(
         BOOL ok = [handler performRequests:@[request] error:&performErr];
         if (!ok || performErr || reqError) {
             NSString *msg = reqError ?: performErr.localizedDescription ?: @"Vision OCR execution failed";
-            if (out_error) *out_error = mingor_vision_strdup(msg);
+            if (out_error) *out_error = heymoss_vision_strdup(msg);
             return -1;
         }
 
@@ -136,11 +136,11 @@ int32_t mingor_macos_ocr_image_file(
         NSError *jsonErr = nil;
         NSData *jsonData = [NSJSONSerialization dataWithJSONObject:items options:0 error:&jsonErr];
         if (!jsonData || jsonErr) {
-            if (out_error) *out_error = mingor_vision_strdup(@"Failed serializing OCR JSON");
+            if (out_error) *out_error = heymoss_vision_strdup(@"Failed serializing OCR JSON");
             return -1;
         }
         NSString *jsonStr = [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding];
-        if (out_json) *out_json = mingor_vision_strdup(jsonStr ?: @"[]");
+        if (out_json) *out_json = heymoss_vision_strdup(jsonStr ?: @"[]");
         return 0;
     }
 }
@@ -150,7 +150,7 @@ int32_t mingor_macos_ocr_image_file(
  * ~/Applications, /System/Applications and /System/Applications/Utilities,
  * returning both canonical bundle name and OS-localized display name (e.g. NeteaseMusic / 网易云音乐).
  */
-int32_t mingor_macos_list_installed_apps(char **out_json) {
+int32_t heymoss_macos_list_installed_apps(char **out_json) {
     if (out_json) *out_json = NULL;
     @autoreleasepool {
         NSFileManager *fm = [NSFileManager defaultManager];
@@ -197,7 +197,7 @@ int32_t mingor_macos_list_installed_apps(char **out_json) {
 
         NSData *data = [NSJSONSerialization dataWithJSONObject:apps options:0 error:nil];
         NSString *str = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"[]";
-        if (out_json) *out_json = mingor_vision_strdup(str ?: @"[]");
+        if (out_json) *out_json = heymoss_vision_strdup(str ?: @"[]");
         return 0;
     }
 }
@@ -206,7 +206,7 @@ int32_t mingor_macos_list_installed_apps(char **out_json) {
  * Posts a genuine macOS system-defined media key event (NX_KEYTYPE_PLAY=16, NEXT=17,
  * PREVIOUS=18, SOUND_UP=0, SOUND_DOWN=1, MUTE=7) via CGEventPost.
  */
-int32_t mingor_macos_post_media_key(int32_t nx_key_type) {
+int32_t heymoss_macos_post_media_key(int32_t nx_key_type) {
     @autoreleasepool {
         NSInteger dataDown = ((NSInteger)nx_key_type << 16) | (0x0A << 8);
         NSInteger dataUp = ((NSInteger)nx_key_type << 16) | (0x0B << 8);

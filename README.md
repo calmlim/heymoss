@@ -1,10 +1,10 @@
 <div align="center">
 
-# Mingor
+# HeyMoss
 
 **Your Ambient Desktop AI Companion — Frameless 3D Sprite, Real-Time Voice & Silent Office Mode, Hybrid Computer Control, BYOK & Local-First.**
 
-[![Cross-Platform CI](https://github.com/OpenMingor/mingor/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/OpenMingor/mingor/actions/workflows/ci-cross-platform.yml)
+[![Cross-Platform CI](https://github.com/calmlim/heymoss/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/calmlim/heymoss/actions/workflows/ci-cross-platform.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-111319.svg)](#quick-start)
 [![Built with Tauri v2](https://img.shields.io/badge/Tauri-v2%20%2B%20Rust-24c8db.svg)](https://v2.tauri.app/)
@@ -16,15 +16,15 @@
 
 <br />
 
-![Mingor — Mist Wisp 3D Companion States & Obsidian Nebula Workspace](./docs/assets/mingor-companion-states.jpg)
+![HeyMoss — Mist Wisp 3D Companion States & Obsidian Nebula Workspace](./assets/heymoss-companion-states.jpg)
 
 ---
 
-## What is Mingor?
+## What is HeyMoss?
 
-**Mingor** (built by **[OpenMingor](https://github.com/OpenMingor)**) is an open-source, cross-platform desktop AI agent designed to live quietly on your macOS or Windows desktop.
+**HeyMoss** ([`calmlim/heymoss`](https://github.com/calmlim/heymoss)) is an open-source, cross-platform desktop AI agent designed to live quietly on your macOS or Windows desktop.
 
-Instead of trapping AI inside another browser tab, Mingor floats as a lightweight **3D expressive companion** with zero Python runtime dependency. Talk to it naturally with real-time voice, summon a silent Raycast-style command bar in the office (`Cmd/Ctrl + Shift + Space`), attach screenshots, and let it operate either your native apps or an isolated Picture-in-Picture virtual browser—powered by **your own LLM API key or local Ollama**.
+Instead of trapping AI inside another browser tab, HeyMoss floats as a lightweight **3D expressive companion** with zero Python runtime dependency. Talk to it naturally with real-time voice, summon a silent Raycast-style command bar in the office (`Cmd/Ctrl + Shift + Space`), attach screenshots, and let it operate either your native apps or an isolated Picture-in-Picture virtual browser—powered by **your own LLM API key or local Ollama**.
 
 ---
 
@@ -41,7 +41,7 @@ Instead of trapping AI inside another browser tab, Mingor floats as a lightweigh
   | **Acting** | Electric-cyan scanner visor + outer precision progress dial |
   | **Approval** | Warm amber rim light + alert eyes paired with raw parameter approval card |
   | **Privacy Locked / Sleep** | Dimmed matte state + peaceful closed eyes (`︶ ︶`) |
-- **5 Built-in Forms**: **Mist Wisp** *(default)*, **Obsidian Sprite**, **Celadon Spirit**, **Minimal Halo** *(silent corporate mode)*, and **Aurora Fluid** *(WebGL2)* — extensible via `@mingor/orb-engine`.
+- **5 Built-in Forms**: **Mist Wisp** *(default)*, **Obsidian Sprite**, **Celadon Spirit**, **Minimal Halo** *(silent corporate mode)*, and **Aurora Fluid** *(WebGL2)* — extensible via `@heymoss/orb-engine`.
 
 ### 2. Voice-First or Completely Silent — Your Call
 - **Native Rust Audio (`cpal`)**: Cross-platform CoreAudio (macOS) & WASAPI (Windows) capture with zero Python or browser permission hacks, millisecond barge-in interruption, and `Push-to-Talk` (`Alt + Space`) by default to prevent office misfires.
@@ -49,7 +49,7 @@ Instead of trapping AI inside another browser tab, Mingor floats as a lightweigh
 - **3 Output Modes**: `Smart Follow` *(voice in → voice out, text in → HUD out)*, `Voice First`, or `Silent HUD` *(100% quiet desktop bubble)*.
 
 ### 3. Hybrid Computer Control (`ExecutionRouter`)
-Choose how Mingor interacts with your machine—and switch anytime:
+Choose how HeyMoss interacts with your machine—and switch anytime:
 - **`Auto` *(Recommended)***: Intelligently routes web research to the isolated virtual browser and desktop tasks to native apps.
 - **`Host Native`**: Direct desktop automation via MCP tools, macOS Accessibility / Windows UI Automation, and vision fallback.
 - **`Virtual Stage (Browser PiP)`**: Runs a separate Picture-in-Picture browser (reusing your system Chrome/Edge without stealing your main mouse cursor), complete with one-click **Take Over** for QR login/captchas and **0-Token Skill Caching** for repeatable workflows.
@@ -65,7 +65,7 @@ No vendor lock-in. Connect your preferred provider or run 100% locally:
 | **Full Custom** | Selectable protocol (`OpenAI-compatible` / `Anthropic` / `Gemini`), custom `Base URL`, custom `Model ID`, optional API key |
 
 ### 5. Obsidian Nebula Control Center & Token Cost Guard
-![Mingor — Obsidian Nebula Companion Studio & Hover Interactions](./docs/assets/mingor-obsidian-studio.jpg)
+![HeyMoss — Obsidian Nebula Companion Studio & Hover Interactions](./assets/heymoss-obsidian-studio.jpg)
 
 - **Multi-Layer Token Optimization**: Tier-0 deterministic local rules (`< 20ms`, `0` tokens), optional **DecisionPlane** fast routing & firewall, pruned DOM snapshots (`≤ 255` interactive nodes), sliding single-frame visual history (`ContextCompactor`), Prompt Caching, and `LoopAndBudgetGuard` presets (`Eco` / `Balanced` / `Performance`).
 - **Live Companion Studio**: Preview all 4 primary forms and drag-test all 6 animated states right inside Settings.
@@ -102,7 +102,7 @@ No vendor lock-in. Connect your preferred provider or run 100% locally:
 ### Workspace Layout
 
 ```text
-mingor/
+heymoss/
 ├── apps/
 │   └── desktop/             # Tauri v2 desktop app (Rust core + React 19 UI)
 ├── packages/
@@ -112,7 +112,7 @@ mingor/
 │   ├── drivers/             # ExecutionRouter, Tier-0 engine, MCP client, Browser PiP driver
 │   ├── security-guard/      # Risk policy guard, <untrusted_data> wrapper, approval & audit
 │   └── extensions-api/      # Neutral extension points for third-party / enterprise modules
-└── docs/                    # Architecture, product specs, and roadmap
+└── assets/                  # Showcase visual assets (full architecture docs live in heymoss-docs)
 ```
 
 ---
@@ -128,8 +128,8 @@ mingor/
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/OpenMingor/mingor.git
-cd mingor
+git clone https://github.com/calmlim/heymoss.git
+cd heymoss
 
 # 2. Install workspace dependencies
 pnpm install
@@ -144,7 +144,7 @@ pnpm dev:desktop
 ```bash
 pnpm -r typecheck
 pnpm -r test
-pnpm --filter @mingor/desktop build
+pnpm --filter @heymoss/desktop build
 cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
@@ -153,10 +153,12 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 ## Documentation
 
-- [Documentation Index](./docs/README.md)
-- [Technical Architecture](./docs/TECHNICAL_ARCHITECTURE.md)
-- [Product Specification](./docs/PRODUCT_DESIGN.md)
-- [Roadmap](./docs/ROADMAP.md)
+Full architecture, product specifications, and engineering guides live in the dedicated **[heymoss-docs](https://github.com/calmlim/heymoss-docs)** repository:
+
+- [Documentation Index](https://github.com/calmlim/heymoss-docs/blob/main/README.md)
+- [Technical Architecture](https://github.com/calmlim/heymoss-docs/blob/main/TECHNICAL_ARCHITECTURE.md)
+- [Product Specification](https://github.com/calmlim/heymoss-docs/blob/main/PRODUCT_DESIGN.md)
+- [Roadmap](https://github.com/calmlim/heymoss-docs/blob/main/ROADMAP.md)
 - [Contributing Guide & CLA](./CONTRIBUTING.md)
 - [Security Policy](./SECURITY.md)
 
@@ -166,4 +168,4 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 - **Code License**: Licensed under the **[Apache License 2.0](./LICENSE)** (see [NOTICE](./NOTICE)).
 - **Contributions**: Pull requests are subject to the Contributor License Agreement outlined in [CONTRIBUTING.md](./CONTRIBUTING.md).
-- **Trademarks**: Apache-2.0 grants rights to the source code only and does not grant rights to the **Mingor** or **OpenMingor** names, logos, or brand assets. See [TRADEMARK.md](./TRADEMARK.md) for details.
+- **Trademarks**: Apache-2.0 grants rights to the source code only and does not grant rights to the **HeyMoss** name, logos, or brand assets. See [TRADEMARK.md](./TRADEMARK.md) for details.

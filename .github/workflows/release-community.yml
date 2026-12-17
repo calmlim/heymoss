@@ -21,7 +21,7 @@ jobs:
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout OpenMingor
+      - name: Checkout HeyMoss
         uses: actions/checkout@v4
 
       - name: Setup pnpm
@@ -56,8 +56,8 @@ jobs:
         with:
           projectPath: apps/desktop
           tagName: ${{ github.ref_name }}
-          releaseName: "Mingor Community ${{ github.ref_name }}"
-          releaseBody: "Open-source Community build of Mingor (powered by OpenMingor, Apache-2.0)."
+          releaseName: "HeyMoss Community ${{ github.ref_name }}"
+          releaseBody: "Open-source Community build of HeyMoss (Apache-2.0)."
           releaseDraft: true
           prerelease: true
           args: --target ${{ matrix.target }}

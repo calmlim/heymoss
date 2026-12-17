@@ -60,7 +60,7 @@ export interface MarkdownRendererProps {
 }
 
 /**
- * Zero-dependency, XSS-safe React Markdown renderer tuned for Mingor's
+ * Zero-dependency, XSS-safe React Markdown renderer tuned for HeyMoss's
  * Jarvis Ambient Stage canvas (headings, lists, code fences, blockquotes, inline styles).
  */
 export function MarkdownRenderer({

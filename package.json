@@ -1,5 +1,5 @@
 {
-  "name": "openmingor-monorepo",
+  "name": "heymoss-monorepo",
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
@@ -9,9 +9,9 @@
     "pnpm": ">=9.0.0"
   },
   "scripts": {
-    "dev:desktop": "pnpm --filter @mingor/desktop tauri dev",
-    "dev:ui": "pnpm --filter @mingor/desktop dev",
-    "dev:sidecar": "pnpm --filter @mingor/agent-core dev",
+    "dev:desktop": "pnpm --filter @heymoss/desktop tauri dev",
+    "dev:ui": "pnpm --filter @heymoss/desktop dev",
+    "dev:sidecar": "pnpm --filter @heymoss/agent-core dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",

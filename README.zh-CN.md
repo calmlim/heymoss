@@ -1,10 +1,10 @@
 <div align="center">
 
-# Mingor（明哥）
+# HeyMoss
 
 **常驻桌面的开源多模态 AI 伴侣 — 无底框 3D 表情灵体 · 实时语音与办公静默双模 · 混合电脑操控 · 自定义模型（BYOK & 本地优先）**
 
-[![Cross-Platform CI](https://github.com/OpenMingor/mingor/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/OpenMingor/mingor/actions/workflows/ci-cross-platform.yml)
+[![Cross-Platform CI](https://github.com/calmlim/heymoss/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/calmlim/heymoss/actions/workflows/ci-cross-platform.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-111319.svg)](#快速上手)
 [![Built with Tauri v2](https://img.shields.io/badge/Tauri-v2%20%2B%20Rust-24c8db.svg)](https://v2.tauri.app/)
@@ -16,15 +16,15 @@
 
 <br />
 
-![Mingor — 云墨小幽灵 6 态表情与深空黑曜工作区](./docs/assets/mingor-companion-states.jpg)
+![HeyMoss — 云墨小幽灵 6 态表情与深空黑曜工作区](./assets/heymoss-companion-states.jpg)
 
 ---
 
-## Mingor 是什么？
+## HeyMoss 是什么？
 
-**Mingor（中文亲切代称：明哥）** 是由 **[OpenMingor](https://github.com/OpenMingor)** 打造的跨平台开源桌面 AI Agent，原生支持 **macOS 与 Windows**，零 Python 运行时依赖。
+**HeyMoss**（[`calmlim/heymoss`](https://github.com/calmlim/heymoss)）是一款跨平台开源桌面 AI Agent，原生支持 **macOS 与 Windows**，零 Python 运行时依赖。
 
-与困在浏览器标签页里的传统聊天框不同，Mingor 以一颗轻量化、无窗口边框的 **3D 表情灵体** 静静悬浮在你的桌面上：既可以随时语音对话、毫秒打断，也可以在安静的办公室里一键呼出快捷图文指挥窗（`Cmd/Ctrl + Shift + Space`）；既可以直接操控你的本机软件，也能在画中画虚拟浏览器中后台干活绝不抢你鼠标——完全由**你自己的大模型 API Key 或本地 Ollama** 驱动。
+与困在浏览器标签页里的传统聊天框不同，HeyMoss 以一颗轻量化、无窗口边框的 **3D 表情灵体** 静静悬浮在你的桌面上：既可以随时语音对话、毫秒打断，也可以在安静的办公室里一键呼出快捷图文指挥窗（`Cmd/Ctrl + Shift + Space`）；既可以直接操控你的本机软件，也能在画中画虚拟浏览器中后台干活绝不抢你鼠标——完全由**你自己的大模型 API Key 或本地 Ollama** 驱动。
 
 ---
 
@@ -41,7 +41,7 @@
   | **执行 (Acting)** | 切换电青色未来扫屏护目镜（Visor）+ 外圈精密进度刻度盘 |
   | **高危审批 (Approval)** | 通体过渡为暖琥珀琉璃警示光 + 警觉眼神，联动原始参数审批卡片 |
   | **隐私暂停 / 休眠** | 柔和降暗 + 乖巧闭眼打盹（`︶ ︶`），直观传达暂停感知 |
-- **内置 5 套可热切换形态**：**云墨小幽灵（Mist Wisp，默认）**、**黑曜灵珠（Obsidian Sprite）**、**青瓷琉璃灵（Celadon Spirit）**、**极简商务光环（Minimal Halo）** 以及 **WebGL2 流动极光球（Aurora Fluid）**，并支持通过 `@mingor/orb-engine` 无限扩展皮肤。
+- **内置 5 套可热切换形态**：**云墨小幽灵（Mist Wisp，默认）**、**黑曜灵珠（Obsidian Sprite）**、**青瓷琉璃灵（Celadon Spirit）**、**极简商务光环（Minimal Halo）** 以及 **WebGL2 流动极光球（Aurora Fluid）**，并支持通过 `@heymoss/orb-engine` 无限扩展皮肤。
 
 ### 2. 语音与静默办公，动静皆宜
 - **原生 Rust 音频引擎（`cpal`）**：跨 macOS CoreAudio / Windows WASAPI 原生采集，告别 WebView 麦克风权限限制，支持毫秒级语音打断（Barge-in），默认 `按住说话 (Alt + Space)` 实现办公零误触。
@@ -63,7 +63,7 @@
 | **完全自定义** | 自由选择协议（`OpenAI 兼容` / `Anthropic` / `Gemini`）、任意 `Base URL`、`Model ID` 与可选 API Key |
 
 ### 5. 深空黑曜星云控台与极致 Token 节流
-![Mingor — 深空黑曜星云设置中心与桌面悬停交互](./docs/assets/mingor-obsidian-studio.jpg)
+![HeyMoss — 深空黑曜星云设置中心与桌面悬停交互](./assets/heymoss-obsidian-studio.jpg)
 
 - **多层 Token 节流架构**：Tier 0 本地确定性极速规则（`< 20ms`，`0` Token）、可选 **DecisionPlane** 高速决策路由、DOM 语义强剪枝（`≤ 255` 交互节点）、历史视觉单帧滑动剥离（`ContextCompactor`）、Prompt Caching 与三档预算熔断（`Eco` / `Balanced` / `Performance`）。
 - **实时灵体试玩台**：在设置中心直接预览全部形态，并可按住拖拽旋转、一键试玩 6 种状态动画。
@@ -110,8 +110,8 @@
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/OpenMingor/mingor.git
-cd mingor
+git clone https://github.com/calmlim/heymoss.git
+cd heymoss
 
 # 2. 安装全仓依赖
 pnpm install
@@ -125,7 +125,7 @@ pnpm dev:desktop
 ```bash
 pnpm -r typecheck
 pnpm -r test
-pnpm --filter @mingor/desktop build
+pnpm --filter @heymoss/desktop build
 cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
@@ -134,10 +134,12 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 ## 文档导航
 
-- [文档总索引](./docs/README.md)
-- [技术架构设计](./docs/TECHNICAL_ARCHITECTURE.md)
-- [产品设计说明](./docs/PRODUCT_DESIGN.md)
-- [研发路线图](./docs/ROADMAP.md)
+完整架构设计、产品规格与路线图存放在独立文档仓库 **[heymoss-docs](https://github.com/calmlim/heymoss-docs)**：
+
+- [文档总索引](https://github.com/calmlim/heymoss-docs/blob/main/README.md)
+- [技术架构设计](https://github.com/calmlim/heymoss-docs/blob/main/TECHNICAL_ARCHITECTURE.md)
+- [产品设计说明](https://github.com/calmlim/heymoss-docs/blob/main/PRODUCT_DESIGN.md)
+- [研发路线图](https://github.com/calmlim/heymoss-docs/blob/main/ROADMAP.md)
 - [贡献指南与 CLA](./CONTRIBUTING.md)
 - [安全漏洞披露政策](./SECURITY.md)
 
@@ -147,4 +149,4 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 - **源代码协议**：基于 **[Apache License 2.0](./LICENSE)** 开源（见 [NOTICE](./NOTICE)）。
 - **贡献者协议**：向本仓库提交 PR 需遵守 [CONTRIBUTING.md](./CONTRIBUTING.md) 中的 CLA 条款。
-- **商标声明**：Apache-2.0 仅授权源代码使用，不授权 **Mingor** 与 **OpenMingor** 名称、Logo 及品牌资产的商标权，详见 [TRADEMARK.md](./TRADEMARK.md)。
+- **商标声明**：Apache-2.0 仅授权源代码使用，不授权 **HeyMoss** 名称、Logo 及品牌资产的商标权，详见 [TRADEMARK.md](./TRADEMARK.md)。

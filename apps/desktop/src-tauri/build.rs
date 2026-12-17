@@ -8,10 +8,10 @@ fn main() {
             PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
         let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
         let speech_src = manifest_dir.join("src/platform/macos/speech_bridge.m");
-        let speech_obj = out_dir.join("mingor_macos_speech.o");
+        let speech_obj = out_dir.join("heymoss_macos_speech.o");
         let vision_src = manifest_dir.join("src/platform/macos/vision_bridge.m");
-        let vision_obj = out_dir.join("mingor_macos_vision.o");
-        let speech_lib = out_dir.join("libmingor_macos_speech.a");
+        let vision_obj = out_dir.join("heymoss_macos_vision.o");
+        let speech_lib = out_dir.join("libheymoss_macos_speech.a");
 
         println!("cargo:rerun-if-changed={}", speech_src.display());
         println!("cargo:rerun-if-changed={}", vision_src.display());
@@ -57,14 +57,14 @@ fn main() {
             .arg(&speech_obj)
             .arg(&vision_obj)
             .status()
-            .expect("Failed to archive libmingor_macos_speech.a");
+            .expect("Failed to archive libheymoss_macos_speech.a");
         assert!(
             ar_status.success(),
-            "ar failed creating libmingor_macos_speech.a with status {ar_status}"
+            "ar failed creating libheymoss_macos_speech.a with status {ar_status}"
         );
 
         println!("cargo:rustc-link-search=native={}", out_dir.display());
-        println!("cargo:rustc-link-lib=static=mingor_macos_speech");
+        println!("cargo:rustc-link-lib=static=heymoss_macos_speech");
         println!("cargo:rustc-link-lib=framework=CoreFoundation");
         println!("cargo:rustc-link-lib=framework=CoreGraphics");
         println!("cargo:rustc-link-lib=framework=ApplicationServices");
@@ -83,7 +83,7 @@ fn main() {
             let info_plist = manifest_dir.join("Info.plist");
             if info_plist.exists() {
                 println!(
-                    "cargo:rustc-link-arg-bin=mingor-desktop=-Wl,-sectcreate,__TEXT,__info_plist,{}",
+                    "cargo:rustc-link-arg-bin=heymoss-desktop=-Wl,-sectcreate,__TEXT,__info_plist,{}",
                     info_plist.display()
                 );
             }

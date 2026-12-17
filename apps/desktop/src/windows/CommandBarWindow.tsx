@@ -4,9 +4,9 @@ import {
   createDefaultConfig,
   type ExecutionMode,
   type ImageAttachment,
-  type MingorConfig,
+  type HeyMossConfig,
   type OrbState,
-} from "@mingor/shared";
+} from "@heymoss/shared";
 import { BrandWispMark, CloseIcon, MicIcon, SearchIcon } from "../components/Icons";
 import { getMessages } from "../i18n";
 import {
@@ -51,7 +51,7 @@ async function fileToAttachment(
 }
 
 export function CommandBarWindow(): React.ReactElement {
-  const [config, setConfig] = useState<MingorConfig>(() => createDefaultConfig());
+  const [config, setConfig] = useState<HeyMossConfig>(() => createDefaultConfig());
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
   const [overrideMode, setOverrideMode] = useState<ExecutionMode | "default">(
@@ -182,7 +182,7 @@ export function CommandBarWindow(): React.ReactElement {
           await submitUserTurn(payload, []);
         }
       } catch {
-        // Rust side emits mingor://chat-stream error events directly to the Orb popover
+        // Rust side emits heymoss://chat-stream error events directly to the Orb popover
       }
     })();
   };

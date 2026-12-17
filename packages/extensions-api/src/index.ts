@@ -1,5 +1,5 @@
 /**
- * Open-Core neutral extension boundary for OpenMingor.
+ * Open-Core neutral extension boundary for HeyMoss.
  * Commercial or third-party extensions implement these interfaces outside
  * the Apache-2.0 core repository without coupling core logic to proprietary services.
  */
@@ -61,7 +61,7 @@ export interface EnterprisePolicyProvider {
   fetchPolicy(): Promise<EnterprisePolicyRule | null>;
 }
 
-export interface MingorExtensionHost {
+export interface HeyMossExtensionHost {
   registerAuthProvider?(provider: AuthProvider): void;
   registerModelGateway?(gateway: ManagedModelGateway): void;
   registerSandboxDriver?(driver: RemoteSandboxDriver): void;
@@ -69,14 +69,14 @@ export interface MingorExtensionHost {
   registerPolicyProvider?(policy: EnterprisePolicyProvider): void;
 }
 
-export interface MingorExtensionPlugin {
+export interface HeyMossExtensionPlugin {
   readonly id: string;
   readonly version: string;
-  activate(host: MingorExtensionHost): Promise<void> | void;
+  activate(host: HeyMossExtensionHost): Promise<void> | void;
   deactivate?(): Promise<void> | void;
 }
 
-export class ExtensionRegistry implements MingorExtensionHost {
+export class ExtensionRegistry implements HeyMossExtensionHost {
   public authProvider?: AuthProvider;
   public modelGateway?: ManagedModelGateway;
   public sandboxDriver?: RemoteSandboxDriver;

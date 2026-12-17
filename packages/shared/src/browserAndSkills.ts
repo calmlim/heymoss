@@ -92,7 +92,7 @@ export const SkillStepSchema = z.discriminatedUnion("kind", [
 ]);
 export type SkillStep = z.infer<typeof SkillStepSchema>;
 
-export const MingorSkillSchema = z.object({
+export const HeyMossSkillSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   triggerPhrases: z.array(z.string().min(1)).min(1),
@@ -102,4 +102,4 @@ export const MingorSkillSchema = z.object({
   updatedAt: z.number().nonnegative(),
   replayCount: z.number().int().nonnegative().default(0),
 });
-export type MingorSkill = z.infer<typeof MingorSkillSchema>;
+export type HeyMossSkill = z.infer<typeof HeyMossSkillSchema>;

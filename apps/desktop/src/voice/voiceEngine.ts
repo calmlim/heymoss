@@ -1,7 +1,7 @@
 import {
   SentenceChunker,
   type VoiceEngineConfig,
-} from "@mingor/shared";
+} from "@heymoss/shared";
 import {
   isTauriRuntime,
   listenAudioSpectrum,

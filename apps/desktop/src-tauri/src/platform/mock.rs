@@ -46,7 +46,7 @@ impl FocusTracker for MockPlatform {
     }
 
     fn record_external_target(&self, target: ExternalWindowRef) -> PlatformResult<()> {
-        if target.app_id == "ai.mingor.desktop" {
+        if target.app_id == "ai.heymoss.desktop" {
             return Ok(());
         }
         let mut guard = self
@@ -212,7 +212,7 @@ impl ScreenPerceptionProvider for MockPlatform {
             .foreground
             .read()
             .map_err(|e| PlatformError::Internal(e.to_string()))?;
-        if fg.is_mingor_self || max_count == 0 {
+        if fg.is_heymoss_self || max_count == 0 {
             return Ok(Vec::new());
         }
         Ok(vec![DesktopWindowInfo {
@@ -262,7 +262,7 @@ impl SpeechRecognizerProvider for MockPlatform {
     }
 }
 
-const MOCK_VAULT_MAGIC: &[u8; 8] = b"MGRV1T\0\0";
+const MOCK_VAULT_MAGIC: &[u8; 8] = b"HMSV1T\0\0";
 const MOCK_AES_KEY: [u8; 32] = [0x42u8; 32];
 
 impl SecretProtectionProvider for MockPlatform {

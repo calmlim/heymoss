@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBudgetPolicyForPreset } from "@mingor/shared";
+import { createBudgetPolicyForPreset } from "@heymoss/shared";
 import {
   ActionSecurityGuard,
   ApprovalGate,
@@ -8,7 +8,7 @@ import {
   wrapUntrustedData,
 } from "./index.js";
 
-describe("@mingor/security-guard", () => {
+describe("@heymoss/security-guard", () => {
   it("neutralizes untrusted_data tag breakout attempts", () => {
     const wrapped = wrapUntrustedData(
       "web:example.com",

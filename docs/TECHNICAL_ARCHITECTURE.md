@@ -1,7 +1,7 @@
-# Mingor（OpenMingor）技术架构设计文档
+# HeyMoss技术架构设计文档
 
 > **版本**：v1.0 Baseline  
-> **官方品牌 / 开源组织**：`Mingor` / `OpenMingor`（`https://github.com/OpenMingor`）  
+> **官方品牌 / 仓库归属**：`HeyMoss`（`https://github.com/calmlim/heymoss`）  
 > **目标平台**：macOS 13+ & Windows 10/11（双端一等公民）  
 > **设计目标**：极低语音延迟（< 500ms 首音响应）、毫秒级混合电脑操控、低常驻内存、零 Python 外部环境依赖、商业级安全隔离、Open-Core 清晰扩展边界
 
@@ -9,7 +9,7 @@
 
 ## 1. 总体系统分层架构
 
-Mingor 采用 **“Rust 原生桌面壳 + WebView 轻量动态 UI + 独立单二进制 TypeScript Agent Core（Sidecar）”** 的三层进程架构，兼顾原生系统性能、跨平台一致性、极速 AI/浏览器生态与普通用户双击即用体验。
+HeyMoss 采用 **“Rust 原生桌面壳 + WebView 轻量动态 UI + 独立单二进制 TypeScript Agent Core（Sidecar）”** 的三层进程架构，兼顾原生系统性能、跨平台一致性、极速 AI/浏览器生态与普通用户双击即用体验。
 
 ```mermaid
 flowchart TB
@@ -90,7 +90,7 @@ pub trait ScreenCapturer: Send + Sync {
 }
 
 pub trait FocusTracker: Send + Sync {
-    /// 持续追踪“除 Mingor 自身窗口外的最后一个外部活跃应用与窗口句柄”，防止操控时误抓 Mingor 自身焦点
+    /// 持续追踪“除 HeyMoss 自身窗口外的最后一个外部活跃应用与窗口句柄”，防止操控时误抓 HeyMoss 自身焦点
     fn get_last_external_target(&self) -> Result<ExternalWindowRef>;
     /// 本机操控前精准恢复焦点至目标外部窗口
     fn restore_focus(&self, target: &ExternalWindowRef) -> Result<()>;
@@ -177,14 +177,14 @@ pub trait PermissionManager: Send + Sync {
 
 ## 4. 双平面智能决策架构（Decision Control Plane + Generative Plane）
 
-传统桌面 Agent 慢且贵，本质在于把**“做选择题（控制与安全决策）”**和**“写内容（生成与推理）”**全部交给缓慢昂贵的自回归生成模型。Mingor 引入 **双平面架构**，将高频封闭式决策剥离至专用的 **`DecisionPlane`（决策控制平面）**。
+传统桌面 Agent 慢且贵，本质在于把**“做选择题（控制与安全决策）”**和**“写内容（生成与推理）”**全部交给缓慢昂贵的自回归生成模型。HeyMoss 引入 **双平面架构**，将高频封闭式决策剥离至专用的 **`DecisionPlane`（决策控制平面）**。
 
 ### 4.1 什么是 DecisionPlane？
 基于新一代专用决策模型（如 **Google Gemini Decision 2 / Decisions API**、**TypeSafe Jev**、**Liquid d1**、**Fastino GLiDE** 等）：
 * **机制**：单次前向传播（Single Prefill Pass），原生支持多模态输入（文本/图片/音频/PDF），一次并发评估 `1 ~ 1,000` 个封闭问题（`binary` 是/否、`choice` 2~255 选 1、`score` 量表打分），直接输出校准概率与置信度。
 * **优势**：端到端延迟 **120ms ~ 170ms**、**0 输出 Token 计费**（输入极低价，如 \$0.10/1M Tokens）、**100% 确定结构零 JSON 解析报错**。
 
-### 4.2 DecisionPlane 在 Mingor 中的 6 大核心落点
+### 4.2 DecisionPlane 在 HeyMoss 中的 6 大核心落点
 1. **`ExecutionRouter` 极速全局路由**：单次 120ms 并发判定是否需操控电脑、目标通道（`host` / `virtual_browser` / `mcp` / `chat`）、是否需附带截屏、模型难度阶梯及是否命中已有高频 Skill（最多 255 个本地 Skill 一步精准路由）。
 2. **多模态安全与防注入审计（Security & Injection Firewall）**：在执行动作前将屏幕画面 + 动作参数 + **原始用户指令** 一起送审，150ms 并发检测：是否涉及支付转账、是否破坏性操作、是否出现验证码/扫码需人工接管、是否打开敏感隐私网页、以及**动作是否偏离原始用户意图（拦截 Indirect Prompt Injection）**。
 3. **MCP 工具动态按需筛选**：面对数十上百个已挂载 MCP Server，150ms 并发相关性打分，仅把 Top-5 工具挂载进主脑上下文。
@@ -330,7 +330,7 @@ export interface OrbThemePlugin {
 
 ## 8. Token 成本控制与极致节流架构（Token Economics Engine）
 
-多模态语音与 Computer Use 的核心商业与体验瓶颈在于 Token 成本及上下文膨胀导致的推理延迟。Mingor 在 `packages/agent-core` 与底层驱动中原生构建 **7 层 Token 节流体系**，在保障任务成功率的同时将综合 Token 成本压低 **85% ~ 95%**。
+多模态语音与 Computer Use 的核心商业与体验瓶颈在于 Token 成本及上下文膨胀导致的推理延迟。HeyMoss 在 `packages/agent-core` 与底层驱动中原生构建 **7 层 Token 节流体系**，在保障任务成功率的同时将综合 Token 成本压低 **85% ~ 95%**。
 
 ### 7.1 七大工程节流机制
 
@@ -388,7 +388,7 @@ export interface ContextCompactor {
 为了保证开源仓库 100% 干净、无闭源耦合，同时让未来商业版（Official / Pro / Enterprise）能够无缝叠加能力，开源 Core 仅定义标准扩展接口并在启动时按需发现注入：
 
 ```typescript
-export interface MingorExtensionHost {
+export interface HeyMossExtensionHost {
   registerAuthProvider?(provider: AuthProvider): void;           // 官方一键登录 / SSO
   registerModelGateway?(gateway: ManagedModelGateway): void;     // 官方零配置免 Key 云路由
   registerSandboxDriver?(driver: RemoteSandboxDriver): void;     // 云端并行虚拟小桌面

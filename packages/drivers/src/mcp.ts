@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import type { McpServerConfig, ToolDefinition } from "@mingor/shared";
-import { wrapUntrustedData } from "@mingor/security-guard";
+import type { McpServerConfig, ToolDefinition } from "@heymoss/shared";
+import { wrapUntrustedData } from "@heymoss/security-guard";
 
 interface JsonRpcResponse {
   jsonrpc: "2.0";
@@ -67,7 +67,7 @@ export class McpStdioClient {
       {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "openmingor", version: "0.1.0" },
+        clientInfo: { name: "heymoss", version: "0.1.0" },
       },
       timeoutMs,
     );

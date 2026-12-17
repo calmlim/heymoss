@@ -1,4 +1,4 @@
-import type { AppLanguage, OrbState } from "@mingor/shared";
+import type { AppLanguage, OrbState } from "@heymoss/shared";
 
 export type ResolvedLocale = "zh-CN" | "en-US" | "ja-JP";
 
@@ -389,7 +389,7 @@ const ZH_CN: UiMessages = {
     idleSleep: "久置闭眼打盹 (5m)",
     bargeIn: "语音打断 (Barge-in)",
     previewSpeak: "试听",
-    previewPhrase: "你好，我是明哥。",
+    previewPhrase: "你好，我是HeyMoss。",
     livePreview: "实时预览",
     moodLabels: {
       idle: "待机",
@@ -667,7 +667,7 @@ const EN_US: UiMessages = {
     idleSleep: "Idle Sleep (5m)",
     bargeIn: "Barge-in Interruption",
     previewSpeak: "Test Voice",
-    previewPhrase: "Hello, I am Mingor.",
+    previewPhrase: "Hello, I am HeyMoss.",
     livePreview: "Live Preview",
     moodLabels: {
       idle: "Idle",
@@ -803,7 +803,7 @@ const EN_US: UiMessages = {
     fixOpenSecurity: "Open Permissions Settings →",
   },
   commandBar: {
-    placeholder: "Ask Mingor or paste a screenshot... (Enter to send)",
+    placeholder: "Ask HeyMoss or paste a screenshot... (Enter to send)",
     steerPlaceholder: "Task running — type to steer live or say 'stop' to abort...",
     defaultMode: "Default",
     modeAuto: "Auto",
@@ -945,7 +945,7 @@ const JA_JP: UiMessages = {
     idleSleep: "待機スリープ (5分)",
     bargeIn: "割り込み発話",
     previewSpeak: "試聴",
-    previewPhrase: "こんにちは、Mingor です。",
+    previewPhrase: "こんにちは、HeyMoss です。",
     livePreview: "ライブプレビュー",
     moodLabels: {
       idle: "待機",

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   createBudgetPolicyForPreset,
   createDefaultConfig,
-} from "@mingor/shared";
+} from "@heymoss/shared";
 import {
   ContextCompactor,
   DecisionOrchestrator,
@@ -50,7 +50,7 @@ async function startMockServer(
   return { url: `http://127.0.0.1:${addr.port}` };
 }
 
-describe("@mingor/agent-core", () => {
+describe("@heymoss/agent-core", () => {
   it("strips historical images & raw DOM while wrapping latest snapshot as untrusted_data", () => {
     const compactor = new ContextCompactor();
     const policy = createBudgetPolicyForPreset("balanced");
@@ -116,7 +116,7 @@ describe("@mingor/agent-core", () => {
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       if (req.url?.includes("/chat/completions")) {
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "Hello " } }] })}\n\n`);
-        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "Mingor" } }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "HeyMoss" } }] })}\n\n`);
         res.write(
           `data: ${JSON.stringify({
             choices: [],
@@ -153,7 +153,7 @@ describe("@mingor/agent-core", () => {
       apiKey: "test-key",
       messages: [{ role: "user", content: "hi" }],
     });
-    expect(oai.text).toBe("Hello Mingor");
+    expect(oai.text).toBe("Hello HeyMoss");
     expect(oai.cachedInputTokens).toBe(80);
 
     const claude = await client.completeText({
@@ -204,7 +204,7 @@ describe("@mingor/agent-core", () => {
   it("enforces 256-bit Bearer token auth on 127.0.0.1 sidecar and streams chat events", async () => {
     const mockLlm = await startMockServer((_req, res) => {
       res.writeHead(200, { "Content-Type": "text/event-stream" });
-      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "明哥收到！" } }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "HeyMoss收到！" } }] })}\n\n`);
       res.write("data: [DONE]\n\n");
       res.end();
     });
@@ -237,7 +237,7 @@ describe("@mingor/agent-core", () => {
         turn: {
           turnId: "turn-99",
           inputChannel: "text",
-          text: "你好明哥",
+          text: "你好HeyMoss",
           attachments: [],
           timestamp: Date.now(),
         },
@@ -248,7 +248,7 @@ describe("@mingor/agent-core", () => {
     expect(chatRes.status).toBe(200);
     const rawStream = await chatRes.text();
     expect(rawStream).toContain('"type":"route"');
-    expect(rawStream).toContain("明哥收到！");
+    expect(rawStream).toContain("HeyMoss收到！");
     expect(rawStream).toContain('"type":"done"');
   });
 
@@ -256,7 +256,7 @@ describe("@mingor/agent-core", () => {
     const mockVoice = await startMockServer((req, res) => {
       if (req.url?.includes("/audio/transcriptions")) {
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ text: "明哥帮我看看今天的日程" }));
+        res.end(JSON.stringify({ text: "HeyMoss帮我看看今天的日程" }));
       } else if (req.url?.includes("/audio/speech")) {
         res.writeHead(200, { "Content-Type": "audio/mpeg" });
         res.end(Buffer.from("FAKE_MP3_BYTES"));
@@ -294,7 +294,7 @@ describe("@mingor/agent-core", () => {
     );
     expect(sttRes.status).toBe(200);
     const sttJson = (await sttRes.json()) as { text: string };
-    expect(sttJson.text).toBe("明哥帮我看看今天的日程");
+    expect(sttJson.text).toBe("HeyMoss帮我看看今天的日程");
 
     const ttsRes = await fetch(
       `http://${sidecar.host}:${sidecar.port}/v1/voice/synthesize`,
@@ -359,7 +359,7 @@ describe("@mingor/agent-core", () => {
         body: JSON.stringify({
           turnId: "turn-tool",
           toolName: "fs.delete_file",
-          params: { path: "/tmp/nonexistent-mingor-test-file.txt" },
+          params: { path: "/tmp/nonexistent-heymoss-test-file.txt" },
           approvalTimeoutMs: 5000,
         }),
       },
@@ -411,7 +411,7 @@ describe("@mingor/agent-core", () => {
   });
 
   it("replays deterministic skills at 0 tokens and self-heals broken selectors", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mingor-skill-test-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "heymoss-skill-test-"));
     cleanups.push(() => fs.rm(tmpDir, { recursive: true, force: true }));
     const storagePath = path.join(tmpDir, "skills.json");
     const engine = new SkillCacheEngine(storagePath);
@@ -463,7 +463,7 @@ describe("@mingor/agent-core", () => {
   });
 
   it("exposes authenticated /v1/skills CRUD APIs on sidecar", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mingor-sidecar-skills-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "heymoss-sidecar-skills-"));
     cleanups.push(() => fs.rm(tmpDir, { recursive: true, force: true }));
 
     const token = "d".repeat(64);
@@ -499,7 +499,7 @@ describe("@mingor/agent-core", () => {
   });
 
   it("executes multi-step AutonomousAgentLoop with guarded tool calls and loop breaker", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mingor-loop-test-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "heymoss-loop-test-"));
     cleanups.push(() => fs.rm(tmpDir, { recursive: true, force: true }));
     await fs.writeFile(path.join(tmpDir, "quarterly.txt"), "Q4 Revenue +42%", "utf-8");
 
@@ -508,9 +508,9 @@ describe("@mingor/agent-core", () => {
       callCount += 1;
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       if (callCount === 1) {
-        const plan = `<mingor_actions>${JSON.stringify([
+        const plan = `<heymoss_actions>${JSON.stringify([
           { tool: "fs.list_dir", params: { path: tmpDir } },
-        ])}</mingor_actions>`;
+        ])}</heymoss_actions>`;
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: plan } }] })}\n\n`);
       } else {
         res.write(
@@ -800,13 +800,13 @@ describe("@mingor/agent-core", () => {
             activeWindow: {
               appName: "Google Chrome",
               appId: "com.google.Chrome",
-              windowTitle: "GitHub - OpenMingor",
+              windowTitle: "GitHub - HeyMoss",
             },
             visibleWindows: [
               {
                 appName: "Google Chrome",
                 appId: "com.google.Chrome",
-                windowTitle: "GitHub - OpenMingor",
+                windowTitle: "GitHub - HeyMoss",
               },
             ],
             permissions: {
@@ -824,7 +824,7 @@ describe("@mingor/agent-core", () => {
     const sseBody = await chatRes.text();
     expect(attempts).toBe(2);
     expect(sseBody).toContain("你当前在操作 Google Chrome 窗口。");
-    expect(seenSystems[0]).toContain("GitHub - OpenMingor");
+    expect(seenSystems[0]).toContain("GitHub - HeyMoss");
     expect(seenSystems[1]).toContain("screen_capture_attached: false");
   });
 
@@ -870,17 +870,17 @@ describe("@mingor/agent-core", () => {
       llmStep += 1;
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       if (llmStep === 1) {
-        const plan = `<mingor_actions>${JSON.stringify([
+        const plan = `<heymoss_actions>${JSON.stringify([
           { tool: "desktop.inspect_ui", params: { appName: "Notes" } },
-        ])}</mingor_actions>`;
+        ])}</heymoss_actions>`;
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: plan } }] })}\n\n`);
       } else if (llmStep === 2) {
-        const plan = `<mingor_actions>${JSON.stringify([
+        const plan = `<heymoss_actions>${JSON.stringify([
           {
             tool: "desktop.click",
             params: { nx: 0.25, ny: 0.12, targetApp: "Notes" },
           },
-        ])}</mingor_actions>`;
+        ])}</heymoss_actions>`;
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: plan } }] })}\n\n`);
       } else {
         res.write(
@@ -1022,10 +1022,10 @@ describe("@mingor/agent-core", () => {
       step += 1;
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       if (step === 1) {
-        const plan = `<mingor_actions>${JSON.stringify([
+        const plan = `<heymoss_actions>${JSON.stringify([
           { tool: "desktop.click", params: { nx: 0.5, ny: 0.5 } },
           { tool: "shell.exec", params: { program: "rm", args: ["-rf", "/"] } },
-        ])}</mingor_actions>`;
+        ])}</heymoss_actions>`;
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: plan } }] })}\n\n`);
       } else {
         res.write(
@@ -1096,7 +1096,7 @@ describe("@mingor/agent-core", () => {
 
     const client = new VoiceApiClient();
     const out = await client.synthesize({
-      text: "明哥语音测试",
+      text: "HeyMoss语音测试",
       voiceConfig: cfg.voiceEngine,
     });
 
@@ -1174,10 +1174,10 @@ describe("@mingor/agent-core", () => {
 
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       if (callIdx === 1) {
-        const batch = `<mingor_actions>${JSON.stringify([
+        const batch = `<heymoss_actions>${JSON.stringify([
           { tool: "desktop.launch_app", params: { appName: "Safari" } },
           { tool: "desktop.hotkey", params: { modifiers: ["cmd"], key: "l" } },
-        ])}</mingor_actions>`;
+        ])}</heymoss_actions>`;
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: batch } }] })}\n\n`);
       } else {
         res.write(
@@ -1233,9 +1233,9 @@ describe("@mingor/agent-core", () => {
 
     const mockLlm = await startMockServer((_req, res) => {
       res.writeHead(200, { "Content-Type": "text/event-stream" });
-      const plan = `<mingor_actions>${JSON.stringify([
+      const plan = `<heymoss_actions>${JSON.stringify([
         { tool: "desktop.click", params: { nx: 0.5, ny: 0.5 } },
-      ])}</mingor_actions>`;
+      ])}</heymoss_actions>`;
       res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: plan } }] })}\n\n`);
       res.write("data: [DONE]\n\n");
       res.end();
@@ -1847,7 +1847,7 @@ describe("@mingor/agent-core", () => {
     const sidecar = await startAuthenticatedSidecar({ sessionToken: token });
     cleanups.push(sidecar.close);
 
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mingor-sidecar-mcp-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "heymoss-sidecar-mcp-"));
     const mcpScript = path.join(tmpDir, "mail-mcp.mjs");
     await fs.writeFile(
       mcpScript,

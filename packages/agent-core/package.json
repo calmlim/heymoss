@@ -1,5 +1,5 @@
 {
-  "name": "@mingor/agent-core",
+  "name": "@heymoss/agent-core",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,10 +13,10 @@
     "build": "tsc --noEmit && esbuild src/sidecar/main.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/sidecar.mjs"
   },
   "dependencies": {
-    "@mingor/drivers": "workspace:*",
-    "@mingor/extensions-api": "workspace:*",
-    "@mingor/security-guard": "workspace:*",
-    "@mingor/shared": "workspace:*",
+    "@heymoss/drivers": "workspace:*",
+    "@heymoss/extensions-api": "workspace:*",
+    "@heymoss/security-guard": "workspace:*",
+    "@heymoss/shared": "workspace:*",
     "zod": "^3.25.76"
   },
   "devDependencies": {

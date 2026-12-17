@@ -1,4 +1,4 @@
-import type { ExecutionMode, OutputMode } from "@mingor/shared";
+import type { ExecutionMode, OutputMode } from "@heymoss/shared";
 
 export type Tier0Action =
   | {

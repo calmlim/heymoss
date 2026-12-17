@@ -105,7 +105,7 @@ export function App(): React.ReactElement {
                 <i className="tl-green" />
               </div>
               <div className="preview-tab active">
-                OpenMingor / mingor — GitHub
+                calmlim / heymoss — GitHub
               </div>
               <div className="preview-tab">网易云音乐 · 每日推荐</div>
               <div className="preview-tab">Mail — 收件箱 (3)</div>
@@ -115,13 +115,13 @@ export function App(): React.ReactElement {
               <span>→</span>
               <span>↻</span>
               <div className="preview-url-pill">
-                github.com/OpenMingor/mingor
+                github.com/calmlim/heymoss
               </div>
             </div>
             <div className="preview-browser-content">
               <div className="preview-gh-header">
                 <div className="preview-gh-title">
-                  OpenMingor / <strong>mingor</strong>
+                  calmlim / <strong>heymoss</strong>
                   <span className="preview-gh-badge">Public · Apache-2.0</span>
                 </div>
                 <div className="preview-gh-stats">

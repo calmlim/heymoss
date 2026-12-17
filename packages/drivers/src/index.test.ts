@@ -9,7 +9,7 @@ import {
   ActionSecurityGuard,
   ApprovalGate,
   AuditTimeline,
-} from "@mingor/security-guard";
+} from "@heymoss/security-guard";
 import {
   BrowserPipDriver,
   ExecutionRouter,
@@ -20,7 +20,7 @@ import {
   shouldAutoEscalateToAgentLoop,
 } from "./index.js";
 
-describe("@mingor/drivers", () => {
+describe("@heymoss/drivers", () => {
   const router = new ExecutionRouter();
 
   it("respects virtual_stage hard isolation even on local keywords", () => {
@@ -94,7 +94,7 @@ describe("@mingor/drivers", () => {
   });
 
   it("runs a real MCP stdio JSON-RPC 2.0 handshake, tools/list, and untrusted-wrapped tools/call", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mingor-mcp-test-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "heymoss-mcp-test-"));
     const scriptPath = path.join(tmpDir, "mock-mcp.mjs");
     await fs.writeFile(
       scriptPath,
@@ -148,7 +148,7 @@ describe("@mingor/drivers", () => {
   });
 
   it("enforces approval gate and audit logging on GuardedToolExecutor", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "mingor-fs-test-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "heymoss-fs-test-"));
     const targetFile = path.join(tmpDir, "note.txt");
     const gate = new ApprovalGate();
     const audit = new AuditTimeline();
@@ -162,7 +162,7 @@ describe("@mingor/drivers", () => {
       // Mutating write triggers approval with raw path
       const writePromise = executor.runBuiltinTool(
         "fs.write_file",
-        { path: targetFile, content: "Mingor Phase 2" },
+        { path: targetFile, content: "HeyMoss Phase 2" },
         {
           onApprovalRequired: (req) => {
             expect(req.rawMechanicalParams["path"]).toBe(targetFile);
@@ -180,7 +180,7 @@ describe("@mingor/drivers", () => {
       });
       expect(readRes.ok).toBe(true);
       expect(readRes.decision).toBe("auto_allowed");
-      expect(readRes.output).toContain("Mingor Phase 2");
+      expect(readRes.output).toContain("HeyMoss Phase 2");
       expect(readRes.output).toContain("<untrusted_data");
 
       // Forbidden shell command blocked

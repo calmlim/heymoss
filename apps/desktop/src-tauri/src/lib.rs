@@ -16,7 +16,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use audio::{NativeAudioEngine, NativeRecordingResult};
 use config::{
-    config_file_path, load_config_from_path, save_config_to_path, MingorConfig, ModelProfile,
+    config_file_path, load_config_from_path, save_config_to_path, HeyMossConfig, ModelProfile,
 };
 use host_bridge::{
     next_overlay_id, now_unix_ms, spawn_host_bridge, ActionOverlayEvent, HostBridgeContext,
@@ -64,7 +64,7 @@ pub struct AppRuntimeState {
     pub audio: Arc<NativeAudioEngine>,
     pub session_token: String,
     pub sidecar: Arc<SidecarManager>,
-    pub config: Arc<RwLock<MingorConfig>>,
+    pub config: Arc<RwLock<HeyMossConfig>>,
     pub http: reqwest::Client,
     pub pip_stream_active: Arc<AtomicBool>,
     pub orb_layout: StdMutex<OrbWindowLayoutState>,
@@ -180,7 +180,7 @@ fn dispatch_action_overlay(app: &AppHandle, hide_gen: &Arc<AtomicU64>, event: Ac
         let _ = win.show();
         // Re-assert click-through AFTER show() on macOS AppKit so NSWindow never intercepts clicks
         let _ = win.set_ignore_cursor_events(true);
-        let _ = win.emit("mingor://action-overlay", &evt_for_main);
+        let _ = win.emit("heymoss://action-overlay", &evt_for_main);
     });
 
     let app_clone = app.clone();
@@ -218,7 +218,7 @@ fn hide_action_overlay(app: &AppHandle, hide_gen: &Arc<AtomicU64>) {
                 duration_ms: 200,
                 timestamp: now_unix_ms(),
             };
-            let _ = win.emit("mingor://action-overlay", clear_evt);
+            let _ = win.emit("heymoss://action-overlay", clear_evt);
             let _ = win.hide();
         }
     });
@@ -397,7 +397,7 @@ pub struct ModelListResponse {
 
 fn capture_external_focus_now(platform: &dyn DesktopPlatform) {
     if let Ok(fg) = platform.get_foreground_app() {
-        if !fg.is_mingor_self && !fg.app_name.is_empty() {
+        if !fg.is_heymoss_self && !fg.app_name.is_empty() {
             let _ = platform.record_external_target(ExternalWindowRef {
                 app_id: fg.app_id,
                 app_name: fg.app_name,
@@ -460,7 +460,7 @@ fn is_window_blacklisted(win: &DesktopWindowInfo, blacklist: &[String]) -> bool 
 
 fn collect_desktop_context_and_optional_screen(
     platform: &dyn DesktopPlatform,
-    cfg: &MingorConfig,
+    cfg: &HeyMossConfig,
     turn: &mut UserTurnPayload,
 ) -> DesktopContextSnapshot {
     let captured_at = std::time::SystemTime::now()
@@ -474,7 +474,7 @@ fn collect_desktop_context_and_optional_screen(
 
     let mut active_window: Option<DesktopWindowInfo> = None;
     if let Ok(fg) = platform.get_foreground_app() {
-        if !fg.is_mingor_self && !fg.app_name.is_empty() {
+        if !fg.is_heymoss_self && !fg.app_name.is_empty() {
             active_window = Some(DesktopWindowInfo {
                 app_name: fg.app_name,
                 app_id: fg.app_id,
@@ -655,8 +655,8 @@ fn toggle_window_visibility(app: &AppHandle, label: &str) -> Result<bool, String
         if label == "command-bar" {
             let state = app.state::<AppRuntimeState>();
             let target_info = resolve_active_target_info(&state);
-            let _ = app.emit("mingor://target-app", &target_info);
-            let _ = app.emit("mingor://cancel-voice", ());
+            let _ = app.emit("heymoss://target-app", &target_info);
+            let _ = app.emit("heymoss://cancel-voice", ());
         }
         let _ = win.center();
         win.show().map_err(|e| e.to_string())?;
@@ -677,15 +677,15 @@ fn open_settings_tab(app: AppHandle, tab: String) -> Result<(), String> {
         .ok_or_else(|| "Settings window not found".to_string())?;
     win.show().map_err(|e| e.to_string())?;
     let _ = win.set_focus();
-    let _ = app.emit("mingor://settings-tab", tab);
+    let _ = app.emit("heymoss://settings-tab", tab);
     Ok(())
 }
 
 #[tauri::command]
 fn get_runtime_bootstrap(state: State<'_, AppRuntimeState>) -> RuntimeBootstrapInfo {
     RuntimeBootstrapInfo {
-        app_name: "Mingor",
-        org: "OpenMingor",
+        app_name: "HeyMoss",
+        org: "HeyMoss",
         platform_name: state.platform.platform_name(),
         permissions: state.platform.check_permissions(),
         kill_switch_locked: state.kill_switch.is_locked(),
@@ -712,7 +712,7 @@ async fn open_permission_settings(
 }
 
 #[tauri::command]
-fn load_config(state: State<'_, AppRuntimeState>) -> Result<MingorConfig, String> {
+fn load_config(state: State<'_, AppRuntimeState>) -> Result<HeyMossConfig, String> {
     state
         .config
         .read()
@@ -724,8 +724,8 @@ fn load_config(state: State<'_, AppRuntimeState>) -> Result<MingorConfig, String
 fn save_config(
     app: AppHandle,
     state: State<'_, AppRuntimeState>,
-    new_config: MingorConfig,
-) -> Result<MingorConfig, String> {
+    new_config: HeyMossConfig,
+) -> Result<HeyMossConfig, String> {
     let prev_mode = state
         .config
         .read()
@@ -746,7 +746,7 @@ fn save_config(
     if !new_config.show_action_overlay {
         hide_action_overlay(&app, &state.overlay_hide_gen);
     }
-    let _ = app.emit("mingor://config-updated", &new_config);
+    let _ = app.emit("heymoss://config-updated", &new_config);
     Ok(new_config)
 }
 
@@ -767,7 +767,7 @@ async fn preview_action_overlay(
                 display_id: None,
                 nx: None,
                 ny: None,
-                label: "Mingor Visual Overlay".into(),
+                label: "HeyMoss Visual Overlay".into(),
                 detail: Some("Click-through active".into()),
                 button: None,
                 count: None,
@@ -946,7 +946,7 @@ fn trigger_voice_from_ui(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("command-bar") {
         let _ = win.hide();
     }
-    let _ = app.emit("mingor://start-voice", ());
+    let _ = app.emit("heymoss://start-voice", ());
     Ok(())
 }
 
@@ -973,7 +973,7 @@ fn emit_ambient_voice_subtitle(app: AppHandle, text: String, active: bool) -> Re
     // Voice transcripts stay exclusively inside the Orb's own top capsule;
     // keep this event for listeners without waking the spatial output stage.
     let _ = app.emit(
-        "mingor://ambient-voice-subtitle",
+        "heymoss://ambient-voice-subtitle",
         serde_json::json!({ "text": text, "active": active }),
     );
     Ok(())
@@ -989,9 +989,9 @@ async fn trigger_emergency_stop(
     hide_action_overlay(&app, &state.overlay_hide_gen);
     hide_ambient_stage_window(&app);
     state.sidecar.emergency_stop().await;
-    let _ = app.emit("mingor://orb-state", "idle");
+    let _ = app.emit("heymoss://orb-state", "idle");
     let _ = app.emit(
-        "mingor://hud-notice",
+        "heymoss://hud-notice",
         "已触发硬件级急停（Kill Switch），所有操控与在途流式任务已熔断。",
     );
     Ok(state.kill_switch.is_locked())
@@ -1284,7 +1284,7 @@ async fn resolve_tool_approval(
     approved: bool,
 ) -> Result<bool, String> {
     if approved {
-        // User moved the mouse to click "Approve" on Mingor's own popover; reset
+        // User moved the mouse to click "Approve" on HeyMoss's own popover; reset
         // cursor baseline so the approved action is not mistaken for manual takeover.
         state.takeover.reset();
     }
@@ -1323,7 +1323,7 @@ async fn execute_guarded_tool(
     params: serde_json::Value,
 ) -> Result<(), String> {
     let endpoint = state.sidecar.get_or_spawn().await?;
-    let _ = app.emit("mingor://orb-state", "acting");
+    let _ = app.emit("heymoss://orb-state", "acting");
 
     let response = state
         .http
@@ -1353,15 +1353,15 @@ async fn execute_guarded_tool(
             if let Some(payload) = line.strip_prefix("data:") {
                 if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(payload.trim()) {
                     if json_val.get("type").and_then(|v| v.as_str()) == Some("approval_required") {
-                        let _ = app.emit("mingor://orb-state", "waiting_approval");
+                        let _ = app.emit("heymoss://orb-state", "waiting_approval");
                     }
-                    let _ = app.emit("mingor://chat-stream", json_val);
+                    let _ = app.emit("heymoss://chat-stream", json_val);
                 }
             }
         }
     }
 
-    let _ = app.emit("mingor://orb-state", "idle");
+    let _ = app.emit("heymoss://orb-state", "idle");
     Ok(())
 }
 
@@ -1409,7 +1409,7 @@ fn ensure_pip_stream_pump(app: AppHandle, base_url: String, token: String, flag:
                         if let Ok(json_val) =
                             serde_json::from_str::<serde_json::Value>(payload.trim())
                         {
-                            let _ = app.emit("mingor://pip-frame", json_val);
+                            let _ = app.emit("heymoss://pip-frame", json_val);
                         }
                     }
                 }
@@ -1696,7 +1696,7 @@ fn handle_stream_side_effects(
     let evt_type = json_val.get("type").and_then(|v| v.as_str()).unwrap_or("");
     match evt_type {
         "approval_required" => {
-            let _ = app.emit("mingor://orb-state", "waiting_approval");
+            let _ = app.emit("heymoss://orb-state", "waiting_approval");
             // Window presentation is triggered by AmbientStageWindow.tsx right after React
             // mounts the approval card so no empty translucent frame ever flashes on screen.
         }
@@ -1712,7 +1712,7 @@ fn handle_stream_side_effects(
             // Handled and sized cleanly by AmbientStageWindow.tsx after DOM mount.
         }
         "tool_call" => {
-            let _ = app.emit("mingor://orb-state", "acting");
+            let _ = app.emit("heymoss://orb-state", "acting");
             let tool_name = json_val
                 .get("toolName")
                 .and_then(|v| v.as_str())
@@ -1781,7 +1781,7 @@ fn emit_turn_error_and_reset(
     message: &str,
 ) {
     let _ = app.emit(
-        "mingor://chat-stream",
+        "heymoss://chat-stream",
         serde_json::json!({
             "type": "error",
             "turnId": turn_id,
@@ -1790,7 +1790,7 @@ fn emit_turn_error_and_reset(
     );
     if state.active_turn_gen.load(Ordering::SeqCst) == my_turn_gen {
         state.kill_switch.disarm_when_idle();
-        let _ = app.emit("mingor://orb-state", "idle");
+        let _ = app.emit("heymoss://orb-state", "idle");
     }
 }
 
@@ -1803,10 +1803,10 @@ async fn run_autonomous_agent(
     let my_turn_gen = state.active_turn_gen.fetch_add(1, Ordering::SeqCst) + 1;
     let turn_id = turn.turn_id.clone();
     if turn.input_channel == "text" {
-        let _ = app.emit("mingor://cancel-voice", ());
+        let _ = app.emit("heymoss://cancel-voice", ());
     }
-    let _ = app.emit("mingor://turn-channel", &turn.input_channel);
-    let _ = app.emit("mingor://orb-state", "thinking");
+    let _ = app.emit("heymoss://turn-channel", &turn.input_channel);
+    let _ = app.emit("heymoss://orb-state", "thinking");
 
     match run_autonomous_agent_inner(&app, &state, turn, my_turn_gen).await {
         Ok(()) => Ok(()),
@@ -1860,7 +1860,7 @@ async fn run_autonomous_agent_inner(
 
     let endpoint = state.sidecar.get_or_spawn().await?;
     let endpoint_base = endpoint.base_url();
-    let _ = app.emit("mingor://orb-state", "acting");
+    let _ = app.emit("heymoss://orb-state", "acting");
 
     let response = state
         .http
@@ -1906,7 +1906,7 @@ async fn run_autonomous_agent_inner(
                         &json_val,
                         &mut assistant_acc,
                     );
-                    let _ = app.emit("mingor://chat-stream", json_val);
+                    let _ = app.emit("heymoss://chat-stream", json_val);
                 }
             }
         }
@@ -1915,7 +1915,7 @@ async fn run_autonomous_agent_inner(
     append_chat_history(state, &user_text_snapshot, &assistant_acc);
     if state.active_turn_gen.load(Ordering::SeqCst) == my_turn_gen {
         state.kill_switch.disarm_when_idle();
-        let _ = app.emit("mingor://orb-state", "idle");
+        let _ = app.emit("heymoss://orb-state", "idle");
     }
     Ok(())
 }
@@ -1927,7 +1927,7 @@ async fn steer_autonomous_agent(
     disposition: String,
     turn: UserTurnPayload,
 ) -> Result<serde_json::Value, String> {
-    let _ = app.emit("mingor://turn-channel", &turn.input_channel);
+    let _ = app.emit("heymoss://turn-channel", &turn.input_channel);
     let endpoint = state.sidecar.get_or_spawn().await?;
     let res = state
         .http
@@ -1963,10 +1963,10 @@ async fn submit_user_turn(
     let my_turn_gen = state.active_turn_gen.fetch_add(1, Ordering::SeqCst) + 1;
     let turn_id = turn.turn_id.clone();
     if turn.input_channel == "text" {
-        let _ = app.emit("mingor://cancel-voice", ());
+        let _ = app.emit("heymoss://cancel-voice", ());
     }
-    let _ = app.emit("mingor://orb-state", "thinking");
-    let _ = app.emit("mingor://turn-channel", &turn.input_channel);
+    let _ = app.emit("heymoss://orb-state", "thinking");
+    let _ = app.emit("heymoss://turn-channel", &turn.input_channel);
 
     match submit_user_turn_inner(&app, &state, turn, history, my_turn_gen).await {
         Ok(()) => Ok(()),
@@ -2019,7 +2019,7 @@ async fn submit_user_turn_inner(
             cfg.execution_mode
         );
         let _ = app.emit(
-            "mingor://chat-stream",
+            "heymoss://chat-stream",
             serde_json::json!({
                 "type": "delta",
                 "turnId": turn.turn_id,
@@ -2027,11 +2027,11 @@ async fn submit_user_turn_inner(
             }),
         );
         let _ = app.emit(
-            "mingor://chat-stream",
+            "heymoss://chat-stream",
             serde_json::json!({ "type": "done", "turnId": turn.turn_id }),
         );
         if state.active_turn_gen.load(Ordering::SeqCst) == my_turn_gen {
-            let _ = app.emit("mingor://orb-state", "idle");
+            let _ = app.emit("heymoss://orb-state", "idle");
         }
         return Ok(());
     }
@@ -2121,7 +2121,7 @@ async fn submit_user_turn_inner(
                         &json_val,
                         &mut assistant_acc,
                     );
-                    let _ = app.emit("mingor://chat-stream", json_val);
+                    let _ = app.emit("heymoss://chat-stream", json_val);
                 }
             }
         }
@@ -2130,7 +2130,7 @@ async fn submit_user_turn_inner(
     append_chat_history(state, &user_text_snapshot, &assistant_acc);
     if state.active_turn_gen.load(Ordering::SeqCst) == my_turn_gen {
         state.kill_switch.disarm_when_idle();
-        let _ = app.emit("mingor://orb-state", "idle");
+        let _ = app.emit("heymoss://orb-state", "idle");
     }
     Ok(())
 }
@@ -2194,7 +2194,7 @@ pub fn run() {
                             ShortcutState::Released => "released",
                         };
                         let _ = app.emit(
-                            "mingor://voice-hotkey",
+                            "heymoss://voice-hotkey",
                             serde_json::json!({ "phase": phase }),
                         );
                     }
@@ -2220,7 +2220,7 @@ pub fn run() {
             WindowEvent::Moved(pos) if window.label() == "orb" => {
                 let scale = window.scale_factor().unwrap_or(1.0);
                 let _ = window.emit(
-                    "mingor://orb-moved",
+                    "heymoss://orb-moved",
                     serde_json::json!({
                         "x": pos.x as f64 / scale,
                         "y": pos.y as f64 / scale,
@@ -2315,7 +2315,7 @@ pub fn run() {
                             hide_ambient_stage_window(&app_handle);
                         }
                         let _ = app_handle.emit(
-                            "mingor://orb-state",
+                            "heymoss://orb-state",
                             if is_locked { "privacy_locked" } else { "idle" },
                         );
                     }
@@ -2373,7 +2373,7 @@ pub fn run() {
             clear_chat_history,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Mingor desktop shell");
+        .expect("error while running HeyMoss desktop shell");
 }
 
 #[cfg(test)]

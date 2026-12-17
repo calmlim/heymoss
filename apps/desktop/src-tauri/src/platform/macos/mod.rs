@@ -555,7 +555,7 @@ mod native_cg {
                 .and_then(|v| u32::try_from(v).ok())
                 .unwrap_or(0);
             let owner = dict_get_string(dict, &k_owner).unwrap_or_default();
-            if super::is_mingor_process(&owner, "", win_pid)
+            if super::is_heymoss_process(&owner, "", win_pid)
                 || super::is_system_chrome_owner(&owner)
             {
                 continue;
@@ -822,16 +822,16 @@ fn is_likely_browser_app(app_name: &str) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn is_mingor_process(app_name: &str, app_id: &str, pid: u32) -> bool {
+fn is_heymoss_process(app_name: &str, app_id: &str, pid: u32) -> bool {
     if pid != 0 && pid == std::process::id() {
         return true;
     }
     let lower_name = app_name.to_lowercase();
     let lower_id = app_id.to_lowercase();
-    lower_id == "ai.mingor.desktop"
-        || lower_name == "mingor"
-        || lower_name == "mingor-desktop"
-        || lower_name == "mingor_desktop"
+    lower_id == "ai.heymoss.desktop"
+        || lower_name == "heymoss"
+        || lower_name == "heymoss-desktop"
+        || lower_name == "heymoss_desktop"
 }
 
 #[cfg(target_os = "macos")]
@@ -914,7 +914,7 @@ fn query_visible_cg_windows(max_count: usize) -> Vec<DesktopWindowInfo> {
         let pid = dict_get_i64(dict, &k_pid)
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(0);
-        if is_mingor_process(&owner, "", pid) {
+        if is_heymoss_process(&owner, "", pid) {
             continue;
         }
 
@@ -1011,7 +1011,7 @@ impl FocusTracker for MacOsPlatform {
     }
 
     fn record_external_target(&self, target: ExternalWindowRef) -> PlatformResult<()> {
-        if is_mingor_process(&target.app_name, &target.app_id, target.pid) {
+        if is_heymoss_process(&target.app_name, &target.app_id, target.pid) {
             return Ok(());
         }
         let mut guard = self
@@ -1023,7 +1023,7 @@ impl FocusTracker for MacOsPlatform {
     }
 
     fn restore_focus(&self, target: &ExternalWindowRef) -> PlatformResult<()> {
-        if is_mingor_process(&target.app_name, &target.app_id, target.pid) {
+        if is_heymoss_process(&target.app_name, &target.app_id, target.pid) {
             return Ok(());
         }
 
@@ -1093,7 +1093,7 @@ impl PrivacyMonitor for MacOsPlatform {
                                 }
                             }
                             if !app_name.is_empty() || !app_id.is_empty() {
-                                let is_self = is_mingor_process(&app_name, &app_id, pid);
+                                let is_self = is_heymoss_process(&app_name, &app_id, pid);
                                 let mut window_title = String::new();
                                 if !is_self {
                                     let windows = query_visible_cg_windows(12);
@@ -1108,7 +1108,7 @@ impl PrivacyMonitor for MacOsPlatform {
                                     app_id,
                                     app_name,
                                     window_title,
-                                    is_mingor_self: is_self,
+                                    is_heymoss_self: is_self,
                                     pid,
                                 });
                             }
@@ -1119,10 +1119,10 @@ impl PrivacyMonitor for MacOsPlatform {
         }
 
         Ok(ForegroundAppInfo {
-            app_id: "ai.mingor.desktop".into(),
-            app_name: "Mingor".into(),
-            window_title: "Mingor".into(),
-            is_mingor_self: true,
+            app_id: "ai.heymoss.desktop".into(),
+            app_name: "HeyMoss".into(),
+            window_title: "HeyMoss".into(),
+            is_heymoss_self: true,
             pid: std::process::id(),
         })
     }
@@ -1924,15 +1924,15 @@ mod native_vision {
     };
 
     extern "C" {
-        fn mingor_macos_ocr_image_file(
+        fn heymoss_macos_ocr_image_file(
             image_path: *const c_char,
             locale_id: *const c_char,
             out_json: *mut *mut c_char,
             out_error: *mut *mut c_char,
         ) -> i32;
-        fn mingor_macos_list_installed_apps(out_json: *mut *mut c_char) -> i32;
-        fn mingor_macos_post_media_key(nx_key_type: i32) -> i32;
-        fn mingor_macos_vision_free_cstr(ptr: *mut c_char);
+        fn heymoss_macos_list_installed_apps(out_json: *mut *mut c_char) -> i32;
+        fn heymoss_macos_post_media_key(nx_key_type: i32) -> i32;
+        fn heymoss_macos_vision_free_cstr(ptr: *mut c_char);
     }
 
     struct OwnedVisionStr(*mut c_char);
@@ -1949,7 +1949,7 @@ mod native_vision {
     impl Drop for OwnedVisionStr {
         fn drop(&mut self) {
             if !self.0.is_null() {
-                unsafe { mingor_macos_vision_free_cstr(self.0) };
+                unsafe { heymoss_macos_vision_free_cstr(self.0) };
             }
         }
     }
@@ -1982,7 +1982,7 @@ mod native_vision {
         let mut raw_json: *mut c_char = std::ptr::null_mut();
         let mut raw_err: *mut c_char = std::ptr::null_mut();
         let code = unsafe {
-            mingor_macos_ocr_image_file(
+            heymoss_macos_ocr_image_file(
                 c_path.as_ptr(),
                 c_locale.as_ptr(),
                 &mut raw_json,
@@ -2027,7 +2027,7 @@ mod native_vision {
 
     pub fn list_installed_apps() -> Vec<InstalledAppInfo> {
         let mut raw_json: *mut c_char = std::ptr::null_mut();
-        let code = unsafe { mingor_macos_list_installed_apps(&mut raw_json) };
+        let code = unsafe { heymoss_macos_list_installed_apps(&mut raw_json) };
         let owned = OwnedVisionStr(raw_json);
         if code != 0 {
             return Vec::new();
@@ -2036,7 +2036,7 @@ mod native_vision {
     }
 
     pub fn post_media_key(nx_key_type: i32) -> PlatformResult<()> {
-        let code = unsafe { mingor_macos_post_media_key(nx_key_type) };
+        let code = unsafe { heymoss_macos_post_media_key(nx_key_type) };
         if code == 0 {
             Ok(())
         } else {
@@ -2215,9 +2215,9 @@ impl MacOsPlatform {
             }
         }
 
-        // 2. Current foreground external app (when user is not focused on Mingor)
+        // 2. Current foreground external app (when user is not focused on HeyMoss)
         if let Ok(fg) = self.get_foreground_app() {
-            if !fg.is_mingor_self && !fg.app_name.is_empty() {
+            if !fg.is_heymoss_self && !fg.app_name.is_empty() {
                 if let Some(rect) = native_cg::find_window_bounds_cg(fg.pid, &fg.app_name) {
                     if let Some(hit) = select_display_for_rect(
                         &infos,
@@ -2357,8 +2357,8 @@ impl ScreenPerceptionProvider for MacOsPlatform {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let pid = std::process::id();
-        let raw_path = std::env::temp_dir().join(format!("mingor-cap-{pid}-{stamp}.jpg"));
-        let scaled_path = std::env::temp_dir().join(format!("mingor-cap-{pid}-{stamp}-s.jpg"));
+        let raw_path = std::env::temp_dir().join(format!("heymoss-cap-{pid}-{stamp}.jpg"));
+        let scaled_path = std::env::temp_dir().join(format!("heymoss-cap-{pid}-{stamp}-s.jpg"));
 
         let captured_disp = self.capture_display_to_file(display_id, "jpg", &raw_path)?;
 
@@ -2431,7 +2431,7 @@ impl ScreenPerceptionProvider for MacOsPlatform {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let pid = std::process::id();
-        let img_path = std::env::temp_dir().join(format!("mingor-ocr-{pid}-{stamp}.png"));
+        let img_path = std::env::temp_dir().join(format!("heymoss-ocr-{pid}-{stamp}.png"));
 
         let captured_disp = self.capture_display_to_file(display_id, "png", &img_path)?;
 
@@ -2454,16 +2454,16 @@ mod native_speech {
     use super::{c_char, CStr, CString, Path, PlatformError, PlatformResult};
 
     extern "C" {
-        fn mingor_macos_speech_auth_status() -> i32;
-        fn mingor_macos_trigger_speech_auth_async();
-        fn mingor_macos_transcribe_wav(
+        fn heymoss_macos_speech_auth_status() -> i32;
+        fn heymoss_macos_trigger_speech_auth_async();
+        fn heymoss_macos_transcribe_wav(
             wav_path: *const c_char,
             locale_id: *const c_char,
             out_text: *mut *mut c_char,
             out_error: *mut *mut c_char,
             out_used_on_device: *mut i32,
         ) -> i32;
-        fn mingor_macos_free_cstr(ptr: *mut c_char);
+        fn heymoss_macos_free_cstr(ptr: *mut c_char);
     }
 
     struct OwnedBridgeStr(*mut c_char);
@@ -2480,17 +2480,17 @@ mod native_speech {
     impl Drop for OwnedBridgeStr {
         fn drop(&mut self) {
             if !self.0.is_null() {
-                unsafe { mingor_macos_free_cstr(self.0) };
+                unsafe { heymoss_macos_free_cstr(self.0) };
             }
         }
     }
 
     pub fn speech_auth_status() -> i32 {
-        unsafe { mingor_macos_speech_auth_status() }
+        unsafe { heymoss_macos_speech_auth_status() }
     }
 
     pub fn trigger_speech_auth_async() {
-        unsafe { mingor_macos_trigger_speech_auth_async() };
+        unsafe { heymoss_macos_trigger_speech_auth_async() };
     }
 
     pub fn transcribe_file(wav_path: &Path, locale_id: &str) -> PlatformResult<(String, bool)> {
@@ -2511,7 +2511,7 @@ mod native_speech {
         let mut used_on_device: i32 = 0;
 
         let code = unsafe {
-            mingor_macos_transcribe_wav(
+            heymoss_macos_transcribe_wav(
                 c_path.as_ptr(),
                 c_locale.as_ptr(),
                 &mut raw_text,
@@ -2574,7 +2574,7 @@ impl SpeechRecognizerProvider for MacOsPlatform {
             .unwrap_or(0);
         let seq = TEMP_STT_COUNTER.fetch_add(1, AtomicOrdering::Relaxed);
         let pid = std::process::id();
-        let wav_path = std::env::temp_dir().join(format!("mingor-stt-{pid}-{stamp}-{seq}.wav"));
+        let wav_path = std::env::temp_dir().join(format!("heymoss-stt-{pid}-{stamp}-{seq}.wav"));
         fs::write(&wav_path, wav_bytes)
             .map_err(|e| PlatformError::Internal(format!("failed staging WAV for STT: {e}")))?;
         let _cleanup = TempFileGuard(wav_path.clone());
@@ -2593,7 +2593,10 @@ impl SpeechRecognizerProvider for MacOsPlatform {
 }
 
 #[cfg(target_os = "macos")]
-const MACOS_VAULT_MAGIC: &[u8; 8] = b"MGRV1M\0\0";
+const MACOS_VAULT_MAGIC: &[u8; 8] = b"HMSV1M\0\0";
+
+#[cfg(target_os = "macos")]
+const LEGACY_MACOS_VAULT_MAGIC: &[u8; 8] = b"MGRV1M\0\0";
 
 #[cfg(target_os = "macos")]
 static MACOS_HW_BINDING: OnceLock<String> = OnceLock::new();
@@ -2629,7 +2632,7 @@ fn load_or_create_macos_vault_seed() -> PlatformResult<[u8; 32]> {
     let base = dirs::config_dir()
         .or_else(dirs::home_dir)
         .ok_or_else(|| PlatformError::Internal("unable to locate macOS config dir".into()))?;
-    let dir = base.join("mingor");
+    let dir = base.join("heymoss");
     fs::create_dir_all(&dir)
         .map_err(|e| PlatformError::Internal(format!("failed creating vault dir: {e}")))?;
     let seed_path = dir.join(".vault.key");
@@ -2655,15 +2658,45 @@ fn load_or_create_macos_vault_seed() -> PlatformResult<[u8; 32]> {
 }
 
 #[cfg(target_os = "macos")]
+fn load_legacy_macos_vault_seed() -> PlatformResult<[u8; 32]> {
+    let base = dirs::config_dir()
+        .or_else(dirs::home_dir)
+        .ok_or_else(|| PlatformError::Internal("unable to locate macOS config dir".into()))?;
+    let seed_path = base.join("mingor").join(".vault.key");
+    let raw = fs::read(&seed_path)
+        .map_err(|e| PlatformError::Internal(format!("failed reading legacy vault seed: {e}")))?;
+    if raw.len() != 32 {
+        return Err(PlatformError::Internal("invalid legacy vault seed".into()));
+    }
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(&raw);
+    Ok(seed)
+}
+
+#[cfg(target_os = "macos")]
 fn derive_macos_aes_key() -> PlatformResult<LessSafeKey> {
     let seed = load_or_create_macos_vault_seed()?;
+    let mut ctx = Sha256Context::new(&SHA256);
+    ctx.update(&seed);
+    ctx.update(b"ai.heymoss.desktop.vault.v1");
+    ctx.update(macos_device_binding().as_bytes());
+    let digest = ctx.finish();
+    let unbound = UnboundKey::new(&AES_256_GCM, digest.as_ref())
+        .map_err(|_| PlatformError::Internal("failed initializing AES-256-GCM key".into()))?;
+    Ok(LessSafeKey::new(unbound))
+}
+
+#[cfg(target_os = "macos")]
+fn derive_legacy_macos_aes_key() -> PlatformResult<LessSafeKey> {
+    let seed = load_legacy_macos_vault_seed()?;
     let mut ctx = Sha256Context::new(&SHA256);
     ctx.update(&seed);
     ctx.update(b"ai.mingor.desktop.vault.v1");
     ctx.update(macos_device_binding().as_bytes());
     let digest = ctx.finish();
-    let unbound = UnboundKey::new(&AES_256_GCM, digest.as_ref())
-        .map_err(|_| PlatformError::Internal("failed initializing AES-256-GCM key".into()))?;
+    let unbound = UnboundKey::new(&AES_256_GCM, digest.as_ref()).map_err(|_| {
+        PlatformError::Internal("failed initializing legacy AES-256-GCM key".into())
+    })?;
     Ok(LessSafeKey::new(unbound))
 }
 
@@ -2691,19 +2724,28 @@ impl SecretProtectionProvider for MacOsPlatform {
 
     fn unprotect_secret_bytes(&self, ciphertext: &[u8]) -> PlatformResult<Vec<u8>> {
         let header_len = MACOS_VAULT_MAGIC.len() + NONCE_LEN;
-        if ciphertext.len() < header_len + 16 || &ciphertext[..8] != MACOS_VAULT_MAGIC {
+        if ciphertext.len() < header_len + 16 {
             return Err(PlatformError::Internal(
                 "invalid or corrupted macOS encrypted vault blob".into(),
             ));
         }
-        let key = derive_macos_aes_key()?;
+        let magic = &ciphertext[..8];
+        let (key, aad_magic) = if magic == MACOS_VAULT_MAGIC {
+            (derive_macos_aes_key()?, MACOS_VAULT_MAGIC)
+        } else if magic == LEGACY_MACOS_VAULT_MAGIC {
+            (derive_legacy_macos_aes_key()?, LEGACY_MACOS_VAULT_MAGIC)
+        } else {
+            return Err(PlatformError::Internal(
+                "invalid or corrupted macOS encrypted vault blob".into(),
+            ));
+        };
         let mut nonce_bytes = [0u8; NONCE_LEN];
         nonce_bytes.copy_from_slice(&ciphertext[8..header_len]);
         let nonce = Nonce::assume_unique_for_key(nonce_bytes);
 
         let mut buf = ciphertext[header_len..].to_vec();
         let plain = key
-            .open_in_place(nonce, Aad::from(MACOS_VAULT_MAGIC), &mut buf)
+            .open_in_place(nonce, Aad::from(aad_magic), &mut buf)
             .map_err(|_| {
                 PlatformError::Internal("AES-256-GCM decryption or authentication failed".into())
             })?;
@@ -2761,7 +2803,7 @@ mod tests {
             .expect("visible windows query");
         for win in &windows {
             assert!(!win.app_name.is_empty());
-            assert!(!is_mingor_process(
+            assert!(!is_heymoss_process(
                 &win.app_name,
                 &win.app_id,
                 win.pid.unwrap_or(0)

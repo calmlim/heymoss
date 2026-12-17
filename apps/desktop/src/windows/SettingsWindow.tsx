@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { createDefaultOrbRegistry } from "@mingor/orb-engine";
+import { createDefaultOrbRegistry } from "@heymoss/orb-engine";
 import {
   PROVIDER_PRESETS,
   createBudgetPolicyForPreset,
@@ -16,15 +16,15 @@ import {
   type LlmProviderId,
   type McpServerConfig,
   type MicTriggerMode,
-  type MingorConfig,
-  type MingorSkill,
+  type HeyMossConfig,
+  type HeyMossSkill,
   type OrbClickAction,
   type OrbState,
   type OutputMode,
   type SecretStorageMode,
   type SttMode,
   type TtsMode,
-} from "@mingor/shared";
+} from "@heymoss/shared";
 import { CompanionCanvas } from "../components/CompanionCanvas";
 import {
   BrandWispMark,
@@ -103,7 +103,7 @@ export function SettingsWindow(): React.ReactElement {
   const themes = useMemo(() => registry.list(), [registry]);
 
   const [tab, setTab] = useState<SettingsTab>("models");
-  const [config, setConfig] = useState<MingorConfig>(() => createDefaultConfig());
+  const [config, setConfig] = useState<HeyMossConfig>(() => createDefaultConfig());
   const [bootstrap, setBootstrap] = useState<RuntimeBootstrapInfo | null>(null);
   const [systemPermissions, setSystemPermissions] = useState<
     SystemPermissionCheck[]
@@ -129,7 +129,7 @@ export function SettingsWindow(): React.ReactElement {
     "-y @modelcontextprotocol/server-filesystem",
   );
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
-  const [skills, setSkills] = useState<MingorSkill[]>([]);
+  const [skills, setSkills] = useState<HeyMossSkill[]>([]);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const previewPlayer = useMemo(() => new StreamingSpeechPlayer(), []);
 
@@ -234,7 +234,7 @@ export function SettingsWindow(): React.ReactElement {
     idleSleepMinutes: 5,
   };
 
-  const persistConfig = async (next: MingorConfig, toast?: string) => {
+  const persistConfig = async (next: HeyMossConfig, toast?: string) => {
     setConfig(next);
     await saveAppConfig(next);
     if (toast) setStatusBanner(toast);
@@ -436,8 +436,8 @@ export function SettingsWindow(): React.ReactElement {
         <div className="brand-header">
           <BrandWispMark size={24} />
           <div>
-            <div className="brand-title">Mingor</div>
-            <div className="brand-sub">OpenMingor</div>
+            <div className="brand-title">HeyMoss</div>
+            <div className="brand-sub">HeyMoss</div>
           </div>
         </div>
 

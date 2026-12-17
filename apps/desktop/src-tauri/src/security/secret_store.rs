@@ -6,8 +6,8 @@ use std::sync::{OnceLock, RwLock};
 
 use crate::platform::traits::DesktopPlatform;
 
-const KEYRING_SERVICE: &str = "ai.mingor.desktop";
-const VAULT_ACCOUNT: &str = "mingor_vault_v1";
+const KEYRING_SERVICE: &str = "ai.heymoss.desktop";
+const VAULT_ACCOUNT: &str = "heymoss_vault_v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecretStorageMode {
@@ -45,12 +45,12 @@ fn vault_file_path() -> Result<PathBuf, String> {
     let base = dirs::config_dir()
         .or_else(dirs::home_dir)
         .ok_or_else(|| "Unable to locate user config directory for encrypted vault".to_string())?;
-    Ok(base.join("mingor").join("credentials.vault"))
+    Ok(base.join("heymoss").join("credentials.vault"))
 }
 
 fn configured_index_path() -> Option<PathBuf> {
     let base = dirs::config_dir().or_else(dirs::home_dir)?;
-    Some(base.join("mingor").join("configured_providers.json"))
+    Some(base.join("heymoss").join("configured_providers.json"))
 }
 
 fn read_configured_index() -> HashSet<String> {
@@ -145,7 +145,20 @@ fn ensure_local_vault_loaded(
     }
 
     let path = vault_file_path()?;
-    let loaded = read_local_vault_from_path(platform, &path)?;
+    let mut loaded = read_local_vault_from_path(platform, &path)?;
+    if loaded.is_empty() && !path.exists() {
+        if let Some(base) = dirs::config_dir().or_else(dirs::home_dir) {
+            let legacy = base.join("mingor").join("credentials.vault");
+            if legacy.exists() {
+                if let Ok(migrated) = read_local_vault_from_path(platform, &legacy) {
+                    if !migrated.is_empty() {
+                        let _ = write_local_vault_to_path(platform, &path, &migrated);
+                        loaded = migrated;
+                    }
+                }
+            }
+        }
+    }
     {
         let mut guard = local_vault_cache().write().map_err(|e| e.to_string())?;
         *guard = Some(loaded.clone());
@@ -409,7 +422,7 @@ mod tests {
             app_id: "com.apple.Notes".into(),
             app_name: "Notes".into(),
             window_title: "Test".into(),
-            is_mingor_self: false,
+            is_heymoss_self: false,
             pid: 99,
         });
 
@@ -417,7 +430,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let test_path = std::env::temp_dir().join(format!("mingor-test-vault-{stamp}.vault"));
+        let test_path = std::env::temp_dir().join(format!("heymoss-test-vault-{stamp}.vault"));
 
         let secret_val = "sk-zero-plaintext-verification-999888";
         let mut map = HashMap::new();

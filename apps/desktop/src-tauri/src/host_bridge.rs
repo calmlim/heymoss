@@ -5,7 +5,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::config::MingorConfig;
+use crate::config::HeyMossConfig;
 use crate::platform::traits::{
     validate_http_url, DesktopPlatform, DisplayNormalizedCoord, ExternalWindowRef, MediaAction,
     MouseButton, PlatformError,
@@ -226,7 +226,7 @@ fn format_hotkey_display(modifiers: &[String], key: &str) -> String {
 pub struct HostBridgeContext {
     pub platform: Arc<dyn DesktopPlatform>,
     pub kill_switch: Arc<KillSwitch>,
-    pub config: Arc<RwLock<MingorConfig>>,
+    pub config: Arc<RwLock<HeyMossConfig>>,
     pub session_token: String,
     pub takeover: Arc<TakeoverGuard>,
     pub on_overlay_event: Option<OverlayEmitter>,
@@ -421,12 +421,12 @@ fn ensure_safe_for_injection(
         }
     }
 
-    // Guard 4: Isolate Mingor self-focus — restore external target ONLY when Mingor
+    // Guard 4: Isolate HeyMoss self-focus — restore external target ONLY when HeyMoss
     // itself is focused or the requested target_app is not already the active foreground
     // app (re-invoking `open -a` on an already-focused Chrome window can drop Omnibox focus).
     let fg = ctx.platform.get_foreground_app().ok();
     let should_refocus = match (&fg, target_app) {
-        (Some(f), _) if f.is_mingor_self => true,
+        (Some(f), _) if f.is_heymoss_self => true,
         (Some(f), Some(req_app)) => !foreground_matches_target(&f.app_name, &f.app_id, req_app),
         (None, Some(_)) => true,
         _ => false,
@@ -445,13 +445,13 @@ fn format_platform_err(err: PlatformError) -> HostDesktopActionResponse {
         PlatformError::PermissionDenied(perm) if perm == "accessibility" => {
             HostDesktopActionResponse::err_text(
                 "permission_accessibility",
-                "macOS 辅助功能权限未开启，无法读取控件树或模拟键鼠操作。请前往「系统设置 → 隐私与安全性 → 辅助功能」勾选 Mingor（或当前开发终端）后重试。",
+                "macOS 辅助功能权限未开启，无法读取控件树或模拟键鼠操作。请前往「系统设置 → 隐私与安全性 → 辅助功能」勾选 HeyMoss（或当前开发终端）后重试。",
             )
         }
         PlatformError::PermissionDenied(perm) if perm == "screen_recording" => {
             HostDesktopActionResponse::err_text(
                 "permission_screen_recording",
-                "macOS 屏幕录制权限未开启，无法截屏看屏。请前往「系统设置 → 隐私与安全性 → 屏幕录制」勾选 Mingor（或当前开发终端）并重启后重试。",
+                "macOS 屏幕录制权限未开启，无法截屏看屏。请前往「系统设置 → 隐私与安全性 → 屏幕录制」勾选 HeyMoss（或当前开发终端）并重启后重试。",
             )
         }
         PlatformError::PermissionDenied(perm) => HostDesktopActionResponse::err_text(
@@ -460,7 +460,7 @@ fn format_platform_err(err: PlatformError) -> HostDesktopActionResponse {
         ),
         PlatformError::UserTakeoverDetected => HostDesktopActionResponse::err_text(
             "user_takeover",
-            "检测到你主动移动了鼠标，Mingor 已立即让出控制权并暂停操作。",
+            "检测到你主动移动了鼠标，HeyMoss 已立即让出控制权并暂停操作。",
         ),
         other => HostDesktopActionResponse::err_text("platform_error", other.to_string()),
     }
@@ -1018,7 +1018,7 @@ pub fn execute_host_action(
                         while std::time::Instant::now() < deadline {
                             std::thread::sleep(std::time::Duration::from_millis(80));
                             if let Ok(fg) = ctx.platform.get_foreground_app() {
-                                if !fg.is_mingor_self
+                                if !fg.is_heymoss_self
                                     && foreground_matches_target(&fg.app_name, &fg.app_id, app_name)
                                 {
                                     settled_ref = ExternalWindowRef {
@@ -1102,7 +1102,7 @@ pub fn execute_host_action(
                         while std::time::Instant::now() < deadline {
                             std::thread::sleep(std::time::Duration::from_millis(80));
                             if let Ok(fg) = ctx.platform.get_foreground_app() {
-                                if !fg.is_mingor_self
+                                if !fg.is_heymoss_self
                                     && browser_app.is_none_or(|b| {
                                         foreground_matches_target(&fg.app_name, &fg.app_id, b)
                                     })
@@ -1545,7 +1545,7 @@ mod tests {
         Arc::new(HostBridgeContext {
             platform: Arc::new(MockPlatform::new(fg)),
             kill_switch: Arc::new(KillSwitch::new()),
-            config: Arc::new(RwLock::new(MingorConfig::default())),
+            config: Arc::new(RwLock::new(HeyMossConfig::default())),
             session_token: "a".repeat(64),
             takeover: Arc::new(TakeoverGuard::new()),
             on_overlay_event: None,
@@ -1572,7 +1572,7 @@ mod tests {
             app_id: "com.apple.Safari".into(),
             app_name: "Safari".into(),
             window_title: "Docs".into(),
-            is_mingor_self: false,
+            is_heymoss_self: false,
             pid: 100,
         });
 
@@ -1593,7 +1593,7 @@ mod tests {
             app_id: "com.1password.1password".into(),
             app_name: "1Password".into(),
             window_title: "Vault".into(),
-            is_mingor_self: false,
+            is_heymoss_self: false,
             pid: 200,
         });
         let priv_res = execute_host_action(
@@ -1658,7 +1658,7 @@ mod tests {
             app_id: "com.apple.Notes".into(),
             app_name: "Notes".into(),
             window_title: "Todo".into(),
-            is_mingor_self: false,
+            is_heymoss_self: false,
             pid: 300,
         });
         let base_url = spawn_host_bridge(ctx).await.expect("spawn bridge");
@@ -1701,11 +1701,11 @@ mod tests {
                 app_id: "com.apple.Notes".into(),
                 app_name: "Notes".into(),
                 window_title: "Draft".into(),
-                is_mingor_self: false,
+                is_heymoss_self: false,
                 pid: 400,
             })),
             kill_switch: Arc::new(KillSwitch::new()),
-            config: Arc::new(RwLock::new(MingorConfig::default())),
+            config: Arc::new(RwLock::new(HeyMossConfig::default())),
             session_token: "b".repeat(64),
             takeover: Arc::new(TakeoverGuard::new()),
             on_overlay_event: Some(Arc::new(move |evt| {
@@ -1836,11 +1836,11 @@ mod tests {
                 app_id: "com.google.Chrome".into(),
                 app_name: "Google Chrome".into(),
                 window_title: "New Tab".into(),
-                is_mingor_self: false,
+                is_heymoss_self: false,
                 pid: 512,
             })),
             kill_switch: Arc::new(KillSwitch::new()),
-            config: Arc::new(RwLock::new(MingorConfig::default())),
+            config: Arc::new(RwLock::new(HeyMossConfig::default())),
             session_token: "c".repeat(64),
             takeover: Arc::new(TakeoverGuard::new()),
             on_overlay_event: Some(Arc::new(move |evt| {

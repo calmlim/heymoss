@@ -5,8 +5,8 @@ import {
   type ActionOverlayEvent,
   type AuditEntry,
   type ChatStreamEvent,
-  type MingorConfig,
-  type MingorSkill,
+  type HeyMossConfig,
+  type HeyMossSkill,
   type ModelProfile,
   type OrbState,
   type PipFrameEvent,
@@ -14,7 +14,7 @@ import {
   type PrunedDomSnapshot,
   type SteerAgentResponse,
   type UserTurnInput,
-} from "@mingor/shared";
+} from "@heymoss/shared";
 
 export interface ConnectionTestResponse {
   ok: boolean;
@@ -76,17 +76,17 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-let browserFallbackConfig: MingorConfig = createDefaultConfig();
+let browserFallbackConfig: HeyMossConfig = createDefaultConfig();
 
-export async function loadAppConfig(): Promise<MingorConfig> {
+export async function loadAppConfig(): Promise<HeyMossConfig> {
   if (!isTauriRuntime()) return browserFallbackConfig;
-  return invoke<MingorConfig>("load_config");
+  return invoke<HeyMossConfig>("load_config");
 }
 
-export async function saveAppConfig(cfg: MingorConfig): Promise<MingorConfig> {
+export async function saveAppConfig(cfg: HeyMossConfig): Promise<HeyMossConfig> {
   browserFallbackConfig = cfg;
   if (!isTauriRuntime()) return cfg;
-  return invoke<MingorConfig>("save_config", { newConfig: cfg });
+  return invoke<HeyMossConfig>("save_config", { newConfig: cfg });
 }
 
 export async function syncOrbWindowLayout(
@@ -105,7 +105,7 @@ export async function listenOrbMoved(
   cb: (pos: { x: number; y: number }) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<{ x: number; y: number }>("mingor://orb-moved", (e) =>
+  return listen<{ x: number; y: number }>("heymoss://orb-moved", (e) =>
     cb(e.payload),
   );
 }
@@ -175,7 +175,7 @@ export async function listenAmbientVoiceSubtitle(
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
   return listen<{ text: string; active: boolean }>(
-    "mingor://ambient-voice-subtitle",
+    "heymoss://ambient-voice-subtitle",
     (e) => cb(e.payload),
   );
 }
@@ -296,7 +296,7 @@ export async function listenAudioSpectrum(
   cb: (payload: AudioSpectrumPayload) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<AudioSpectrumPayload>("mingor://audio-spectrum", (e) =>
+  return listen<AudioSpectrumPayload>("heymoss://audio-spectrum", (e) =>
     cb(e.payload),
   );
 }
@@ -327,7 +327,7 @@ export async function listenVoiceHotkey(
   cb: (payload: VoiceHotkeyPayload) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<VoiceHotkeyPayload>("mingor://voice-hotkey", (e) =>
+  return listen<VoiceHotkeyPayload>("heymoss://voice-hotkey", (e) =>
     cb(e.payload),
   );
 }
@@ -403,16 +403,16 @@ export async function listenPipFrame(
   cb: (evt: PipFrameEvent) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<PipFrameEvent>("mingor://pip-frame", (e) => cb(e.payload));
+  return listen<PipFrameEvent>("heymoss://pip-frame", (e) => cb(e.payload));
 }
 
-export async function listSkills(): Promise<MingorSkill[]> {
+export async function listSkills(): Promise<HeyMossSkill[]> {
   if (!isTauriRuntime()) return [];
-  const res = await invoke<{ skills?: MingorSkill[] }>("list_skills");
+  const res = await invoke<{ skills?: HeyMossSkill[] }>("list_skills");
   return res.skills ?? [];
 }
 
-export async function saveSkill(skill: MingorSkill): Promise<void> {
+export async function saveSkill(skill: HeyMossSkill): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("save_skill", { skill });
 }
@@ -445,8 +445,8 @@ export interface RuntimeBootstrapInfo {
 export async function getRuntimeBootstrap(): Promise<RuntimeBootstrapInfo> {
   if (!isTauriRuntime()) {
     return {
-      appName: "Mingor",
-      org: "OpenMingor",
+      appName: "HeyMoss",
+      org: "HeyMoss",
       platformName: "browser-preview",
       permissions: {
         microphone: true,
@@ -492,38 +492,38 @@ export async function submitUserTurn(
 }
 
 export async function listenConfigUpdated(
-  cb: (cfg: MingorConfig) => void,
+  cb: (cfg: HeyMossConfig) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<MingorConfig>("mingor://config-updated", (e) => cb(e.payload));
+  return listen<HeyMossConfig>("heymoss://config-updated", (e) => cb(e.payload));
 }
 
 export async function listenOrbState(
   cb: (state: OrbState) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<OrbState>("mingor://orb-state", (e) => cb(e.payload));
+  return listen<OrbState>("heymoss://orb-state", (e) => cb(e.payload));
 }
 
 export async function listenChatStream(
   cb: (evt: ChatStreamEvent) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<ChatStreamEvent>("mingor://chat-stream", (e) => cb(e.payload));
+  return listen<ChatStreamEvent>("heymoss://chat-stream", (e) => cb(e.payload));
 }
 
 export async function listenHudNotice(
   cb: (message: string) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<string>("mingor://hud-notice", (e) => cb(e.payload));
+  return listen<string>("heymoss://hud-notice", (e) => cb(e.payload));
 }
 
 export async function listenTurnChannel(
   cb: (channel: "voice" | "text") => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<string>("mingor://turn-channel", (e) =>
+  return listen<string>("heymoss://turn-channel", (e) =>
     cb(e.payload === "voice" ? "voice" : "text"),
   );
 }
@@ -532,14 +532,14 @@ export async function listenCancelVoice(
   cb: () => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen("mingor://cancel-voice", () => cb());
+  return listen("heymoss://cancel-voice", () => cb());
 }
 
 export async function listenStartVoice(
   cb: () => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen("mingor://start-voice", () => cb());
+  return listen("heymoss://start-voice", () => cb());
 }
 
 export interface ActiveTargetAppInfo {
@@ -559,7 +559,7 @@ export async function listenTargetApp(
   cb: (info: ActiveTargetAppInfo) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<ActiveTargetAppInfo>("mingor://target-app", (e) =>
+  return listen<ActiveTargetAppInfo>("heymoss://target-app", (e) =>
     cb(e.payload),
   );
 }
@@ -575,7 +575,7 @@ export async function listenSettingsTab(
   cb: (tab: string) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<string>("mingor://settings-tab", (e) => cb(e.payload));
+  return listen<string>("heymoss://settings-tab", (e) => cb(e.payload));
 }
 
 export async function triggerVoiceFromUi(): Promise<void> {
@@ -587,7 +587,7 @@ export async function listenActionOverlay(
   cb: (evt: ActionOverlayEvent) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
-  return listen<ActionOverlayEvent>("mingor://action-overlay", (e) =>
+  return listen<ActionOverlayEvent>("heymoss://action-overlay", (e) =>
     cb(e.payload),
   );
 }

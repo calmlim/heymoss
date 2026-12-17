@@ -1,4 +1,4 @@
-import type { VoiceEngineConfig } from "@mingor/shared";
+import type { VoiceEngineConfig } from "@heymoss/shared";
 
 export interface TranscribeRequest {
   audioBase64: string;

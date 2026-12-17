@@ -18,10 +18,10 @@ pub fn create_desktop_platform() -> Arc<dyn DesktopPlatform> {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         Arc::new(mock::MockPlatform::new(traits::ForegroundAppInfo {
-            app_id: "ai.mingor.desktop".into(),
-            app_name: "Mingor".into(),
-            window_title: "Mingor".into(),
-            is_mingor_self: true,
+            app_id: "ai.heymoss.desktop".into(),
+            app_name: "HeyMoss".into(),
+            window_title: "HeyMoss".into(),
+            is_heymoss_self: true,
             pid: 0,
         }))
     }
@@ -36,12 +36,12 @@ mod tests {
     };
 
     #[test]
-    fn focus_tracker_ignores_mingor_self_window() {
+    fn focus_tracker_ignores_heymoss_self_window() {
         let mock = MockPlatform::new(ForegroundAppInfo {
             app_id: "com.apple.Safari".into(),
             app_name: "Safari".into(),
             window_title: "Docs".into(),
-            is_mingor_self: false,
+            is_heymoss_self: false,
             pid: 1001,
         });
 
@@ -53,11 +53,11 @@ mod tests {
         })
         .unwrap();
 
-        // Attempting to record Mingor itself must not clobber last external target
+        // Attempting to record HeyMoss itself must not clobber last external target
         mock.record_external_target(ExternalWindowRef {
-            app_id: "ai.mingor.desktop".into(),
-            app_name: "Mingor".into(),
-            window_title: "Mingor".into(),
+            app_id: "ai.heymoss.desktop".into(),
+            app_name: "HeyMoss".into(),
+            window_title: "HeyMoss".into(),
             pid: 2002,
         })
         .unwrap();
@@ -72,7 +72,7 @@ mod tests {
             app_id: "com.1password.1password".into(),
             app_name: "1Password".into(),
             window_title: "Vault".into(),
-            is_mingor_self: false,
+            is_heymoss_self: false,
             pid: 3001,
         });
 
@@ -83,7 +83,7 @@ mod tests {
             app_id: "com.microsoft.VSCode".into(),
             app_name: "Visual Studio Code".into(),
             window_title: "main.rs".into(),
-            is_mingor_self: false,
+            is_heymoss_self: false,
             pid: 3002,
         });
         assert!(!mock.is_privacy_locked(&blacklist).unwrap());
@@ -109,7 +109,7 @@ mod tests {
             app_id: "com.apple.Notes".into(),
             app_name: "Notes".into(),
             window_title: "Inbox".into(),
-            is_mingor_self: false,
+            is_heymoss_self: false,
             pid: 4001,
         });
 

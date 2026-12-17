@@ -3,7 +3,7 @@ import {
   type ImageAttachment,
   type LlmProtocol,
   type ModelProfile,
-} from "@mingor/shared";
+} from "@heymoss/shared";
 
 export interface LlmToolDefinition {
   name: string;

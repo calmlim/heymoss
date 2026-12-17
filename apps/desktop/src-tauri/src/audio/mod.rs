@@ -232,7 +232,7 @@ fn open_default_mic_stream(app: AppHandle, vad_threshold: f32) -> Result<ActiveC
         };
 
         let _ = app.emit(
-            "mingor://audio-spectrum",
+            "heymoss://audio-spectrum",
             AudioSpectrumPayload {
                 amplitude,
                 bands: [low, mid, high],
@@ -294,7 +294,7 @@ fn open_default_mic_stream(app: AppHandle, vad_threshold: f32) -> Result<ActiveC
             return Err(format!("Unsupported microphone sample format: {other:?}"));
         }
     }
-    .map_err(|e| format!("无法打开麦克风输入流（请在 macOS 系统设置 -> 隐私与安全性 -> 麦克风 中允许 Mingor）: {e}"))?;
+    .map_err(|e| format!("无法打开麦克风输入流（请在 macOS 系统设置 -> 隐私与安全性 -> 麦克风 中允许 HeyMoss）: {e}"))?;
 
     stream
         .play()

@@ -132,7 +132,7 @@ export const TokenBudgetPolicySchema = z.object({
 });
 export type TokenBudgetPolicy = z.infer<typeof TokenBudgetPolicySchema>;
 
-export const MingorConfigSchema = z.object({
+export const HeyMossConfigSchema = z.object({
   onboardingCompleted: z.boolean().default(false),
   language: AppLanguageSchema.default("auto"),
   outputMode: OutputModeSchema,
@@ -157,7 +157,7 @@ export const MingorConfigSchema = z.object({
   mcpServers: z.array(McpServerConfigSchema).default([]),
   privacyBlacklistApps: z.array(z.string().min(1)),
 });
-export type MingorConfig = z.infer<typeof MingorConfigSchema>;
+export type HeyMossConfig = z.infer<typeof HeyMossConfigSchema>;
 
 export function createBudgetPolicyForPreset(
   preset: CostPreset,
@@ -199,7 +199,7 @@ export function createBudgetPolicyForPreset(
   }
 }
 
-export function createDefaultConfig(): MingorConfig {
+export function createDefaultConfig(): HeyMossConfig {
   return {
     onboardingCompleted: false,
     language: "auto",

@@ -8,8 +8,8 @@ import type {
   PipUserInput,
   PrunedDomNode,
   PrunedDomSnapshot,
-} from "@mingor/shared";
-import { wrapUntrustedData } from "@mingor/security-guard";
+} from "@heymoss/shared";
+import { wrapUntrustedData } from "@heymoss/security-guard";
 
 const CANDIDATE_BROWSER_PATHS: readonly string[] = [
   // macOS Chrome / Edge / Chromium
@@ -28,11 +28,11 @@ const CANDIDATE_BROWSER_PATHS: readonly string[] = [
 ];
 
 /**
- * Probes system-installed Chrome/Edge binaries so Mingor avoids bundling
+ * Probes system-installed Chrome/Edge binaries so HeyMoss avoids bundling
  * a ~180MB Chromium binary while staying < 70MB total installer size.
  */
 export function locateSystemBrowserExecutable(): string | null {
-  const envOverride = process.env["MINGOR_BROWSER_EXECUTABLE"]?.trim();
+  const envOverride = process.env["HEYMOSS_BROWSER_EXECUTABLE"]?.trim();
   if (envOverride && fs.existsSync(envOverride)) {
     return envOverride;
   }
@@ -45,11 +45,11 @@ export function locateSystemBrowserExecutable(): string | null {
 }
 
 /**
- * Persistent isolated profile dedicated exclusively to Mingor's virtual browser.
+ * Persistent isolated profile dedicated exclusively to HeyMoss's virtual browser.
  * NEVER accesses or reads the user's primary Chrome/Edge encrypted cookie database.
  */
 export function getPersistentAgentProfileDir(): string {
-  const dir = path.join(os.homedir(), ".mingor", "browser-profile");
+  const dir = path.join(os.homedir(), ".heymoss", "browser-profile");
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -260,7 +260,7 @@ export class BrowserPipDriver {
   private cdp = new CdpWebSocketClient();
   private state: PipControlState = "closed";
   private currentUrl = "about:blank";
-  private currentTitle = "Mingor Virtual Browser";
+  private currentTitle = "HeyMoss Virtual Browser";
   private viewportWidth = 1280;
   private viewportHeight = 800;
   private latestFrame: PipFrameEvent | null = null;
@@ -349,7 +349,7 @@ export class BrowserPipDriver {
     const exe = locateSystemBrowserExecutable();
     if (!exe) {
       throw new Error(
-        "未检测到系统 Chrome 或 Edge 浏览器。请安装 Google Chrome / Microsoft Edge 或设置 MINGOR_BROWSER_EXECUTABLE。",
+        "未检测到系统 Chrome 或 Edge 浏览器。请安装 Google Chrome / Microsoft Edge 或设置 HEYMOSS_BROWSER_EXECUTABLE。",
       );
     }
 
@@ -621,7 +621,7 @@ export class BrowserPipDriver {
       type: "status",
       state: "closed",
       url: "about:blank",
-      title: "Mingor Virtual Browser",
+      title: "HeyMoss Virtual Browser",
       timestamp: Date.now(),
     });
   }

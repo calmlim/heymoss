@@ -1,4 +1,4 @@
-import type { UserTurnInput } from "@mingor/shared";
+import type { UserTurnInput } from "@heymoss/shared";
 
 export type SteeringDisposition = "steer" | "abort";
 

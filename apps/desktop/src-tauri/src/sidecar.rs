@@ -66,7 +66,7 @@ impl SidecarManager {
         }
 
         let entry = locate_sidecar_bundle().ok_or_else(|| {
-            "Agent Core sidecar bundle (dist/sidecar.mjs) not found. Run `pnpm --filter @mingor/agent-core build`.".to_string()
+            "Agent Core sidecar bundle (dist/sidecar.mjs) not found. Run `pnpm --filter @heymoss/agent-core build`.".to_string()
         })?;
 
         let mut cmd = Command::new("node");

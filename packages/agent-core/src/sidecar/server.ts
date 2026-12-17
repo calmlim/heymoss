@@ -9,17 +9,17 @@ import {
   Tier0LocalRuleEngine,
   selectRelevantTools,
   type RouteTarget,
-} from "@mingor/drivers";
+} from "@heymoss/drivers";
 import {
   ActionSecurityGuard,
   ApprovalGate,
   AuditTimeline,
-} from "@mingor/security-guard";
+} from "@heymoss/security-guard";
 import {
   ChatStreamEventSchema,
   DesktopContextSnapshotSchema,
-  MingorConfigSchema,
-  MingorSkillSchema,
+  HeyMossConfigSchema,
+  HeyMossSkillSchema,
   ModelProfileSchema,
   PipUserInputSchema,
   UserTurnInputSchema,
@@ -28,7 +28,7 @@ import {
   type ChatStreamEvent,
   type McpServerConfig,
   type ToolDefinition,
-} from "@mingor/shared";
+} from "@heymoss/shared";
 import {
   DecisionOrchestrator,
   GeminiDecisionPlaneProvider,
@@ -52,7 +52,7 @@ const OptionalApiKeySchema = z
 
 const ChatRequestBodySchema = z.object({
   turn: UserTurnInputSchema,
-  config: MingorConfigSchema,
+  config: HeyMossConfigSchema,
   apiKey: OptionalApiKeySchema,
   decisionPlaneApiKey: OptionalApiKeySchema,
   desktopContext: DesktopContextSnapshotSchema.optional(),
@@ -494,7 +494,7 @@ export async function startAuthenticatedSidecar(options: {
 
     if (req.method === "POST" && url === "/v1/skills") {
       try {
-        const skill = MingorSkillSchema.parse(await readJsonBody(req));
+        const skill = HeyMossSkillSchema.parse(await readJsonBody(req));
         const saved = skillCache.save(skill);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ skill: saved }));

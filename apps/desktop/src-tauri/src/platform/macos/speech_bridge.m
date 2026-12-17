@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char *mingor_dup_nsstring(NSString *str) {
+static char *heymoss_dup_nsstring(NSString *str) {
     if (!str) {
         return NULL;
     }
@@ -15,12 +15,12 @@ static char *mingor_dup_nsstring(NSString *str) {
     return strdup(utf8);
 }
 
-static BOOL mingor_has_speech_usage_description(void) {
+static BOOL heymoss_has_speech_usage_description(void) {
     id desc = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"NSSpeechRecognitionUsageDescription"];
     return (desc != nil && [desc isKindOfClass:[NSString class]] && [(NSString *)desc length] > 0);
 }
 
-void mingor_macos_free_cstr(char *ptr) {
+void heymoss_macos_free_cstr(char *ptr) {
     if (ptr != NULL) {
         free(ptr);
     }
@@ -28,9 +28,9 @@ void mingor_macos_free_cstr(char *ptr) {
 
 /// Returns:
 /// 0 = NotDetermined, 1 = Denied, 2 = Restricted, 3 = Authorized, -1 = Unavailable/NoInfoPlist
-int32_t mingor_macos_speech_auth_status(void) {
+int32_t heymoss_macos_speech_auth_status(void) {
     @autoreleasepool {
-        if (!mingor_has_speech_usage_description()) {
+        if (!heymoss_has_speech_usage_description()) {
             return -1;
         }
         SFSpeechRecognizerAuthorizationStatus st = [SFSpeechRecognizer authorizationStatus];
@@ -53,9 +53,9 @@ int32_t mingor_macos_speech_auth_status(void) {
 /// Returns 3 when Authorized, 1 Denied, 2 Restricted, 0 NotDetermined/timeout, -1 missing Info.plist.
 /// Must be called off the main thread when status is NotDetermined; if invoked on the main thread
 /// it triggers authorization asynchronously and returns immediately without deadlocking the UI.
-int32_t mingor_macos_request_speech_auth(void) {
+int32_t heymoss_macos_request_speech_auth(void) {
     @autoreleasepool {
-        if (!mingor_has_speech_usage_description()) {
+        if (!heymoss_has_speech_usage_description()) {
             return -1;
         }
         SFSpeechRecognizerAuthorizationStatus current = [SFSpeechRecognizer authorizationStatus];
@@ -99,9 +99,9 @@ int32_t mingor_macos_request_speech_auth(void) {
 }
 
 /// Non-blocking prompt trigger safe to invoke from UI/settings actions without blocking.
-void mingor_macos_trigger_speech_auth_async(void) {
+void heymoss_macos_trigger_speech_auth_async(void) {
     @autoreleasepool {
-        if (!mingor_has_speech_usage_description()) {
+        if (!heymoss_has_speech_usage_description()) {
             return;
         }
         if ([SFSpeechRecognizer authorizationStatus] == SFSpeechRecognizerAuthorizationStatusNotDetermined) {
@@ -112,7 +112,7 @@ void mingor_macos_trigger_speech_auth_async(void) {
     }
 }
 
-static BOOL mingor_run_recognition_once(
+static BOOL heymoss_run_recognition_once(
     SFSpeechRecognizer *recognizer,
     NSURL *fileURL,
     BOOL requireOnDevice,
@@ -194,7 +194,7 @@ static BOOL mingor_run_recognition_once(
 ///   1 = permission denied / missing Info.plist usage description
 ///   2 = recognizer unavailable for requested locale
 ///   3 = transcription error / timeout
-int32_t mingor_macos_transcribe_wav(
+int32_t heymoss_macos_transcribe_wav(
     const char *wav_path,
     const char *locale_id,
     char **out_text,
@@ -207,24 +207,24 @@ int32_t mingor_macos_transcribe_wav(
 
     @autoreleasepool {
         if (!wav_path || wav_path[0] == '\0') {
-            if (out_error) *out_error = mingor_dup_nsstring(@"Empty WAV file path");
+            if (out_error) *out_error = heymoss_dup_nsstring(@"Empty WAV file path");
             return 3;
         }
 
-        if (!mingor_has_speech_usage_description()) {
+        if (!heymoss_has_speech_usage_description()) {
             if (out_error) {
-                *out_error = mingor_dup_nsstring(
+                *out_error = heymoss_dup_nsstring(
                     @"Missing NSSpeechRecognitionUsageDescription in host bundle; cannot invoke macOS Speech framework."
                 );
             }
             return 1;
         }
 
-        int32_t auth = mingor_macos_request_speech_auth();
+        int32_t auth = heymoss_macos_request_speech_auth();
         if (auth != 3) {
             if (out_error) {
-                *out_error = mingor_dup_nsstring(
-                    @"未获得 macOS「语音识别」权限，请在 系统设置 → 隐私与安全性 → 语音识别 中允许 Mingor（开发态请允许启动它的终端）。"
+                *out_error = heymoss_dup_nsstring(
+                    @"未获得 macOS「语音识别」权限，请在 系统设置 → 隐私与安全性 → 语音识别 中允许 HeyMoss（开发态请允许启动它的终端）。"
                 );
             }
             return 1;
@@ -240,7 +240,7 @@ int32_t mingor_macos_transcribe_wav(
         }
         if (!recognizer || !recognizer.isAvailable) {
             if (out_error) {
-                *out_error = mingor_dup_nsstring(
+                *out_error = heymoss_dup_nsstring(
                     @"macOS 系统语音识别服务当前不可用，请检查「系统设置 → 键盘 → 听写」是否已启用，或切换至云端 STT。"
                 );
             }
@@ -260,10 +260,10 @@ int32_t mingor_macos_transcribe_wav(
         BOOL noSpeech = NO;
 
         if (canOnDevice) {
-            BOOL ok = mingor_run_recognition_once(recognizer, fileURL, YES, &transcript, &errMsg, &noSpeech);
+            BOOL ok = heymoss_run_recognition_once(recognizer, fileURL, YES, &transcript, &errMsg, &noSpeech);
             if (ok) {
                 if (out_used_on_device) *out_used_on_device = 1;
-                if (out_text) *out_text = mingor_dup_nsstring(transcript ?: @"");
+                if (out_text) *out_text = heymoss_dup_nsstring(transcript ?: @"");
                 return 0;
             }
             // Fallback once to Apple dictation service if on-device model asset is not downloaded yet
@@ -272,15 +272,15 @@ int32_t mingor_macos_transcribe_wav(
             noSpeech = NO;
         }
 
-        BOOL ok = mingor_run_recognition_once(recognizer, fileURL, NO, &transcript, &errMsg, &noSpeech);
+        BOOL ok = heymoss_run_recognition_once(recognizer, fileURL, NO, &transcript, &errMsg, &noSpeech);
         if (ok) {
             if (out_used_on_device) *out_used_on_device = 0;
-            if (out_text) *out_text = mingor_dup_nsstring(transcript ?: @"");
+            if (out_text) *out_text = heymoss_dup_nsstring(transcript ?: @"");
             return 0;
         }
 
         if (out_error) {
-            *out_error = mingor_dup_nsstring(errMsg ?: @"macOS Speech recognition failed");
+            *out_error = heymoss_dup_nsstring(errMsg ?: @"macOS Speech recognition failed");
         }
         return 3;
     }

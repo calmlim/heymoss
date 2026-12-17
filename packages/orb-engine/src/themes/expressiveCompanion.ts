@@ -1,4 +1,4 @@
-import type { OrbSignalFrame, OrbState } from "@mingor/shared";
+import type { OrbSignalFrame, OrbState } from "@heymoss/shared";
 import type { OrbThemeConfig, OrbThemePlugin } from "../types.js";
 
 export type CompanionVariant = "mist-wisp" | "obsidian-sprite" | "celadon-spirit";
@@ -277,7 +277,7 @@ export const COMPANION_VARIANTS: Record<CompanionVariant, VariantMeta> = {
     name: "Mist Wisp",
     chineseName: "云墨小幽灵",
     description:
-      "Mingor default sculptural frosted-mist spirit with flowing tails and 3D expressive eyes",
+      "HeyMoss default sculptural frosted-mist spirit with flowing tails and 3D expressive eyes",
     badge: "Default",
     bodyShape: "wisp",
     palettes: MIST_WISP_PALETTES,

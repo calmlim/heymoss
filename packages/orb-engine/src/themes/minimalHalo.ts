@@ -1,4 +1,4 @@
-import type { OrbSignalFrame, OrbState } from "@mingor/shared";
+import type { OrbSignalFrame, OrbState } from "@heymoss/shared";
 import type { OrbThemeConfig, OrbThemePlugin } from "../types.js";
 
 const HALO_COLORS: Record<OrbState, string> = {

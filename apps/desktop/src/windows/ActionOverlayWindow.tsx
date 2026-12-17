@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import type { ActionOverlayEvent } from "@mingor/shared";
+import type { ActionOverlayEvent } from "@heymoss/shared";
 import { listenActionOverlay, subscribeAsync } from "../bridge";
 
 interface ActiveOverlayItem {

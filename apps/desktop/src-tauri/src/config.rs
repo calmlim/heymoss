@@ -148,7 +148,7 @@ fn default_orb_click_action() -> String {
 /// API keys are strictly forbidden here and stored exclusively via `security::secret_store`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MingorConfig {
+pub struct HeyMossConfig {
     #[serde(default)]
     pub onboarding_completed: bool,
     #[serde(default = "default_language")]
@@ -181,7 +181,7 @@ pub struct MingorConfig {
     pub privacy_blacklist_apps: Vec<String>,
 }
 
-impl Default for MingorConfig {
+impl Default for HeyMossConfig {
     fn default() -> Self {
         Self {
             onboarding_completed: false,
@@ -238,17 +238,27 @@ pub fn config_file_path() -> Result<PathBuf, String> {
     let base = dirs::config_dir()
         .or_else(dirs::home_dir)
         .ok_or_else(|| "Unable to locate user config directory".to_string())?;
-    Ok(base.join("mingor").join("config.json"))
+    let target = base.join("heymoss").join("config.json");
+    if !target.exists() {
+        let legacy = base.join("mingor").join("config.json");
+        if legacy.exists() {
+            if let Some(parent) = target.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::copy(&legacy, &target);
+        }
+    }
+    Ok(target)
 }
 
-pub fn load_config_from_path(path: &PathBuf) -> MingorConfig {
+pub fn load_config_from_path(path: &PathBuf) -> HeyMossConfig {
     let Ok(raw) = fs::read_to_string(path) else {
-        return MingorConfig::default();
+        return HeyMossConfig::default();
     };
-    serde_json::from_str::<MingorConfig>(&raw).unwrap_or_default()
+    serde_json::from_str::<HeyMossConfig>(&raw).unwrap_or_default()
 }
 
-pub fn save_config_to_path(path: &PathBuf, cfg: &MingorConfig) -> Result<(), String> {
+pub fn save_config_to_path(path: &PathBuf, cfg: &HeyMossConfig) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -258,19 +268,19 @@ pub fn save_config_to_path(path: &PathBuf, cfg: &MingorConfig) -> Result<(), Str
 
 #[cfg(test)]
 mod tests {
-    use super::{load_config_from_path, save_config_to_path, MingorConfig};
+    use super::{load_config_from_path, save_config_to_path, HeyMossConfig};
 
     #[test]
     fn config_round_trip_never_contains_secret_fields() {
-        let dir = std::env::temp_dir().join("mingor_config_unit_test");
+        let dir = std::env::temp_dir().join("heymoss_config_unit_test");
         let path = dir.join("config.json");
-        let default_cfg = MingorConfig::default();
+        let default_cfg = HeyMossConfig::default();
         assert_eq!(default_cfg.orb_theme_id, "mist-wisp");
         assert!(default_cfg.companion_behavior.eye_tracking);
         assert!(default_cfg.companion_behavior.audio_resonance);
         assert_eq!(default_cfg.companion_behavior.idle_sleep_minutes, 5);
 
-        let cfg = MingorConfig {
+        let cfg = HeyMossConfig {
             orb_theme_id: "obsidian-sprite".into(),
             execution_mode: "virtual_stage".into(),
             ..default_cfg

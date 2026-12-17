@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   ActionOverlayEventSchema,
   DisplayNormalizedCoordSchema,
-  MingorConfigSchema,
-  MingorSkillSchema,
+  HeyMossConfigSchema,
+  HeyMossSkillSchema,
   NormalizedRectSchema,
   PROVIDER_PRESETS,
   PipUserInputSchema,
@@ -15,10 +15,10 @@ import {
   getProviderPreset,
 } from "./index.js";
 
-describe("@mingor/shared schemas", () => {
+describe("@heymoss/shared schemas", () => {
   it("produces a valid default config obeying Token & Privacy constraints", () => {
     const cfg = createDefaultConfig();
-    const parsed = MingorConfigSchema.parse(cfg);
+    const parsed = HeyMossConfigSchema.parse(cfg);
     expect(parsed.micTriggerMode).toBe("push_to_talk");
     expect(parsed.language).toBe("auto");
     expect(parsed.executionMode).toBe("auto");
@@ -110,7 +110,7 @@ describe("@mingor/shared schemas", () => {
       PipUserInputSchema.parse({ kind: "click", nx: 1.5, ny: 0.2 }),
     ).toThrow();
 
-    const skill = MingorSkillSchema.parse({
+    const skill = HeyMossSkillSchema.parse({
       id: "daily-news",
       name: "每日科技头条汇总",
       triggerPhrases: ["查今天科技新闻", "每日头条"],

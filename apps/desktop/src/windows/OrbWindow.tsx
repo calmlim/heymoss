@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { createDefaultOrbRegistry } from "@mingor/orb-engine";
+import { createDefaultOrbRegistry } from "@heymoss/orb-engine";
 import {
   classifySteeringIntent,
   createDefaultConfig,
   type ChatStreamEvent,
-  type MingorConfig,
+  type HeyMossConfig,
   type OrbState,
-} from "@mingor/shared";
+} from "@heymoss/shared";
 import {
   CheckIcon,
   CloseIcon,
@@ -112,7 +112,7 @@ function splitThinkingAndAnswer(raw: string): {
 }
 
 function shouldAutoSpeakReply(
-  cfg: MingorConfig,
+  cfg: HeyMossConfig,
   lastChannel: "voice" | "text",
 ): boolean {
   if (cfg.outputMode === "silent_hud") return false;
@@ -133,7 +133,7 @@ export function OrbWindow(): React.ReactElement {
   if (!micRef.current) micRef.current = new RealtimeMicCapture();
   if (!ttsRef.current) ttsRef.current = new StreamingSpeechPlayer();
 
-  const [config, setConfig] = useState<MingorConfig>(() => createDefaultConfig());
+  const [config, setConfig] = useState<HeyMossConfig>(() => createDefaultConfig());
   const [orbState, setOrbState] = useState<OrbState>("idle");
   const [hudText, setHudText] = useState<string>("");
   const [hudMeta, setHudMeta] = useState<string>("");
@@ -198,7 +198,7 @@ export function OrbWindow(): React.ReactElement {
   const idleAsleepRef = useRef<boolean>(idleAsleep);
   idleAsleepRef.current = idleAsleep;
 
-  const configRef = useRef<MingorConfig>(config);
+  const configRef = useRef<HeyMossConfig>(config);
   configRef.current = config;
 
   const lastTurnChannelRef = useRef<"voice" | "text">("text");
@@ -1368,7 +1368,7 @@ export function OrbWindow(): React.ReactElement {
           <div className="floating-hud-header">
             <div className="hud-meta-pill">
               <span className="hud-meta-dot" />
-              <span className="hud-meta-text">{hudMeta || "MINGOR"}</span>
+              <span className="hud-meta-text">{hudMeta || "HEYMOSS"}</span>
               {traceLines.length > 0 && (
                 <button
                   type="button"
@@ -1519,7 +1519,7 @@ export function OrbWindow(): React.ReactElement {
         <div className="companion-canvas-host" ref={orbHostRef} />
       </div>
 
-      <div className="micro-pill-dock" role="toolbar" aria-label="Mingor actions">
+      <div className="micro-pill-dock" role="toolbar" aria-label="HeyMoss actions">
         <button
           type="button"
           className={`micro-dock-btn ${isListening ? "active" : ""}`}

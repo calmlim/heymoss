@@ -23,7 +23,7 @@ apps/desktop/src-tauri/gen/schemas/
 *.key
 
 # Local runtime state & caches
-.mingor/
+.heymoss/
 .turbo/
 .cache/
 coverage/

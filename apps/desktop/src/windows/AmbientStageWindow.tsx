@@ -6,8 +6,8 @@ import {
   type AmbientHudTone,
   type AmbientStageDirective,
   type ChatStreamEvent,
-  type MingorConfig,
-} from "@mingor/shared";
+  type HeyMossConfig,
+} from "@heymoss/shared";
 import {
   CheckIcon,
   CloseIcon,
@@ -105,7 +105,7 @@ function buildPreviewPresentation(demo: string | null): AmbientStageDirective | 
       align: "center",
       maxWidthPx: 920,
       content:
-        "已总结完当前页面\n\nOpenMingor 现已支持零 Python 原生 OCR 与全屏空间文字投影。",
+        "已总结完当前页面\n\nHeyMoss 现已支持零 Python 原生 OCR 与全屏空间文字投影。",
       durationMs: 7500,
       autoDismiss: true,
       backdropDim: 0,
@@ -119,7 +119,7 @@ function buildPreviewPresentation(demo: string | null): AmbientStageDirective | 
       position: "full_canvas",
       align: "center",
       maxWidthPx: 960,
-      title: "OpenMingor / mingor · 页面速览",
+      title: "calmlim / heymoss · 页面速览",
       content:
         "这是一个跨平台桌面 AI 伴侣核心仓库：\n\n- **原生感知闭环**：直接读取主浏览器正文与全屏 Vision OCR 坐标\n- **无界空间输出**：结果直接以大字铺在屏幕上，默认零弹窗边框\n- **外发硬确认**：发邮件与删文件前始终在中央核对真实参数",
       durationMs: 14000,
@@ -136,7 +136,7 @@ function buildPreviewPresentation(demo: string | null): AmbientStageDirective | 
       align: "left",
       maxWidthPx: 492,
       content:
-        "### OpenMingor 架构要点\n\n- `apps/desktop`：Tauri v2 + macOS / Windows 隔离层\n- `packages/agent-core`：Tool-First 循环 + MCP 动态连接池\n- `packages/security-guard`：三色策略 + 不可伪造参数硬确认\n\n> 需要我继续翻看最近 Commit 还是整理成邮件草稿？",
+        "### HeyMoss 架构要点\n\n- `apps/desktop`：Tauri v2 + macOS / Windows 隔离层\n- `packages/agent-core`：Tool-First 循环 + MCP 动态连接池\n- `packages/security-guard`：三色策略 + 不可伪造参数硬确认\n\n> 需要我继续翻看最近 Commit 还是整理成邮件草稿？",
       durationMs: demo === "editorial_hover" ? 0 : 12000,
       autoDismiss: demo !== "editorial_hover",
       backdropDim: 0,
@@ -156,7 +156,7 @@ function buildPreviewPresentation(demo: string | null): AmbientStageDirective | 
 }
 
 export function AmbientStageWindow(): React.ReactElement {
-  const [config, setConfig] = useState<MingorConfig>(() => createDefaultConfig());
+  const [config, setConfig] = useState<HeyMossConfig>(() => createDefaultConfig());
   const configRef = useRef(config);
   configRef.current = config;
 
@@ -174,7 +174,7 @@ export function AmbientStageWindow(): React.ReactElement {
             toolName: "mcp.gmail.send_email",
             rawMechanicalParams: {
               to: "alice@example.com",
-              subject: "Q4 OpenMingor 架构升级周报",
+              subject: "Q4 HeyMoss 架构升级周报",
               body: "Hi Alice，本周已完成无界空间投影、原生 Vision OCR 与主浏览器直控闭环……",
             },
             summary:

@@ -1,5 +1,5 @@
 {
-  "name": "@mingor/drivers",
+  "name": "@heymoss/drivers",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,8 +12,8 @@
     "build": "tsc --noEmit"
   },
   "dependencies": {
-    "@mingor/security-guard": "workspace:*",
-    "@mingor/shared": "workspace:*"
+    "@heymoss/security-guard": "workspace:*",
+    "@heymoss/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.15.3"

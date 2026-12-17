@@ -14,7 +14,7 @@ jobs:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout OpenMingor
+      - name: Checkout HeyMoss
         uses: actions/checkout@v4
 
       - name: Setup pnpm
@@ -43,7 +43,7 @@ jobs:
         run: pnpm -r test
 
       - name: Build desktop web frontend
-        run: pnpm --filter @mingor/desktop build
+        run: pnpm --filter @heymoss/desktop build
 
       - name: Rust formatting & clippy gate
         run: |

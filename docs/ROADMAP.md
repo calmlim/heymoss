@@ -1,6 +1,6 @@
-# Mingor（OpenMingor）分阶段研发路线图与商业化演进规划
+# HeyMoss分阶段研发路线图与商业化演进规划
 
-> **官方品牌 / 开源组织**：`Mingor` / `OpenMingor`（`https://github.com/OpenMingor`）  
+> **官方品牌 / 仓库归属**：`HeyMoss`（`https://github.com/calmlim/heymoss`）  
 > **核心节奏**：每个 Phase 都产出**可演示、可实测、具备独立用户价值**的里程碑版本，拒绝长期黑盒开发。
 
 ---
@@ -12,7 +12,7 @@ flowchart LR
     P1["Phase 1 (v0.1 Alpha)<br/>悬浮极光球 + 双模输入输出<br/>+ 自定义 LLM + 极速语音"]
     P2["Phase 2 (v0.2 Public Launch)<br/>本机原生极速操控 + MCP<br/>+ 三色安全护栏与急停"]
     P3["Phase 3 (v0.5 Beta)<br/>画中画虚拟浏览器 PiP<br/>+ 一键接管 + 三模式自动切换"]
-    P4["Phase 4 (v1.0 Official & Pro)<br/>内置本地离线语音 + 签名分发<br/>+ Mingor Cloud 商业化上线"]
+    P4["Phase 4 (v1.0 Official & Pro)<br/>内置本地离线语音 + 签名分发<br/>+ HeyMoss Cloud 商业化上线"]
 
     P1 --> P2 --> P3 --> P4
 ```
@@ -55,7 +55,7 @@ flowchart LR
   * 桌面画中画小窗 UI + **“一键人工接管（Take Over）/ 交回 Agent”** 无缝接力（完美解决扫码登录、验证码与人工付款确认）。
   * 全面启用用户配置的 3 种执行模式：`本机原生` / `虚拟小窗` / `Agent 自动切换`。
   * 上线高频任务 **Skill Caching（确定性录制与自愈回放）**，重复性办公流程实现近 0 Token 极速复现。
-  * 开放 `.mingortheme` 皮肤包与社区技能模板规范，启动公开 `OpenMingor/themes` 与 `OpenMingor/skills-and-mcp` 生态仓库。
+  * 开放 `.heymosstheme` 皮肤包与社区技能模板规范，启动公开 `HeyMoss/themes` 与 `HeyMoss/skills-and-mcp` 生态仓库。
 * **阶段验证指标（SLA）**：
   * 6 步典型网页调研整理任务在 Balanced 模式下控制在 **3,000 ~ 8,000 Token**；沉淀为 Skill 后二次回放控制在 **0 ~ 500 Token**。
 
@@ -78,7 +78,7 @@ flowchart LR
 | 风险项 | 影响程度 | 应对策略 |
 | :--- | :---: | :--- |
 | **macOS 辅助功能 / 录屏权限引导流失** | 高 | Onboarding 设计可视化权限向导与一键直达系统偏好设置；未授予本机操控权限前，仍可 100% 正常使用对话、MCP 与虚拟浏览器画中画，不阻塞首次体验 |
-| **Windows 高 DPI 多屏缩放与点击焦点抢夺** | 高 | Rust 层强制使用 `FocusTracker` 记录最后外部活跃窗口防止误操作 Mingor 自身；所有坐标采用 `{ display_id, nx, ny }` 归一化协议在最底层按 DPI 换算，Phase 1 早期即在 Windows 实机/虚拟机完成透明悬浮窗 Spike 验证 |
+| **Windows 高 DPI 多屏缩放与点击焦点抢夺** | 高 | Rust 层强制使用 `FocusTracker` 记录最后外部活跃窗口防止误操作 HeyMoss 自身；所有坐标采用 `{ display_id, nx, ny }` 归一化协议在最底层按 DPI 换算，Phase 1 早期即在 Windows 实机/虚拟机完成透明悬浮窗 Spike 验证 |
 | **恶意网页间接提示词注入（Indirect Prompt Injection）** | 高 | 所有网页 DOM / 屏幕文本强制包裹 `<untrusted_data>` 边界；`DecisionPlane` 独立审查待执行动作与用户原始意图的一致性；黄色审批弹窗强制渲染不可伪造的原始机械参数（真实路径/命令/域名） |
 | **Windows Defender / 杀毒软件误报木马** | 高 | 待机态严禁常驻低级键盘钩子（`WH_KEYBOARD_LL`），急停仅在 `Acting` 短暂窗口动态挂载；严禁读取用户主浏览器 Cookie 数据库；发布采用 Apple Notarization + 微软 Azure Trusted Signing 代码签名并提交杀软白名单备案 |
 | **安装包过大与国内用户模型下载失败** | 中 | 浏览器优先复用系统 Chrome/Edge（省 ~180MB），本地高精度 `sherpa-onnx` 语音包采用 App 内按需懒加载 + 海外/国内双 CDN 自动测速镜像；主安装包严控 < 70MB |

@@ -1,4 +1,4 @@
-# Mingor（OpenMingor）AI Coding 工程实施指南
+# HeyMossAI Coding 工程实施指南
 
 > **定位**：本指南是面向 AI 编程助手（Antigravity、Codex、Claude Code、Cursor 等）与人类开发者的**最高工程执行规范**。正式建仓后，可将第 1~3 节精简同步至根目录 `AGENTS.md`，确保每次 AI 编码会话自动遵守架构红线与质量门禁。
 
@@ -18,7 +18,7 @@
 8. **【禁止假实现与跳过验证红线】**：不得用 `TODO` 占位或硬编码 Mock 假装完成功能；未运行的测试或编译命令绝不能宣称通过。
 9. **【Token 节流与防膨胀红线】**：严禁向 LLM 传递未经剪枝的原始全量 DOM/AX 树；严禁在无用户语音/交互时持续推送音视频流；历史上下文中严禁保留超过 1 步的旧图片与旧 DOM 树；所有多步 Agent 执行循环必须强制挂载 `LoopAndBudgetGuard` 防死循环与预算熔断。
 10. **【防间接提示词注入与真实参数审批红线】**：所有网页 DOM、屏幕 OCR、外部文件与第三方 MCP 返回内容，必须严格包裹在 `<untrusted_data>` 边界内，严禁拼作可信指令；黄色敏感动作审批弹窗必须硬渲染不可伪造的原始机械参数（真实路径/完整命令/目标域名），严禁仅展示模型润色后的理由文本。
-11. **【杀软友好与隐私最小侵入红线】**：严禁在待机态常驻挂载低级全局键盘钩子（如 Windows `WH_KEYBOARD_LL`），急停监听仅在 `Acting` 操控窗口期按需挂载、结束即卸载；严禁读取用户主浏览器（Chrome/Edge/Safari）的加密 Cookie 数据库；所有屏幕/键鼠操作必须采用多屏归一化坐标 `DisplayNormalizedCoord` 并通过 `FocusTracker` 隔离 Mingor 自身焦点。
+11. **【杀软友好与隐私最小侵入红线】**：严禁在待机态常驻挂载低级全局键盘钩子（如 Windows `WH_KEYBOARD_LL`），急停监听仅在 `Acting` 操控窗口期按需挂载、结束即卸载；严禁读取用户主浏览器（Chrome/Edge/Safari）的加密 Cookie 数据库；所有屏幕/键鼠操作必须采用多屏归一化坐标 `DisplayNormalizedCoord` 并通过 `FocusTracker` 隔离 HeyMoss 自身焦点。
 
 ---
 

@@ -1,4 +1,4 @@
-import type { ApprovalRequest, AuditDecision, AuditEntry } from "@mingor/shared";
+import type { ApprovalRequest, AuditDecision, AuditEntry } from "@heymoss/shared";
 
 export interface ApprovalResolution {
   approved: boolean;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultOrbRegistry } from "./index.js";
 
-describe("@mingor/orb-engine", () => {
+describe("@heymoss/orb-engine", () => {
   it("registers expressive 3D companion forms with Mist Wisp as default and safe fallback", () => {
     const registry = createDefaultOrbRegistry();
     const list = registry.list();

@@ -1,4 +1,4 @@
-import type { OrbSignalFrame } from "@mingor/shared";
+import type { OrbSignalFrame } from "@heymoss/shared";
 
 export interface OrbThemeConfig {
   accentHue?: number;

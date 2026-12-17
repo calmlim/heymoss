@@ -2,7 +2,7 @@ import type {
   ActionRiskLevel,
   ApprovalRequest,
   TokenBudgetPolicy,
-} from "@mingor/shared";
+} from "@heymoss/shared";
 
 export * from "./approvalAndAudit.js";
 

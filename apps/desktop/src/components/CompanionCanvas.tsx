@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from "react";
-import { createDefaultOrbRegistry } from "@mingor/orb-engine";
-import type { OrbState } from "@mingor/shared";
+import { createDefaultOrbRegistry } from "@heymoss/orb-engine";
+import type { OrbState } from "@heymoss/shared";
 
 interface CompanionCanvasProps {
   themeId: string;

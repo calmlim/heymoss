@@ -1,5 +1,5 @@
-import type { ImageAttachment, TokenBudgetPolicy } from "@mingor/shared";
-import { wrapUntrustedData } from "@mingor/security-guard";
+import type { ImageAttachment, TokenBudgetPolicy } from "@heymoss/shared";
+import { wrapUntrustedData } from "@heymoss/security-guard";
 
 export interface AgentStepRecord {
   stepIndex: number;

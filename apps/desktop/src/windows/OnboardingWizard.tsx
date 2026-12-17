@@ -5,8 +5,8 @@ import {
   getProviderPreset,
   type LlmProtocol,
   type LlmProviderId,
-  type MingorConfig,
-} from "@mingor/shared";
+  type HeyMossConfig,
+} from "@heymoss/shared";
 import { getMessages } from "../i18n";
 import {
   fetchProviderModels,
@@ -19,8 +19,8 @@ import {
 } from "../bridge";
 
 interface Props {
-  config: MingorConfig;
-  onComplete: (updated: MingorConfig) => Promise<void>;
+  config: HeyMossConfig;
+  onComplete: (updated: HeyMossConfig) => Promise<void>;
   onSkip: () => void;
 }
 
@@ -51,7 +51,7 @@ export function OnboardingWizard({
 }: Props): React.ReactElement {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [bootstrap, setBootstrap] = useState<RuntimeBootstrapInfo | null>(null);
-  const [draft, setDraft] = useState<MingorConfig>(config);
+  const [draft, setDraft] = useState<HeyMossConfig>(config);
   const [apiKey, setApiKey] = useState("");
   const [testing, setTesting] = useState(false);
   const [testRes, setTestRes] = useState<ConnectionTestResponse | null>(null);
@@ -150,7 +150,7 @@ export function OnboardingWizard({
   const applyPersonaAndFinish = async (
     persona: "office_silent" | "balanced" | "home_voice",
   ) => {
-    let next: MingorConfig = {
+    let next: HeyMossConfig = {
       ...draft,
       language: config.language,
       onboardingCompleted: true,

@@ -1,5 +1,5 @@
 {
-  "name": "@mingor/security-guard",
+  "name": "@heymoss/security-guard",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,6 +12,6 @@
     "build": "tsc --noEmit"
   },
   "dependencies": {
-    "@mingor/shared": "workspace:*"
+    "@heymoss/shared": "workspace:*"
   }
 }
