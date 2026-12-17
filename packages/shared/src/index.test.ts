@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ActionOverlayEventSchema,
+  ChatStreamEventSchema,
   DisplayNormalizedCoordSchema,
   HeyMossConfigSchema,
   HeyMossSkillSchema,
@@ -11,15 +12,17 @@ import {
   SentenceChunker,
   SidecarMessageSchema,
   classifySteeringIntent,
+  classifySystemNoticeKind,
   createDefaultConfig,
   getProviderPreset,
+  isVoiceSessionEndPhrase,
 } from "./index.js";
 
 describe("@heymoss/shared schemas", () => {
   it("produces a valid default config obeying Token & Privacy constraints", () => {
     const cfg = createDefaultConfig();
     const parsed = HeyMossConfigSchema.parse(cfg);
-    expect(parsed.micTriggerMode).toBe("push_to_talk");
+    expect(parsed.micTriggerMode).toBe("continuous");
     expect(parsed.language).toBe("auto");
     expect(parsed.executionMode).toBe("auto");
     expect(parsed.outputMode).toBe("smart_follow");
@@ -196,5 +199,36 @@ describe("@heymoss/shared schemas", () => {
 
     expect(() => HeyMossConfigSchema.parse({ ...def, orbSizePx: 20 })).toThrow();
     expect(() => HeyMossConfigSchema.parse({ ...def, orbSizePx: 200 })).toThrow();
+  });
+
+  it("validates streaming delta/reset events, live voice exit phrases, and notice classification", () => {
+    const streamDelta = ChatStreamEventSchema.parse({
+      type: "delta",
+      turnId: "t-stream",
+      text: "你好",
+      streaming: true,
+    });
+    expect(streamDelta.type).toBe("delta");
+
+    const resetEvt = ChatStreamEventSchema.parse({
+      type: "stage_stream_reset",
+      turnId: "t-stream",
+    });
+    expect(resetEvt.type).toBe("stage_stream_reset");
+
+    expect(isVoiceSessionEndPhrase("先这样吧。")).toBe(true);
+    expect(isVoiceSessionEndPhrase("退下")).toBe(true);
+    expect(isVoiceSessionEndPhrase("stop listening")).toBe(true);
+    expect(isVoiceSessionEndPhrase("帮我打开网易云音乐并播放")).toBe(false);
+
+    expect(
+      classifySystemNoticeKind("未识别到有效语音内容，请靠近麦克风再试一次。"),
+    ).toBe("no_speech");
+    expect(
+      classifySystemNoticeKind("未获得 macOS「语音识别」权限，请在系统设置开启"),
+    ).toBe("permission_denied");
+    expect(classifySystemNoticeKind("API Key is required for DeepSeek")).toBe(
+      "missing_api_key",
+    );
   });
 });

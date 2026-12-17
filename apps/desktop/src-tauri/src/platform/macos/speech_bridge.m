@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -283,5 +284,232 @@ int32_t heymoss_macos_transcribe_wav(
             *out_error = heymoss_dup_nsstring(errMsg ?: @"macOS Speech recognition failed");
         }
         return 3;
+    }
+}
+
+typedef void (*heymoss_stream_stt_cb)(const char *text, int32_t is_final, void *user_data);
+
+@interface HeyMossLiveSpeechSession : NSObject
+@property (nonatomic, strong) NSLock *stateLock;
+@property (nonatomic, strong) SFSpeechRecognizer *recognizer;
+@property (nonatomic, strong) SFSpeechAudioBufferRecognitionRequest *request;
+@property (nonatomic, strong) SFSpeechRecognitionTask *task;
+@property (nonatomic, strong) AVAudioFormat *pcmFormat;
+@property (nonatomic, strong) dispatch_semaphore_t finalSem;
+@property (nonatomic, copy) NSString *bestText;
+@property (nonatomic, assign) BOOL closed;
+@property (nonatomic, assign) BOOL finished;
+@property (nonatomic, assign) heymoss_stream_stt_cb callback;
+@property (nonatomic, assign) void *userData;
+@end
+
+@implementation HeyMossLiveSpeechSession
+@end
+
+/// Starts a real-time macOS SFSpeechAudioBufferRecognitionRequest streaming session
+/// accepting 16kHz mono float32 PCM chunks and emitting incremental partial transcripts.
+/// Returns NULL when permission/recognizer is unavailable (caller gracefully falls back).
+void *heymoss_macos_stream_stt_start(
+    const char *locale_id,
+    heymoss_stream_stt_cb callback,
+    void *user_data,
+    char **out_error
+) {
+    if (out_error) *out_error = NULL;
+    @autoreleasepool {
+        if (!heymoss_has_speech_usage_description()) {
+            if (out_error) {
+                *out_error = heymoss_dup_nsstring(@"Missing NSSpeechRecognitionUsageDescription");
+            }
+            return NULL;
+        }
+
+        // Non-blocking authorization check: trigger system prompt if NotDetermined,
+        // and gracefully fall back if not yet Authorized.
+        SFSpeechRecognizerAuthorizationStatus auth = [SFSpeechRecognizer authorizationStatus];
+        if (auth == SFSpeechRecognizerAuthorizationStatusNotDetermined) {
+            heymoss_macos_trigger_speech_auth_async();
+            return NULL;
+        }
+        if (auth != SFSpeechRecognizerAuthorizationStatusAuthorized) {
+            if (out_error) {
+                *out_error = heymoss_dup_nsstring(
+                    @"未获得 macOS「语音识别」权限，请在 系统设置 → 隐私与安全性 → 语音识别 中允许 HeyMoss。"
+                );
+            }
+            return NULL;
+        }
+
+        NSString *localeStr = (locale_id && locale_id[0] != '\0')
+            ? [NSString stringWithUTF8String:locale_id]
+            : @"zh-CN";
+        NSLocale *locale = [NSLocale localeWithLocaleIdentifier:localeStr];
+        SFSpeechRecognizer *recognizer = [[SFSpeechRecognizer alloc] initWithLocale:locale];
+        if (!recognizer) {
+            recognizer = [[SFSpeechRecognizer alloc] init];
+        }
+        if (!recognizer || !recognizer.isAvailable) {
+            return NULL;
+        }
+
+        AVAudioFormat *fmt = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32
+                                                              sampleRate:16000.0
+                                                                channels:1
+                                                             interleaved:NO];
+        if (!fmt) {
+            return NULL;
+        }
+
+        SFSpeechAudioBufferRecognitionRequest *request = [[SFSpeechAudioBufferRecognitionRequest alloc] init];
+        request.shouldReportPartialResults = YES;
+        if (@available(macOS 10.15, *)) {
+            if (recognizer.supportsOnDeviceRecognition) {
+                request.requiresOnDeviceRecognition = YES;
+            }
+        }
+        if (@available(macOS 13.0, *)) {
+            request.addsPunctuation = YES;
+        }
+
+        HeyMossLiveSpeechSession *session = [[HeyMossLiveSpeechSession alloc] init];
+        session.stateLock = [[NSLock alloc] init];
+        session.recognizer = recognizer;
+        session.request = request;
+        session.pcmFormat = fmt;
+        session.finalSem = dispatch_semaphore_create(0);
+        session.bestText = @"";
+        session.closed = NO;
+        session.finished = NO;
+        session.callback = callback;
+        session.userData = user_data;
+
+        __weak HeyMossLiveSpeechSession *weakSession = session;
+        session.task = [recognizer recognitionTaskWithRequest:request
+                                                resultHandler:^(SFSpeechRecognitionResult * _Nullable result,
+                                                                NSError * _Nullable error) {
+            HeyMossLiveSpeechSession *s = weakSession;
+            if (!s) return;
+
+            BOOL shouldSignal = NO;
+
+            [s.stateLock lock];
+            if (result != nil) {
+                NSString *candidate = result.bestTranscription.formattedString;
+                if (candidate.length > 0) {
+                    s.bestText = [candidate copy];
+                    if (!s.closed && s.callback != NULL) {
+                        const char *utf8 = [s.bestText UTF8String];
+                        if (utf8 != NULL) {
+                            // Invoke lightweight non-reentrant Rust callback under lock so
+                            // finish()/cancel() guarantees zero in-flight userData access on return.
+                            s.callback(utf8, result.isFinal ? 1 : 0, s.userData);
+                        }
+                    }
+                }
+                if (result.isFinal && !s.finished) {
+                    s.finished = YES;
+                    shouldSignal = YES;
+                }
+            }
+            if (error != nil && !s.finished) {
+                s.finished = YES;
+                shouldSignal = YES;
+            }
+            [s.stateLock unlock];
+
+            if (shouldSignal) {
+                dispatch_semaphore_signal(s.finalSem);
+            }
+        }];
+
+        return (__bridge_retained void *)session;
+    }
+}
+
+void heymoss_macos_stream_stt_push_pcm(void *handle, const float *samples, int32_t count) {
+    if (handle == NULL || samples == NULL || count <= 0) return;
+    @autoreleasepool {
+        HeyMossLiveSpeechSession *session = (__bridge HeyMossLiveSpeechSession *)handle;
+        [session.stateLock lock];
+        BOOL closed = session.closed;
+        SFSpeechAudioBufferRecognitionRequest *req = session.request;
+        AVAudioFormat *fmt = session.pcmFormat;
+        [session.stateLock unlock];
+        if (closed || !req || !fmt) return;
+
+        AVAudioFrameCount frames = (AVAudioFrameCount)count;
+        AVAudioPCMBuffer *buf = [[AVAudioPCMBuffer alloc] initWithPCMFormat:fmt frameCapacity:frames];
+        if (!buf) return;
+        buf.frameLength = frames;
+        float *dst = buf.floatChannelData ? buf.floatChannelData[0] : NULL;
+        if (dst != NULL) {
+            memcpy(dst, samples, (size_t)count * sizeof(float));
+            [req appendAudioPCMBuffer:buf];
+        }
+    }
+}
+
+/// Ends audio input, waits briefly (up to 1.2s) for final settling, detaches callback,
+/// releases the session, and populates `out_text` with the best recognized transcript.
+int32_t heymoss_macos_stream_stt_finish(void *handle, char **out_text) {
+    if (out_text) *out_text = NULL;
+    if (handle == NULL) return 0;
+    @autoreleasepool {
+        HeyMossLiveSpeechSession *session = (__bridge_transfer HeyMossLiveSpeechSession *)handle;
+
+        // End audio first while callback can still capture the final transcription
+        [session.stateLock lock];
+        SFSpeechAudioBufferRecognitionRequest *req = session.request;
+        BOOL alreadyDone = session.finished;
+        [session.stateLock unlock];
+
+        if (req) {
+            [req endAudio];
+        }
+        if (!alreadyDone) {
+            dispatch_time_t timeout = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1200 * NSEC_PER_MSEC));
+            dispatch_semaphore_wait(session.finalSem, timeout);
+        }
+
+        NSString *finalText = nil;
+        SFSpeechRecognitionTask *taskToStop = nil;
+        [session.stateLock lock];
+        session.closed = YES;
+        session.callback = NULL;
+        session.userData = NULL;
+        finalText = [session.bestText copy];
+        taskToStop = session.task;
+        [session.stateLock unlock];
+
+        if (taskToStop) {
+            [taskToStop finish];
+        }
+        if (out_text && finalText.length > 0) {
+            *out_text = heymoss_dup_nsstring(finalText);
+        }
+        return 0;
+    }
+}
+
+void heymoss_macos_stream_stt_cancel(void *handle) {
+    if (handle == NULL) return;
+    @autoreleasepool {
+        HeyMossLiveSpeechSession *session = (__bridge_transfer HeyMossLiveSpeechSession *)handle;
+        SFSpeechRecognitionTask *taskToCancel = nil;
+        SFSpeechAudioBufferRecognitionRequest *req = nil;
+        [session.stateLock lock];
+        session.closed = YES;
+        session.callback = NULL;
+        session.userData = NULL;
+        taskToCancel = session.task;
+        req = session.request;
+        [session.stateLock unlock];
+
+        if (req) {
+            [req endAudio];
+        }
+        if (taskToCancel) {
+            [taskToCancel cancel];
+        }
     }
 }

@@ -453,6 +453,15 @@ pub trait ScreenPerceptionProvider: Send + Sync {
     }
 }
 
+/// Live streaming OS-native speech recognition session (e.g., macOS
+/// `SFSpeechAudioBufferRecognitionRequest`). Audio chunks are pushed as
+/// 16kHz mono float32 PCM while the user speaks.
+pub trait LiveSpeechStream: Send {
+    fn push_pcm_16k(&mut self, samples: &[f32]);
+    fn finish(self: Box<Self>) -> PlatformResult<Option<String>>;
+    fn cancel(self: Box<Self>);
+}
+
 pub trait SpeechRecognizerProvider: Send + Sync {
     /// Transcribes a 16kHz mono PCM16 WAV buffer using the OS-native zero-config
     /// speech recognizer (macOS Speech.framework / Windows System.Speech), with zero
@@ -462,6 +471,17 @@ pub trait SpeechRecognizerProvider: Send + Sync {
         wav_bytes: &[u8],
         language: &str,
     ) -> PlatformResult<SpeechTranscriptionResult>;
+
+    /// Optionally starts an OS-native live streaming speech recognizer that invokes
+    /// `on_partial(text, is_final)` in real time while the user speaks.
+    /// Returns `Ok(None)` on platforms without native live streaming (graceful fallback).
+    fn start_live_speech_stream(
+        &self,
+        _language: &str,
+        _on_partial: Box<dyn Fn(String, bool) + Send + Sync>,
+    ) -> PlatformResult<Option<Box<dyn LiveSpeechStream>>> {
+        Ok(None)
+    }
 }
 
 pub trait SecretProtectionProvider: Send + Sync {

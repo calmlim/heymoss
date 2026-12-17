@@ -3,10 +3,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createDefaultOrbRegistry } from "@heymoss/orb-engine";
 import {
   classifySteeringIntent,
+  classifySystemNoticeKind,
   createDefaultConfig,
+  isVoiceSessionEndPhrase,
   type ChatStreamEvent,
   type HeyMossConfig,
   type OrbState,
+  type SystemNoticeKind,
 } from "@heymoss/shared";
 import {
   CheckIcon,
@@ -129,7 +132,25 @@ function shouldAutoSpeakReply(
   return cfg.outputMode === "smart_follow" && lastChannel === "voice";
 }
 
+interface CompactSystemNotice {
+  id: string;
+  kind: SystemNoticeKind;
+  tone: "amber" | "rose" | "teal" | "neutral";
+  message: string;
+  transient: boolean;
+  cta?: {
+    label: string;
+    action: "settings_security" | "settings_models" | "retry_voice";
+  };
+}
+
+function resolveOrbPreviewDemo(): string | null {
+  if (isTauriRuntime() || typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get("demo");
+}
+
 export function OrbWindow(): React.ReactElement {
+  const previewDemo = useMemo(() => resolveOrbPreviewDemo(), []);
   const registry = useMemo(() => createDefaultOrbRegistry(), []);
   const themes = useMemo(() => registry.list(), [registry]);
   const micRef = useRef<RealtimeMicCapture | null>(null);
@@ -139,7 +160,42 @@ export function OrbWindow(): React.ReactElement {
   if (!ttsRef.current) ttsRef.current = new StreamingSpeechPlayer();
 
   const [config, setConfig] = useState<HeyMossConfig>(() => createDefaultConfig());
-  const [orbState, setOrbState] = useState<OrbState>("idle");
+  const [orbState, setOrbState] = useState<OrbState>(() =>
+    previewDemo === "voice_idle" || previewDemo === "voice_live"
+      ? "listening"
+      : "idle",
+  );
+  const [liveVoiceSession, setLiveVoiceSession] = useState<boolean>(
+    () => previewDemo === "voice_idle" || previewDemo === "voice_live",
+  );
+  const [liveSpeechText, setLiveSpeechText] = useState<string>(() =>
+    previewDemo === "voice_live" ? "帮我查一下今天北京的天气" : "",
+  );
+  const [systemNotice, setSystemNotice] = useState<CompactSystemNotice | null>(
+    () => {
+      if (previewDemo === "notice_nospeech") {
+        return {
+          id: "demo-nospeech",
+          kind: "no_speech",
+          tone: "amber",
+          message: "未听到有效声音",
+          transient: true,
+          cta: { label: "重试", action: "retry_voice" },
+        };
+      }
+      if (previewDemo === "notice_permission") {
+        return {
+          id: "demo-perm",
+          kind: "permission_denied",
+          tone: "amber",
+          message: "未获得 macOS「语音识别」权限，开启后即可边说边实时出字。",
+          transient: false,
+          cta: { label: "开启系统权限 →", action: "settings_security" },
+        };
+      }
+      return null;
+    },
+  );
   const [hudText, setHudText] = useState<string>("");
   const [hudMeta, setHudMeta] = useState<string>("");
   const [hudPinned, setHudPinned] = useState(false);
@@ -211,11 +267,23 @@ export function OrbWindow(): React.ReactElement {
   const isTaskBusyRef = useRef<boolean>(false);
   const steeringSessionRef = useRef<boolean>(false);
   const activeAutoStopRef = useRef<boolean>(true);
+  const liveVoiceSessionRef = useRef<boolean>(liveVoiceSession);
+  liveVoiceSessionRef.current = liveVoiceSession;
+  const liveSpeechTextRef = useRef<string>(liveSpeechText);
+  liveSpeechTextRef.current = liveSpeechText;
+  const resumeListenTimerRef = useRef<number | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
   const singleClickTimerRef = useRef<number | null>(null);
   const lastSpokenPromptRef = useRef<string>("");
+  const startVoiceListeningRef = useRef<
+    ((source?: "click" | "hotkey_hold" | "live_resume") => Promise<void>) | null
+  >(null);
   const liveAudioSampleRef = useRef<LiveVoiceAudioSample>({
-    amplitude: 0.14,
-    bands: [0.14, 0.14, 0.14],
+    amplitude: previewDemo === "voice_live" ? 0.56 : 0.16,
+    bands:
+      previewDemo === "voice_live"
+        ? [0.58, 0.46, 0.34]
+        : [0.16, 0.14, 0.12],
   });
 
   const quickDockPlacement =
@@ -224,11 +292,15 @@ export function OrbWindow(): React.ReactElement {
     config.companionBehavior?.voiceCapsulePlacement ?? "auto";
   const hasQuickDock = quickDockPlacement !== "hidden";
 
+  const isListeningNow = orbState === "listening";
+  const hasActionableNotice = Boolean(systemNotice && !systemNotice.transient);
+  const hasTransientNotice = Boolean(systemNotice && systemNotice.transient);
+
   const overlayKind: OrbOverlayKind = contextMenu
     ? "menu"
-    : pendingApproval || showHud || traceExpanded
+    : pendingApproval || showHud || traceExpanded || hasActionableNotice
       ? "hud"
-      : processLine
+      : isListeningNow || processLine || hasTransientNotice
         ? "capsule"
         : "none";
 
@@ -301,8 +373,143 @@ export function OrbWindow(): React.ReactElement {
     }
   }, []);
 
+  const clearResumeTimer = useCallback(() => {
+    if (resumeListenTimerRef.current !== null) {
+      window.clearTimeout(resumeListenTimerRef.current);
+      resumeListenTimerRef.current = null;
+    }
+  }, []);
+
+  const clearNoticeTimer = useCallback(() => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = null;
+    }
+  }, []);
+
+  const dismissSystemNotice = useCallback(() => {
+    clearNoticeTimer();
+    setSystemNotice(null);
+  }, [clearNoticeTimer]);
+
+  const presentSystemNotice = useCallback(
+    (
+      message: string,
+      opts?: {
+        kind?: SystemNoticeKind;
+        tone?: "amber" | "rose" | "teal" | "neutral";
+        transient?: boolean;
+        autoDismissMs?: number;
+        cta?: CompactSystemNotice["cta"];
+      },
+    ) => {
+      const trimmed = message.trim();
+      if (!trimmed) return;
+      clearNoticeTimer();
+      const curMsg = msgRef.current.orb;
+      const kind = opts?.kind ?? classifySystemNoticeKind(trimmed);
+      const isNoSpeech = kind === "no_speech";
+      const isTransient = opts?.transient ?? (isNoSpeech || kind === "info");
+      const tone: CompactSystemNotice["tone"] =
+        opts?.tone ??
+        (kind === "permission_denied" || kind === "missing_api_key" || isNoSpeech
+          ? "amber"
+          : kind === "error" || kind === "service_unavailable"
+            ? "rose"
+            : "teal");
+
+      let cta = opts?.cta;
+      if (!cta) {
+        if (kind === "permission_denied") {
+          cta = { label: curMsg.fixOpenSecurity, action: "settings_security" };
+        } else if (kind === "missing_api_key") {
+          cta = { label: curMsg.fixOpenModels, action: "settings_models" };
+        } else if (isNoSpeech) {
+          cta = { label: curMsg.retryVoice, action: "retry_voice" };
+        }
+      }
+
+      const displayMessage = isNoSpeech ? curMsg.noSpeechRetry : trimmed;
+      const id = `notice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setShowHud(false);
+      setSystemNotice({
+        id,
+        kind,
+        tone,
+        message: displayMessage,
+        transient: isTransient,
+        cta,
+      });
+
+      if (isTransient) {
+        const ms = opts?.autoDismissMs ?? 3200;
+        noticeTimerRef.current = window.setTimeout(() => {
+          setSystemNotice((prev) => (prev?.id === id ? null : prev));
+        }, ms);
+      }
+    },
+    [clearNoticeTimer],
+  );
+
+  const scheduleLiveVoiceResume = useCallback(
+    (delayMs = 340) => {
+      clearResumeTimer();
+      if (!liveVoiceSessionRef.current) return;
+      if (configRef.current.micTriggerMode !== "continuous") return;
+      if (orbStateRef.current === "privacy_locked") return;
+      if (isTaskBusyRef.current) return;
+      if (micRef.current?.isActive() || micRef.current?.isTranscribing()) return;
+      if (ttsRef.current?.isSpeaking()) return;
+
+      resumeListenTimerRef.current = window.setTimeout(() => {
+        resumeListenTimerRef.current = null;
+        if (!liveVoiceSessionRef.current) return;
+        if (orbStateRef.current === "privacy_locked" || isTaskBusyRef.current) {
+          return;
+        }
+        if (micRef.current?.isActive() || micRef.current?.isTranscribing()) {
+          return;
+        }
+        if (ttsRef.current?.isSpeaking()) return;
+        void startVoiceListeningRef.current?.("live_resume");
+      }, delayMs);
+    },
+    [clearResumeTimer],
+  );
+
+  const endLiveVoiceSession = useCallback(
+    (noticeText?: string) => {
+      clearResumeTimer();
+      liveVoiceSessionRef.current = false;
+      setLiveVoiceSession(false);
+      steeringSessionRef.current = false;
+      setLiveSpeechText("");
+      micRef.current?.cancel();
+      void emitAmbientVoiceSubtitle("", false);
+      if (orbStateRef.current === "listening") {
+        setOrbState(isTaskBusyRef.current ? "acting" : "idle");
+        if (!isTaskBusyRef.current) {
+          setProcessLine("");
+        }
+      }
+      if (noticeText) {
+        presentSystemNotice(noticeText, {
+          kind: "info",
+          tone: "teal",
+          transient: true,
+          autoDismissMs: 2400,
+        });
+      }
+    },
+    [clearResumeTimer, presentSystemNotice],
+  );
+
   const cancelVoiceListening = useCallback(() => {
+    clearResumeTimer();
+    liveVoiceSessionRef.current = false;
+    setLiveVoiceSession(false);
     steeringSessionRef.current = false;
+    setLiveSpeechText("");
     micRef.current?.cancel();
     void emitAmbientVoiceSubtitle("", false);
     if (orbStateRef.current === "listening") {
@@ -311,16 +518,19 @@ export function OrbWindow(): React.ReactElement {
         setProcessLine("");
       }
     }
-  }, []);
+  }, [clearResumeTimer]);
 
   const startVoiceListening = useCallback(
-    async (source: "click" | "hotkey_hold" = "click") => {
+    async (source: "click" | "hotkey_hold" | "live_resume" = "click") => {
       wakeCompanion();
+      clearResumeTimer();
       const t = msgRef.current.orb;
       if (orbStateRef.current === "privacy_locked") {
-        setHudMeta(t.privacyLockedTitle);
-        setHudText(t.privacyLockedBody);
-        setShowHud(true);
+        presentSystemNotice(t.privacyLockedBody, {
+          kind: "info",
+          tone: "amber",
+          transient: true,
+        });
         return;
       }
 
@@ -328,179 +538,242 @@ export function OrbWindow(): React.ReactElement {
       const tts = ttsRef.current;
       if (!mic || !tts) return;
 
-      // Mutually exclusive with text command bar
+      // Mutually exclusive with text command bar & prior notices
       void hideDesktopWindow("command-bar");
+      dismissSystemNotice();
 
       const cfg = configRef.current;
       if (tts.isSpeaking()) {
         tts.stop();
       }
 
+      const enterContinuous =
+        cfg.micTriggerMode === "continuous" && source !== "hotkey_hold";
+      if (enterContinuous) {
+        liveVoiceSessionRef.current = true;
+        setLiveVoiceSession(true);
+      } else if (source === "hotkey_hold") {
+        liveVoiceSessionRef.current = false;
+        setLiveVoiceSession(false);
+      }
+
       const autoStop =
-        source === "click" || cfg.micTriggerMode !== "push_to_talk";
+        source === "click" ||
+        source === "live_resume" ||
+        cfg.micTriggerMode !== "push_to_talk";
       activeAutoStopRef.current = autoStop;
 
       const busyNow = isTaskBusyRef.current;
       steeringSessionRef.current = busyNow;
 
-      const listenPrompt = `🎤 ${busyNow ? t.steeringListeningHint : t.listeningHint}`;
       setOrbState("listening");
       setShowHud(false);
       setTraceExpanded(false);
-      setProcessLine(listenPrompt);
-      playMicStartCue(cfg.outputMode === "silent_hud");
+      setLiveSpeechText("");
+      // Keep listening capsule clean: ambient full-bleed waveform backdrop with zero verbose placeholder text
+      setProcessLine("");
+      if (source !== "live_resume") {
+        playMicStartCue(cfg.outputMode === "silent_hud");
+      }
 
       await mic.start(
         cfg.voiceEngine,
-        { autoStopOnSilence: autoStop },
         {
-        onSpeechStart: () => {
-          const curT = msgRef.current.orb;
-          setProcessLine(
-            `🎤 ${activeAutoStopRef.current ? curT.capturingAutoStopHint : curT.listeningHint}`,
-          );
+          autoStopOnSilence: autoStop,
+          idleTimeoutMs: enterContinuous ? 25_000 : 9_000,
         },
-        onInterimTranscript: (interim) => {
-          if (interim.includes("识别中") || interim.includes("转写中")) {
-            playMicStopCue(configRef.current.outputMode === "silent_hud");
-          }
-          setProcessLine(`🎤 ${interim}`);
-        },
-        onFinalTranscript: (finalText) => {
-          const curT = msgRef.current.orb;
-          const useCanvasNow = configRef.current.hudDisplayMode === "ambient_canvas";
-          const wasSteering =
-            steeringSessionRef.current || isTaskBusyRef.current;
-          steeringSessionRef.current = false;
-          lastTurnChannelRef.current = "voice";
+        {
+          onSpeechStart: () => {
+            // Live interim text will appear directly over the ambient waveform backdrop
+          },
+          onInterimTranscript: (interim) => {
+            if (interim.includes("识别中") || interim.includes("转写中")) {
+              playMicStopCue(configRef.current.outputMode === "silent_hud");
+            }
+            setLiveSpeechText(interim);
+            setProcessLine(`🎤 ${interim}`);
+          },
+          onFinalTranscript: (finalText) => {
+            const curT = msgRef.current.orb;
+            const useCanvasNow = configRef.current.hudDisplayMode === "ambient_canvas";
+            const wasSteering =
+              steeringSessionRef.current || isTaskBusyRef.current;
+            steeringSessionRef.current = false;
+            lastTurnChannelRef.current = "voice";
+            setLiveSpeechText("");
 
-          const voiceTurn = {
-            turnId: `voice-${Date.now()}`,
-            inputChannel: "voice" as const,
-            text: finalText,
-            attachments: [],
-            timestamp: Date.now(),
-          };
+            // Local 0-Token live voice exit phrase ("先这样" / "结束对话" / "stop listening")
+            if (isVoiceSessionEndPhrase(finalText)) {
+              endLiveVoiceSession(curT.liveEndedBody);
+              return;
+            }
 
-          if (wasSteering) {
-            const disposition = classifySteeringIntent(finalText);
+            const voiceTurn = {
+              turnId: `voice-${Date.now()}`,
+              inputChannel: "voice" as const,
+              text: finalText,
+              attachments: [],
+              timestamp: Date.now(),
+            };
+
+            if (wasSteering) {
+              const disposition = classifySteeringIntent(finalText);
+              lastSpokenPromptRef.current = finalText;
+              setShowHud(false);
+              setTraceExpanded(false);
+              setProcessLine(`🎤 ${finalText}`);
+              setTraceLines((prev) => [
+                ...prev.slice(-14),
+                disposition === "abort"
+                  ? `⏹ ${finalText}`
+                  : `↪ 🎤 ${finalText}`,
+              ]);
+
+              void (async () => {
+                try {
+                  const res = await steerAutonomousAgent(disposition, voiceTurn);
+                  if (res.appliedMode === "aborted_active") {
+                    setPendingApproval(null);
+                    isTaskBusyRef.current = false;
+                    setOrbState("idle");
+                    setProcessLine("");
+                    presentSystemNotice(curT.abortedLabel, {
+                      kind: "info",
+                      tone: "amber",
+                      transient: true,
+                      autoDismissMs: 2400,
+                    });
+                    if (liveVoiceSessionRef.current) {
+                      scheduleLiveVoiceResume(650);
+                    }
+                    return;
+                  }
+                  if (res.appliedMode === "steered_loop") {
+                    setPendingApproval(null);
+                    setOrbState("acting");
+                    return;
+                  }
+                  if (disposition === "abort") {
+                    isTaskBusyRef.current = false;
+                    setOrbState("idle");
+                    setProcessLine("");
+                    return;
+                  }
+                  isTaskBusyRef.current = true;
+                  setOrbState("thinking");
+                  setProcessLine(`🎤 ${finalText}`);
+                  await submitUserTurn(voiceTurn, []);
+                } catch (err) {
+                  isTaskBusyRef.current = false;
+                  setOrbState("idle");
+                  setProcessLine("");
+                  presentSystemNotice(
+                    err instanceof Error ? err.message : String(err),
+                  );
+                }
+              })();
+              return;
+            }
+
+            isTaskBusyRef.current = true;
             lastSpokenPromptRef.current = finalText;
+            setOrbState("thinking");
             setShowHud(false);
             setTraceExpanded(false);
+            setTraceLines([`🎤 ${finalText}`]);
             setProcessLine(`🎤 ${finalText}`);
-            setTraceLines((prev) => [
-              ...prev.slice(-14),
-              disposition === "abort"
-                ? `⏹ ${finalText}`
-                : `↪ 🎤 ${finalText}`,
-            ]);
-
-            void (async () => {
-              try {
-                const res = await steerAutonomousAgent(disposition, voiceTurn);
-                if (res.appliedMode === "aborted_active") {
-                  setPendingApproval(null);
-                  isTaskBusyRef.current = false;
-                  setOrbState("idle");
-                  setProcessLine("");
-                  if (!useCanvasNow) {
-                    setHudMeta("STEER · ABORT");
-                    setHudText(curT.abortedLabel);
-                    setShowHud(true);
-                  }
-                  return;
-                }
-                if (res.appliedMode === "steered_loop") {
-                  setPendingApproval(null);
-                  setOrbState("acting");
-                  return;
-                }
-                // No active loop left (e.g. single-turn chat or loop just finished)
-                if (disposition === "abort") {
-                  isTaskBusyRef.current = false;
-                  setOrbState("idle");
-                  setProcessLine("");
-                  return;
-                }
-                // Seamlessly continue as a fresh contextual turn so speech is never lost
-                isTaskBusyRef.current = true;
-                setOrbState("thinking");
-                setProcessLine(`🎤 ${finalText}`);
-                await submitUserTurn(voiceTurn, []);
-              } catch (err) {
-                setOrbState("idle");
-                setProcessLine("");
-                setHudMeta(curT.voiceTipTitle);
-                setHudText(err instanceof Error ? err.message : String(err));
-                setShowHud(true);
+            void submitUserTurn(voiceTurn, []).catch((err) => {
+              isTaskBusyRef.current = false;
+              setOrbState("idle");
+              setProcessLine("");
+              if (!useCanvasNow) {
+                presentSystemNotice(
+                  err instanceof Error ? err.message : String(err),
+                );
               }
-            })();
-            return;
-          }
-
-          isTaskBusyRef.current = true;
-          lastSpokenPromptRef.current = finalText;
-          setOrbState("thinking");
-          setShowHud(false);
-          setTraceExpanded(false);
-          setTraceLines([`🎤 ${finalText}`]);
-          setProcessLine(`🎤 ${finalText}`);
-          void submitUserTurn(voiceTurn, []).catch((err) => {
-            isTaskBusyRef.current = false;
-            setOrbState("idle");
+            });
+          },
+          onBargeIn: () => {
+            tts.stop();
+          },
+          onIdleTimeout: () => {
+            const wasLive = liveVoiceSessionRef.current;
+            endLiveVoiceSession(
+              wasLive ? msgRef.current.orb.liveIdleSleepBody : undefined,
+            );
+          },
+          onNativeCapturedNoStt: (secs) => {
+            const curT = msgRef.current.orb;
+            steeringSessionRef.current = false;
+            setLiveSpeechText("");
+            setOrbState(isTaskBusyRef.current ? "acting" : "idle");
             setProcessLine("");
-            if (!useCanvasNow) {
-              setHudMeta("ERROR");
-              setHudText(err instanceof Error ? err.message : String(err));
-              setShowHud(true);
+            void emitAmbientVoiceSubtitle("", false);
+            presentSystemNotice(curT.nativeAudioReadyBody(secs), {
+              kind: "service_unavailable",
+              tone: "amber",
+              transient: false,
+            });
+          },
+          onInfo: (message) => {
+            steeringSessionRef.current = false;
+            setLiveSpeechText("");
+            setOrbState(isTaskBusyRef.current ? "acting" : "idle");
+            setProcessLine("");
+            void emitAmbientVoiceSubtitle("", false);
+            const trimmed = message.trim();
+            if (!trimmed) {
+              if (liveVoiceSessionRef.current) {
+                scheduleLiveVoiceResume(420);
+              }
+              return;
             }
-          });
+            const kind = classifySystemNoticeKind(trimmed);
+            if (kind === "no_speech" && liveVoiceSessionRef.current) {
+              // In Live Chat mode, silently resume listening rather than popping a jarring alert
+              presentSystemNotice(trimmed, {
+                kind: "no_speech",
+                tone: "amber",
+                transient: true,
+                autoDismissMs: 2000,
+              });
+              scheduleLiveVoiceResume(550);
+              return;
+            }
+            presentSystemNotice(trimmed, { kind });
+          },
+          onError: (message) => {
+            steeringSessionRef.current = false;
+            liveVoiceSessionRef.current = false;
+            setLiveVoiceSession(false);
+            setLiveSpeechText("");
+            setOrbState(isTaskBusyRef.current ? "acting" : "idle");
+            setProcessLine("");
+            void emitAmbientVoiceSubtitle("", false);
+            presentSystemNotice(message);
+          },
         },
-        onBargeIn: () => {
-          tts.stop();
-        },
-        onNativeCapturedNoStt: (secs) => {
-          const curT = msgRef.current.orb;
-          steeringSessionRef.current = false;
-          setOrbState(isTaskBusyRef.current ? "acting" : "idle");
-          setProcessLine("");
-          void emitAmbientVoiceSubtitle("", false);
-          setHudMeta(curT.nativeAudioReadyTitle);
-          setHudText(curT.nativeAudioReadyBody(secs));
-          setShowHud(true);
-        },
-        onInfo: (message) => {
-          steeringSessionRef.current = false;
-          setOrbState(isTaskBusyRef.current ? "acting" : "idle");
-          setProcessLine("");
-          void emitAmbientVoiceSubtitle("", false);
-          if (!message.trim()) return;
-          setHudMeta(msgRef.current.orb.voiceTipTitle);
-          setHudText(message);
-          setShowHud(true);
-        },
-        onError: (message) => {
-          steeringSessionRef.current = false;
-          setOrbState(isTaskBusyRef.current ? "acting" : "idle");
-          setProcessLine("");
-          void emitAmbientVoiceSubtitle("", false);
-          setHudMeta(msgRef.current.orb.voiceTipTitle);
-          setHudText(message);
-          setShowHud(true);
-        },
-      },
-    );
-  }, [wakeCompanion]);
+      );
+    },
+    [
+      clearResumeTimer,
+      dismissSystemNotice,
+      endLiveVoiceSession,
+      presentSystemNotice,
+      scheduleLiveVoiceResume,
+      wakeCompanion,
+    ],
+  );
+  startVoiceListeningRef.current = startVoiceListening;
 
   const stopVoiceListening = useCallback(() => {
     const mic = micRef.current;
     if (mic?.isActive()) {
       mic.stop();
-      // Keep the single-line pill alive while native STT finishes transcribing
-      // so the orb window doesn't visibly collapse and re-expand 20ms later.
       if (mic.isTranscribing()) {
-        setProcessLine("🎤 ...");
+        setProcessLine((prev) => prev || "🎤 …");
       } else if (orbStateRef.current === "listening") {
+        setLiveSpeechText("");
         setOrbState(isTaskBusyRef.current ? "acting" : "idle");
         if (!isTaskBusyRef.current) {
           setProcessLine("");
@@ -548,6 +821,12 @@ export function OrbWindow(): React.ReactElement {
       setHudMeta((prev) =>
         prev.includes("TTS ✕") ? prev : prev ? `${prev} · TTS ✕` : "TTS ✕",
       );
+    });
+    ttsRef.current?.setFinishHandler(() => {
+      if (!alive) return;
+      if (liveVoiceSessionRef.current && !isTaskBusyRef.current) {
+        scheduleLiveVoiceResume(320);
+      }
     });
     void loadAppConfig()
       .then((cfg) => {
@@ -603,6 +882,10 @@ export function OrbWindow(): React.ReactElement {
       subscribeAsync(() =>
         listenHudNotice((notice) => {
           wakeCompanion();
+          clearResumeTimer();
+          liveVoiceSessionRef.current = false;
+          setLiveVoiceSession(false);
+          setLiveSpeechText("");
           ttsRef.current?.stop();
           micRef.current?.cancel();
           isTaskBusyRef.current = false;
@@ -613,10 +896,14 @@ export function OrbWindow(): React.ReactElement {
           setProcessLine("");
           setTraceLines([]);
           setTraceExpanded(false);
-          setHudText(notice);
-          setHudMeta("KILL SWITCH");
+          setShowHud(false);
           if (configRef.current.hudDisplayMode !== "ambient_canvas") {
-            setShowHud(true);
+            presentSystemNotice(notice, {
+              kind: "info",
+              tone: "rose",
+              transient: true,
+              autoDismissMs: 3600,
+            });
           }
         }),
       ),
@@ -631,7 +918,17 @@ export function OrbWindow(): React.ReactElement {
             }
           } else if (payload.phase === "pressed") {
             if (micRef.current?.isActive()) {
-              stopVoiceListening();
+              if (
+                mode === "continuous" &&
+                liveVoiceSessionRef.current &&
+                !liveSpeechTextRef.current.trim()
+              ) {
+                endLiveVoiceSession(msgRef.current.orb.liveEndedBody);
+              } else {
+                stopVoiceListening();
+              }
+            } else if (mode === "continuous" && liveVoiceSessionRef.current) {
+              endLiveVoiceSession(msgRef.current.orb.liveEndedBody);
             } else {
               void startVoiceListening("click");
             }
@@ -677,7 +974,15 @@ export function OrbWindow(): React.ReactElement {
                 .replace(/^启动本地应用\s*/, "")
                 .trim();
               if (appName) void launchLocalApp(appName);
+            } else if (evt.ruleId === "tier0.voice.end_session") {
+              endLiveVoiceSession();
             }
+          } else if (evt.type === "stage_stream_reset") {
+            rawAnswerStreamRef.current = "";
+            spokenAnswerLenRef.current = 0;
+            ttsRef.current?.stop();
+            setHudText("");
+            setShowHud(false);
           } else if (evt.type === "approval_required") {
             setOrbState("waiting_approval");
             if (!useAmbientCanvas && !evt.hardConfirm) {
@@ -842,6 +1147,7 @@ export function OrbWindow(): React.ReactElement {
                 `${prev} · ${formatted} tok${evt.cachedInputTokens > 0 ? " · cached" : ""}`,
             );
           } else if (evt.type === "done") {
+            isTaskBusyRef.current = false;
             setProcessLine("");
             const finalClean = splitThinkingAndAnswer(
               rawAnswerStreamRef.current,
@@ -861,14 +1167,16 @@ export function OrbWindow(): React.ReactElement {
             if (shouldSpeak) {
               ttsRef.current?.flush(cfg.voiceEngine);
             }
+            // In Live Voice Session, seamlessly reopen listening after reply settles
+            if (liveVoiceSessionRef.current && !ttsRef.current?.isSpeaking()) {
+              scheduleLiveVoiceResume(420);
+            }
           } else if (evt.type === "error") {
             isTaskBusyRef.current = false;
             setOrbState("idle");
             setProcessLine("");
-            setHudMeta("ERROR");
-            setHudText(evt.message);
             if (!useAmbientCanvas) {
-              setShowHud(true);
+              presentSystemNotice(evt.message);
             }
           }
         }),
@@ -877,16 +1185,29 @@ export function OrbWindow(): React.ReactElement {
 
     return () => {
       alive = false;
+      clearResumeTimer();
+      clearNoticeTimer();
       if (singleClickTimerRef.current !== null) {
         window.clearTimeout(singleClickTimerRef.current);
         singleClickTimerRef.current = null;
       }
       ttsRef.current?.setErrorHandler(null);
+      ttsRef.current?.setFinishHandler(null);
       micRef.current?.cancel();
       ttsRef.current?.stop();
       for (const cleanup of cleanups) cleanup();
     };
-  }, [cancelVoiceListening, startVoiceListening, stopVoiceListening, wakeCompanion]);
+  }, [
+    cancelVoiceListening,
+    clearNoticeTimer,
+    clearResumeTimer,
+    endLiveVoiceSession,
+    presentSystemNotice,
+    scheduleLiveVoiceResume,
+    startVoiceListening,
+    stopVoiceListening,
+    wakeCompanion,
+  ]);
 
   useEffect(() => {
     const host = orbHostRef.current;
@@ -967,6 +1288,19 @@ export function OrbWindow(): React.ReactElement {
           0.1,
           Math.min(1, sample.bands[2] * 1.45),
         );
+      } else if (previewDemo === "voice_idle" || previewDemo === "voice_live") {
+        const base = previewDemo === "voice_live" ? 0.42 : 0.22;
+        const swing = previewDemo === "voice_live" ? 0.34 : 0.14;
+        amp = base + swing * Math.abs(Math.sin(ts * 0.0042));
+        bands = [
+          Math.min(1, amp * 1.15),
+          Math.min(1, amp * 0.92 + 0.08 * Math.abs(Math.cos(ts * 0.0065))),
+          Math.min(1, amp * 0.72 + 0.1 * Math.abs(Math.sin(ts * 0.009))),
+        ];
+        liveAudioSampleRef.current.amplitude = amp;
+        liveAudioSampleRef.current.bands[0] = bands[0];
+        liveAudioSampleRef.current.bands[1] = bands[1];
+        liveAudioSampleRef.current.bands[2] = bands[2];
       } else if (tts?.isSpeaking()) {
         amp = 0.34 + 0.24 * Math.abs(Math.sin(ts * 0.011));
         bands = [amp, amp * 0.85, amp * 0.6];
@@ -1019,7 +1353,13 @@ export function OrbWindow(): React.ReactElement {
 
   const toggleVoiceClick = () => {
     if (micRef.current?.isActive()) {
-      stopVoiceListening();
+      if (liveVoiceSessionRef.current) {
+        endLiveVoiceSession(msgRef.current.orb.liveEndedBody);
+      } else {
+        stopVoiceListening();
+      }
+    } else if (liveVoiceSessionRef.current) {
+      endLiveVoiceSession(msgRef.current.orb.liveEndedBody);
     } else {
       void startVoiceListening("click");
     }
@@ -1049,29 +1389,38 @@ export function OrbWindow(): React.ReactElement {
     }
     const updated = await saveAppConfig({ ...config, outputMode: nextOutput });
     setConfig(updated);
-    setHudMeta("OUTPUT MODE");
-    setHudText(
+    presentSystemNotice(
       nextOutput === "silent_hud"
         ? msg.orb.silentEnabledBody
         : msg.orb.smartFollowBody,
+      { kind: "info", tone: "teal", transient: true, autoDismissMs: 2400 },
     );
-    setShowHud(true);
   };
 
   const togglePrivacyLock = () => {
     wakeCompanion();
     if (orbState === "privacy_locked") {
       setOrbState("idle");
-      setHudMeta("PRIVACY UNLOCKED");
-      setHudText(msg.orb.privacyOffBody);
+      presentSystemNotice(msg.orb.privacyOffBody, {
+        kind: "info",
+        tone: "teal",
+        transient: true,
+        autoDismissMs: 2400,
+      });
     } else {
+      clearResumeTimer();
+      liveVoiceSessionRef.current = false;
+      setLiveVoiceSession(false);
       ttsRef.current?.stop();
-      micRef.current?.stop();
+      micRef.current?.cancel();
       setOrbState("privacy_locked");
-      setHudMeta("PRIVACY LOCKED");
-      setHudText(msg.orb.privacyOnBody);
+      presentSystemNotice(msg.orb.privacyOnBody, {
+        kind: "info",
+        tone: "amber",
+        transient: true,
+        autoDismissMs: 2600,
+      });
     }
-    setShowHud(true);
   };
 
   const handleSelectSkin = async (skinId: string) => {
@@ -1127,62 +1476,36 @@ export function OrbWindow(): React.ReactElement {
       isTaskBusyRef.current = false;
       setOrbState("idle");
       setProcessLine("");
-      setHudMeta("ERROR");
-      setHudText(err instanceof Error ? err.message : String(err));
-      setShowHud(true);
+      presentSystemNotice(err instanceof Error ? err.message : String(err));
     });
   };
 
   const quickFixCta: { label: string; tab: "models" | "security" } | null =
     useMemo(() => {
-      const isErrorBanner = hudMeta === "ERROR";
-      const isVoiceNotice =
-        hudMeta === msg.orb.voiceTipTitle ||
-        hudMeta === msg.orb.nativeAudioReadyTitle;
-      if (!isErrorBanner && !isVoiceNotice) {
-        return null;
-      }
-
-      const text = hudText.toLowerCase();
-      if (
-        text.includes("辅助功能") ||
-        text.includes("屏幕录制") ||
-        text.includes("语音识别") ||
-        text.includes("麦克风") ||
-        text.includes("accessibility") ||
-        text.includes("screen recording") ||
-        text.includes("microphone") ||
-        text.includes("permission") ||
-        text.includes("未授权")
-      ) {
+      if (hudMeta !== "ERROR") return null;
+      const kind = classifySystemNoticeKind(hudText);
+      if (kind === "permission_denied") {
         return { label: msg.orb.fixOpenSecurity, tab: "security" };
       }
-
-      if (
-        isErrorBanner &&
-        (text.includes("401") ||
-          text.includes("403") ||
-          text.includes("authentication") ||
-          text.includes("unauthorized") ||
-          text.includes("api key") ||
-          text.includes("未配置") ||
-          text.includes("钥匙串") ||
-          text.includes("vault") ||
-          text.includes("sidecar") ||
-          text.includes("provider"))
-      ) {
+      if (kind === "missing_api_key") {
         return { label: msg.orb.fixOpenModels, tab: "models" };
       }
-
       return null;
-    }, [
-      hudMeta,
-      hudText,
-      msg.orb.fixOpenModels,
-      msg.orb.fixOpenSecurity,
-      msg.orb.nativeAudioReadyTitle,
-      msg.orb.voiceTipTitle,
-    ]);
+    }, [hudMeta, hudText, msg.orb.fixOpenModels, msg.orb.fixOpenSecurity]);
+
+  const handleNoticeCta = useCallback(
+    (action: NonNullable<CompactSystemNotice["cta"]>["action"]) => {
+      dismissSystemNotice();
+      if (action === "settings_security") {
+        void openSettingsTab("security");
+      } else if (action === "settings_models") {
+        void openSettingsTab("models");
+      } else if (action === "retry_voice") {
+        void startVoiceListening("click");
+      }
+    },
+    [dismissSystemNotice, startVoiceListening],
+  );
 
   const handleCompanionPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -1243,7 +1566,11 @@ export function OrbWindow(): React.ReactElement {
       singleClickTimerRef.current = window.setTimeout(() => {
         singleClickTimerRef.current = null;
         if (micRef.current?.isActive()) {
-          stopVoiceListening();
+          if (liveVoiceSessionRef.current && !liveSpeechTextRef.current.trim()) {
+            endLiveVoiceSession(msgRef.current.orb.liveEndedBody);
+          } else {
+            stopVoiceListening();
+          }
           return;
         }
         if (configRef.current.orbClickAction === "voice") {
@@ -1275,9 +1602,18 @@ export function OrbWindow(): React.ReactElement {
   };
 
   const isListening = orbState === "listening";
-  const showingTickerPill = !pendingApproval && !showHud && Boolean(processLine);
+  const displayLiveSpeech = liveSpeechText.trim();
+  const showingVoiceOrTickerPill =
+    !pendingApproval &&
+    !showHud &&
+    !systemNotice &&
+    !traceExpanded &&
+    (isListening || Boolean(processLine));
   const showStateChip =
-    orbSizePx >= 50 && !showingTickerPill && (orbState !== "idle" || idleAsleep);
+    orbSizePx >= 50 &&
+    !showingVoiceOrTickerPill &&
+    !systemNotice &&
+    (orbState !== "idle" || idleAsleep);
 
   const overlayPanel = (
     <>
@@ -1317,34 +1653,97 @@ export function OrbWindow(): React.ReactElement {
         </div>
       )}
 
-      {!pendingApproval && !showHud && processLine && !traceExpanded && (
+      {/* Transient Single-Line Pill Toast (no speech / silent / canceled — never a heavy HUD box) */}
+      {!pendingApproval && systemNotice && systemNotice.transient && (
+        <div className={`orb-transient-notice tone-${systemNotice.tone}`}>
+          <span className="orb-transient-dot" />
+          <span className="orb-transient-text">{systemNotice.message}</span>
+          {systemNotice.cta && (
+            <button
+              type="button"
+              className="orb-transient-retry"
+              onClick={() => handleNoticeCta(systemNotice.cta!.action)}
+            >
+              {systemNotice.cta.label}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Redesigned Minimal Actionable System Notice Card (zero legacy toolbar or reply box) */}
+      {!pendingApproval && systemNotice && !systemNotice.transient && (
+        <div className={`orb-notice-card tone-${systemNotice.tone}`}>
+          <div className="orb-notice-row">
+            <span className="orb-notice-dot" />
+            <div className="orb-notice-message">{systemNotice.message}</div>
+            <button
+              type="button"
+              className="orb-notice-close"
+              onClick={dismissSystemNotice}
+              title={msg.orb.close}
+            >
+              <CloseIcon size={12} />
+            </button>
+          </div>
+          {systemNotice.cta && (
+            <div className="orb-notice-actions">
+              <button
+                type="button"
+                className="orb-notice-cta"
+                onClick={() => handleNoticeCta(systemNotice.cta!.action)}
+              >
+                {systemNotice.cta.label}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Full-Bleed Ambient Waveform Listening Pill / Minimal Execution Ticker Pill */}
+      {showingVoiceOrTickerPill && (
         <div
-          className={`process-ticker-pill ${isListening ? "listening-active" : ""}`}
+          className={[
+            "process-ticker-pill",
+            isListening ? "listening-active" : "",
+            isListening && displayLiveSpeech ? "has-speech-text" : "",
+            isListening && liveVoiceSession ? "live-session" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
         >
+          {isListening && (
+            <LiveVoiceWaveform
+              audioRef={liveAudioSampleRef}
+              variant="backdrop"
+              hasText={Boolean(displayLiveSpeech)}
+              liveMode={liveVoiceSession}
+            />
+          )}
           <button
             type="button"
             className="ticker-main-btn"
             onClick={() => {
               if (!isListening) setTraceExpanded(true);
             }}
-            title={isListening ? msg.orb.listeningHint : msg.orb.expandTrace}
+            title={isListening ? msg.orb.finishVoice : msg.orb.expandTrace}
           >
             {isListening ? (
-              <LiveVoiceWaveform
-                audioRef={liveAudioSampleRef}
-                width={54}
-                height={18}
-              />
+              displayLiveSpeech ? (
+                <>
+                  {liveVoiceSession && <span className="ticker-live-dot" />}
+                  <span className="ticker-line-text">{displayLiveSpeech}</span>
+                </>
+              ) : null
             ) : (
-              <span className="ticker-pulse-dot" />
+              <>
+                <span className="ticker-pulse-dot" />
+                <span className="ticker-line-text">{processLine}</span>
+                {traceLines.length > 1 && (
+                  <span className="ticker-step-count">{traceLines.length}</span>
+                )}
+                <span className="ticker-chevron">▾</span>
+              </>
             )}
-            <span className="ticker-line-text">
-              {isListening ? processLine.replace(/^🎤\s*/, "") : processLine}
-            </span>
-            {!isListening && traceLines.length > 1 && (
-              <span className="ticker-step-count">{traceLines.length}</span>
-            )}
-            {!isListening && <span className="ticker-chevron">▾</span>}
           </button>
           {isListening && (
             <div className="ticker-voice-actions">
@@ -1369,7 +1768,7 @@ export function OrbWindow(): React.ReactElement {
         </div>
       )}
 
-      {!pendingApproval && !showHud && processLine && traceExpanded && (
+      {!pendingApproval && !showHud && !systemNotice && processLine && traceExpanded && (
         <div className="floating-hud trace-drawer-card">
           <div className="floating-hud-header">
             <div className="hud-meta-pill">

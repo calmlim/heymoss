@@ -1,13 +1,15 @@
+use crate::platform::traits::LiveSpeechStream;
 use base64::Engine;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::Serialize;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use tauri::{AppHandle, Emitter};
 
 const TARGET_SAMPLE_RATE: u32 = 16_000;
 const MAX_RECORDING_SAMPLES: usize = (TARGET_SAMPLE_RATE as usize) * 60; // 60s safety cap
+const LIVE_STT_CHUNK_SAMPLES: usize = 960; // ~60ms at 16kHz mono
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,21 +21,34 @@ pub struct AudioSpectrumPayload {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct VoiceInterimPayload {
+    pub text: String,
+    pub is_final: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NativeRecordingResult {
     pub wav_base64: String,
     pub mime_type: String,
     pub duration_ms: u64,
     pub sample_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_transcript: Option<String>,
 }
 
 enum AudioCommand {
     Start {
         app: AppHandle,
         vad_threshold: f32,
+        live_stt: Option<Box<dyn LiveSpeechStream>>,
         reply: Sender<Result<(), String>>,
     },
     Stop {
         reply: Sender<Result<NativeRecordingResult, String>>,
+    },
+    Cancel {
+        reply: Sender<Result<(), String>>,
     },
 }
 
@@ -52,7 +67,12 @@ impl NativeAudioEngine {
         }
     }
 
-    pub fn start_recording(&self, app: AppHandle, vad_threshold: f32) -> Result<(), String> {
+    pub fn start_recording(
+        &self,
+        app: AppHandle,
+        vad_threshold: f32,
+        live_stt: Option<Box<dyn LiveSpeechStream>>,
+    ) -> Result<(), String> {
         let (reply_tx, reply_rx) = mpsc::channel();
         {
             let guard = self.cmd_tx.lock().map_err(|e| e.to_string())?;
@@ -60,6 +80,7 @@ impl NativeAudioEngine {
                 .send(AudioCommand::Start {
                     app,
                     vad_threshold,
+                    live_stt,
                     reply: reply_tx,
                 })
                 .map_err(|e| format!("Audio worker unavailable: {e}"))?;
@@ -81,6 +102,19 @@ impl NativeAudioEngine {
             .recv()
             .map_err(|e| format!("Audio worker stopped: {e}"))?
     }
+
+    pub fn cancel_recording(&self) -> Result<(), String> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        {
+            let guard = self.cmd_tx.lock().map_err(|e| e.to_string())?;
+            guard
+                .send(AudioCommand::Cancel { reply: reply_tx })
+                .map_err(|e| format!("Audio worker unavailable: {e}"))?;
+        }
+        reply_rx
+            .recv()
+            .map_err(|e| format!("Audio worker stopped: {e}"))?
+    }
 }
 
 impl Default for NativeAudioEngine {
@@ -89,9 +123,40 @@ impl Default for NativeAudioEngine {
     }
 }
 
+struct LiveSttFeeder {
+    tx: Option<SyncSender<Vec<f32>>>,
+    join: Option<JoinHandle<Option<Box<dyn LiveSpeechStream>>>>,
+}
+
+impl LiveSttFeeder {
+    fn finish(mut self) -> Option<String> {
+        // Close channel first so the feeder thread exits promptly
+        drop(self.tx.take());
+        if let Some(handle) = self.join.take() {
+            if let Ok(Some(stt)) = handle.join() {
+                if let Ok(txt) = stt.finish() {
+                    return txt;
+                }
+            }
+        }
+        None
+    }
+
+    fn cancel(mut self) {
+        drop(self.tx.take());
+        if let Some(handle) = self.join.take() {
+            if let Ok(Some(stt)) = handle.join() {
+                stt.cancel();
+            }
+        }
+    }
+}
+
 struct ActiveCapture {
     _stream: cpal::Stream,
     samples_16k: Arc<Mutex<Vec<f32>>>,
+    live_batch: Arc<Mutex<Vec<f32>>>,
+    live_feeder: Option<LiveSttFeeder>,
 }
 
 fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
@@ -102,11 +167,17 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
             AudioCommand::Start {
                 app,
                 vad_threshold,
+                live_stt,
                 reply,
             } => {
-                // Clean up any existing stream before opening a fresh one
-                active = None;
-                match open_default_mic_stream(app, vad_threshold) {
+                // Clean up any existing capture & streaming STT before opening a fresh one
+                if let Some(prev) = active.take() {
+                    drop(prev._stream);
+                    if let Some(feeder) = prev.live_feeder {
+                        feeder.cancel();
+                    }
+                }
+                match open_default_mic_stream(app, vad_threshold, live_stt) {
                     Ok(capture) => {
                         active = Some(capture);
                         let _ = reply.send(Ok(()));
@@ -117,8 +188,20 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
                 }
             }
             AudioCommand::Stop { reply } => {
-                if let Some(capture) = active.take() {
+                if let Some(mut capture) = active.take() {
                     drop(capture._stream);
+                    // Flush trailing <60ms PCM samples so the final syllable reaches streaming STT
+                    if let Some(ref mut feeder) = capture.live_feeder {
+                        if let (Some(ref tx), Ok(mut tail)) =
+                            (&feeder.tx, capture.live_batch.lock())
+                        {
+                            if !tail.is_empty() {
+                                let rem = std::mem::take(&mut *tail);
+                                let _ = tx.try_send(rem);
+                            }
+                        }
+                    }
+                    let live_transcript = capture.live_feeder.and_then(|f| f.finish());
                     let samples = capture
                         .samples_16k
                         .lock()
@@ -132,6 +215,7 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
                         mime_type: "audio/wav".into(),
                         duration_ms,
                         sample_count: samples.len(),
+                        live_transcript,
                     }));
                 } else {
                     let _ = reply.send(Ok(NativeRecordingResult {
@@ -139,14 +223,28 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
                         mime_type: "audio/wav".into(),
                         duration_ms: 0,
                         sample_count: 0,
+                        live_transcript: None,
                     }));
                 }
+            }
+            AudioCommand::Cancel { reply } => {
+                if let Some(capture) = active.take() {
+                    drop(capture._stream);
+                    if let Some(feeder) = capture.live_feeder {
+                        feeder.cancel();
+                    }
+                }
+                let _ = reply.send(Ok(()));
             }
         }
     }
 }
 
-fn open_default_mic_stream(app: AppHandle, vad_threshold: f32) -> Result<ActiveCapture, String> {
+fn open_default_mic_stream(
+    app: AppHandle,
+    vad_threshold: f32,
+    live_stt: Option<Box<dyn LiveSpeechStream>>,
+) -> Result<ActiveCapture, String> {
     let host = cpal::default_host();
     let device = host
         .default_input_device()
@@ -175,6 +273,31 @@ fn open_default_mic_stream(app: AppHandle, vad_threshold: f32) -> Result<ActiveC
     let vad_state = Arc::new(Mutex::new((0.004f32, 0u32, false)));
     let vad_state_ref = vad_state.clone();
     let max_trigger_threshold = vad_threshold.clamp(0.011, 0.022);
+
+    // Spawn non-blocking background feeder thread for live streaming OS speech recognition
+    let (live_tx_for_cb, live_feeder) = if let Some(mut stt) = live_stt {
+        let (tx, rx_chunks) = mpsc::sync_channel::<Vec<f32>>(96);
+        let tx_clone = tx.clone();
+        let join = thread::spawn(move || {
+            while let Ok(chunk) = rx_chunks.recv() {
+                stt.push_pcm_16k(&chunk);
+            }
+            Some(stt)
+        });
+        (
+            Some(tx_clone),
+            Some(LiveSttFeeder {
+                tx: Some(tx),
+                join: Some(join),
+            }),
+        )
+    } else {
+        (None, None)
+    };
+    let live_batch = Arc::new(Mutex::new(Vec::<f32>::with_capacity(
+        LIVE_STT_CHUNK_SAMPLES * 2,
+    )));
+    let live_batch_ref = live_batch.clone();
 
     let process_mono = move |mono: &[f32]| {
         if mono.is_empty() {
@@ -240,8 +363,9 @@ fn open_default_mic_stream(app: AppHandle, vad_threshold: f32) -> Result<ActiveC
             },
         );
 
-        // Downsample to 16kHz mono for lightweight WAV STT upload
+        // Downsample to 16kHz mono for lightweight WAV STT upload and real-time streaming STT
         if let (Ok(mut out), Ok(mut cursor)) = (buffer_ref.lock(), cursor_ref.lock()) {
+            let start_len = out.len();
             if out.len() < MAX_RECORDING_SAMPLES {
                 let mut pos = *cursor;
                 while (pos as usize) < mono.len() && out.len() < MAX_RECORDING_SAMPLES {
@@ -249,6 +373,17 @@ fn open_default_mic_stream(app: AppHandle, vad_threshold: f32) -> Result<ActiveC
                     pos += resampler_ratio;
                 }
                 *cursor = pos - mono.len() as f64;
+            }
+            if let Some(ref tx) = live_tx_for_cb {
+                if out.len() > start_len {
+                    if let Ok(mut batch) = live_batch_ref.lock() {
+                        batch.extend_from_slice(&out[start_len..]);
+                        if batch.len() >= LIVE_STT_CHUNK_SAMPLES {
+                            let to_send = std::mem::take(&mut *batch);
+                            let _ = tx.try_send(to_send);
+                        }
+                    }
+                }
             }
         }
     };
@@ -303,6 +438,8 @@ fn open_default_mic_stream(app: AppHandle, vad_threshold: f32) -> Result<ActiveC
     Ok(ActiveCapture {
         _stream: stream,
         samples_16k,
+        live_batch,
+        live_feeder,
     })
 }
 

@@ -1420,17 +1420,50 @@ fn load_voice_key_or_default(
 
 #[tauri::command]
 fn start_native_mic(app: AppHandle, state: State<'_, AppRuntimeState>) -> Result<(), String> {
-    let threshold = state
+    let (threshold, use_system_stt, stt_lang) = state
         .config
         .read()
-        .map(|c| c.voice_engine.vad_energy_threshold as f32)
-        .unwrap_or(0.035);
-    state.audio.start_recording(app, threshold)
+        .map(|c| {
+            (
+                c.voice_engine.vad_energy_threshold as f32,
+                c.voice_engine.stt_mode == "system_browser",
+                c.voice_engine.stt_language.clone(),
+            )
+        })
+        .unwrap_or((0.035, true, "zh-CN".into()));
+
+    let live_stt = if use_system_stt {
+        let emit_app = app.clone();
+        match state.platform.start_live_speech_stream(
+            &stt_lang,
+            Box::new(move |text, is_final| {
+                let _ = emit_app.emit(
+                    "heymoss://voice-interim",
+                    audio::VoiceInterimPayload { text, is_final },
+                );
+            }),
+        ) {
+            Ok(stream) => stream,
+            Err(err) => {
+                tracing::debug!("Live speech stream skipped (fallback to WAV STT): {err}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    state.audio.start_recording(app, threshold, live_stt)
 }
 
 #[tauri::command]
 fn stop_native_mic(state: State<'_, AppRuntimeState>) -> Result<NativeRecordingResult, String> {
     state.audio.stop_recording()
+}
+
+#[tauri::command]
+fn cancel_native_mic(state: State<'_, AppRuntimeState>) -> Result<(), String> {
+    state.audio.cancel_recording()
 }
 
 #[tauri::command]
@@ -2699,6 +2732,7 @@ pub fn run() {
             test_provider_connection,
             start_native_mic,
             stop_native_mic,
+            cancel_native_mic,
             transcribe_voice,
             synthesize_voice,
             launch_local_app,

@@ -208,7 +208,7 @@ impl Default for HeyMossConfig {
             ambient_speak_by_default: false,
             show_action_overlay: true,
             orb_click_action: default_orb_click_action(),
-            mic_trigger_mode: "push_to_talk".into(),
+            mic_trigger_mode: "continuous".into(),
             orb_theme_id: "mist-wisp".into(),
             orb_size_px: 76,
             companion_behavior: CompanionBehaviorConfig::default(),

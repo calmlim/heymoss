@@ -221,7 +221,7 @@ export function createDefaultConfig(): HeyMossConfig {
     ambientSpeakByDefault: false,
     showActionOverlay: true,
     orbClickAction: "command_bar",
-    micTriggerMode: "push_to_talk",
+    micTriggerMode: "continuous",
     orbThemeId: "mist-wisp",
     orbSizePx: 76,
     companionBehavior: {

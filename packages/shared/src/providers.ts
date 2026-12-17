@@ -301,6 +301,8 @@ export const ChatStreamEventSchema = z.discriminatedUnion("type", [
     type: z.literal("delta"),
     turnId: z.string().min(1),
     text: z.string(),
+    /** True when emitted incrementally during live LLM streaming (drives real-time typewriter projection). */
+    streaming: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("usage"),
@@ -342,6 +344,10 @@ export const ChatStreamEventSchema = z.discriminatedUnion("type", [
     type: z.literal("stage_present"),
     turnId: z.string().min(1),
     presentation: AmbientStageDirectiveSchema,
+  }),
+  z.object({
+    type: z.literal("stage_stream_reset"),
+    turnId: z.string().min(1),
   }),
   z.object({
     type: z.literal("tool_result"),

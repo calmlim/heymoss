@@ -70,6 +70,8 @@ describe("@heymoss/drivers", () => {
     const tier0 = new Tier0LocalRuleEngine();
     expect(tier0.match("静音")?.action.kind).toBe("set_output_mode");
     expect(tier0.match("切到虚拟小窗")?.action.kind).toBe("set_execution_mode");
+    expect(tier0.match("先这样吧")?.action.kind).toBe("end_voice_session");
+    expect(tier0.match("stop listening")?.ruleId).toBe("tier0.voice.end_session");
     const appHit = tier0.match("帮我打开计算器");
     expect(appHit?.action.kind).toBe("open_app");
     if (appHit?.action.kind === "open_app") {

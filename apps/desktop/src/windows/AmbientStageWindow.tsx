@@ -226,6 +226,10 @@ export function AmbientStageWindow(): React.ReactElement {
   const [followUpText, setFollowUpText] = useState("");
   const [copied, setCopied] = useState(false);
   const [fadingOut, setFadingOut] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [displayedContent, setDisplayedContent] = useState<string>(
+    () => buildPreviewPresentation(previewDemo)?.content ?? "",
+  );
   const [remainingMs, setRemainingMs] = useState<number>(() => {
     const p = buildPreviewPresentation(previewDemo);
     return p && p.autoDismiss && p.durationMs > 0 ? Math.round(p.durationMs * 0.68) : 0;
@@ -234,6 +238,16 @@ export function AmbientStageWindow(): React.ReactElement {
   const deltaAccRef = useRef<string>("");
   const stagePresentedThisTurnRef = useRef<boolean>(false);
   const activeTurnIdRef = useRef<string | null>(null);
+  const isStreamingRef = useRef<boolean>(false);
+  const streamFinishedRef = useRef<boolean>(true);
+  const streamUpgradedToEditorialRef = useRef<boolean>(false);
+  const streamTargetRef = useRef<string>(
+    buildPreviewPresentation(previewDemo)?.content ?? "",
+  );
+  const streamCursorRef = useRef<number>(
+    buildPreviewPresentation(previewDemo)?.content.length ?? 0,
+  );
+  const typewriterTimerRef = useRef<number | null>(null);
   const fadeTimerRef = useRef<number | null>(null);
   const contentMeasureRef = useRef<HTMLDivElement | null>(null);
   const stageWindowShownRef = useRef<boolean>(false);
@@ -241,6 +255,53 @@ export function AmbientStageWindow(): React.ReactElement {
   remainingMsRef.current = remainingMs;
   const pendingApprovalRef = useRef<PendingStageApproval | null>(pendingApproval);
   pendingApprovalRef.current = pendingApproval;
+
+  const stopTypewriter = useCallback(() => {
+    if (typewriterTimerRef.current !== null) {
+      window.clearInterval(typewriterTimerRef.current);
+      typewriterTimerRef.current = null;
+    }
+  }, []);
+
+  const ensureTypewriterRunning = useCallback(() => {
+    if (typewriterTimerRef.current !== null) return;
+    // 20ms interval (~50fps) works reliably even during macOS hidden->visible WKWebView transitions
+    // where requestAnimationFrame can pause momentarily, and auto-stops at 0% idle CPU once caught up.
+    typewriterTimerRef.current = window.setInterval(() => {
+      const target = streamTargetRef.current;
+      const cur = streamCursorRef.current;
+      if (cur >= target.length) {
+        if (streamFinishedRef.current) {
+          stopTypewriter();
+          if (isStreamingRef.current) {
+            isStreamingRef.current = false;
+            setIsStreaming(false);
+          }
+        }
+        return;
+      }
+      const backlog = target.length - cur;
+      // Smoothly pace small streams (~1-2 chars/frame) while catching up briskly on long replies
+      const step =
+        backlog <= 4
+          ? 1
+          : backlog <= 18
+            ? 2
+            : backlog <= 64
+              ? Math.ceil(backlog / 9)
+              : Math.ceil(backlog / 6);
+      const nextCursor = Math.min(target.length, cur + step);
+      streamCursorRef.current = nextCursor;
+      setDisplayedContent(target.slice(0, nextCursor));
+      if (nextCursor >= target.length && streamFinishedRef.current) {
+        stopTypewriter();
+        if (isStreamingRef.current) {
+          isStreamingRef.current = false;
+          setIsStreaming(false);
+        }
+      }
+    }, 20);
+  }, [stopTypewriter]);
 
   const clearFadeTimer = useCallback(() => {
     if (fadeTimerRef.current !== null) {
@@ -251,9 +312,17 @@ export function AmbientStageWindow(): React.ReactElement {
 
   const dismissStage = useCallback(() => {
     clearFadeTimer();
+    stopTypewriter();
+    isStreamingRef.current = false;
+    streamFinishedRef.current = true;
+    streamUpgradedToEditorialRef.current = false;
+    setIsStreaming(false);
     setFadingOut(true);
     fadeTimerRef.current = window.setTimeout(() => {
       setPresentation(null);
+      setDisplayedContent("");
+      streamTargetRef.current = "";
+      streamCursorRef.current = 0;
       setTraceOpen(false);
       setReplyOpen(false);
       setIsErrorStage(false);
@@ -263,7 +332,7 @@ export function AmbientStageWindow(): React.ReactElement {
       stageWindowShownRef.current = false;
       void hideAmbientStage();
     }, 220);
-  }, [clearFadeTimer]);
+  }, [clearFadeTimer, stopTypewriter]);
 
   const handleApprovalDecision = useCallback(
     async (approved: boolean) => {
@@ -323,6 +392,12 @@ export function AmbientStageWindow(): React.ReactElement {
             backdropDim: 0,
           };
           setPresentation(dir);
+          streamTargetRef.current = notice;
+          streamCursorRef.current = notice.length;
+          streamFinishedRef.current = true;
+          isStreamingRef.current = false;
+          setIsStreaming(false);
+          setDisplayedContent(notice);
           setRemainingMs(4200);
         }),
       ),
@@ -335,9 +410,16 @@ export function AmbientStageWindow(): React.ReactElement {
 
           if (evt.type === "route") {
             clearFadeTimer();
+            stopTypewriter();
             setFadingOut(false);
             activeTurnIdRef.current = evt.turnId;
             deltaAccRef.current = "";
+            streamTargetRef.current = "";
+            streamCursorRef.current = 0;
+            isStreamingRef.current = false;
+            streamFinishedRef.current = false;
+            streamUpgradedToEditorialRef.current = false;
+            setIsStreaming(false);
             stagePresentedThisTurnRef.current = false;
             setIsErrorStage(false);
             setTraceLines([`→ ${evt.modelUsed} (${evt.target})`]);
@@ -345,18 +427,44 @@ export function AmbientStageWindow(): React.ReactElement {
             setReplyOpen(false);
           } else if (evt.type === "tier0_hit") {
             clearFadeTimer();
+            stopTypewriter();
             setFadingOut(false);
             activeTurnIdRef.current = evt.turnId;
             deltaAccRef.current = "";
+            streamTargetRef.current = "";
+            streamCursorRef.current = 0;
+            isStreamingRef.current = false;
+            streamFinishedRef.current = true;
+            streamUpgradedToEditorialRef.current = false;
+            setIsStreaming(false);
             stagePresentedThisTurnRef.current = false;
             setIsErrorStage(false);
             setTraceLines([`⚡ ${evt.actionLabel} (${evt.latencyMs}ms)`]);
           } else if (evt.type === "stage_narration") {
             // Execution status lives in the Orb's top capsule; keep trace history only
             setTraceLines((prev) => [...prev.slice(-15), `⋯ ${evt.text}`]);
+          } else if (evt.type === "stage_stream_reset") {
+            if (isStreamingRef.current || !stagePresentedThisTurnRef.current) {
+              stopTypewriter();
+              isStreamingRef.current = false;
+              streamUpgradedToEditorialRef.current = false;
+              deltaAccRef.current = "";
+              streamTargetRef.current = "";
+              streamCursorRef.current = 0;
+              setIsStreaming(false);
+              setDisplayedContent("");
+              setPresentation(null);
+            }
           } else if (evt.type === "tool_call") {
             deltaAccRef.current = "";
             if (evt.toolName !== "hud.present") {
+              stopTypewriter();
+              isStreamingRef.current = false;
+              streamUpgradedToEditorialRef.current = false;
+              streamTargetRef.current = "";
+              streamCursorRef.current = 0;
+              setIsStreaming(false);
+              setDisplayedContent("");
               setPresentation(null);
             }
             const preview = Object.entries(evt.rawMechanicalParams)
@@ -428,6 +536,35 @@ export function AmbientStageWindow(): React.ReactElement {
               autoDismiss: safeAutoDismiss,
               durationMs: safeAutoDismiss ? safeDuration : 0,
             };
+            const finalText = normalizedPres.content;
+            const prevTarget = streamTargetRef.current;
+            const continuousPrefix =
+              isStreamingRef.current &&
+              prevTarget.length > 0 &&
+              finalText.startsWith(prevTarget.slice(0, Math.min(24, prevTarget.length)));
+
+            streamTargetRef.current = finalText;
+            streamFinishedRef.current = true;
+            if (continuousPrefix) {
+              // Seamlessly finish pacing any remaining characters without restarting from 0
+              if (streamCursorRef.current < finalText.length) {
+                isStreamingRef.current = true;
+                setIsStreaming(true);
+                ensureTypewriterRunning();
+              } else {
+                setDisplayedContent(finalText);
+                isStreamingRef.current = false;
+                setIsStreaming(false);
+                stopTypewriter();
+              }
+            } else {
+              // Fresh presentation (e.g. Tier-0 / explicit hud.present): crisp rapid typewriter reveal
+              streamCursorRef.current = 0;
+              setDisplayedContent("");
+              isStreamingRef.current = true;
+              setIsStreaming(true);
+              ensureTypewriterRunning();
+            }
             setPinned(!safeAutoDismiss || safeDuration === 0);
             setManualTopOverride(null);
             setPresentation(normalizedPres);
@@ -439,7 +576,72 @@ export function AmbientStageWindow(): React.ReactElement {
             } else {
               deltaAccRef.current += evt.text;
             }
+            if (evt.streaming) {
+              const cleanLive = stripThinkingTags(deltaAccRef.current);
+              if (cleanLive.length > 0) {
+                clearFadeTimer();
+                setFadingOut(false);
+                setIsErrorStage(false);
+                streamFinishedRef.current = false;
+                streamTargetRef.current = cleanLive;
+                const shouldUpgradeEditorial =
+                  cleanLive.includes("\n") ||
+                  /^#{1,4}\s/m.test(cleanLive) ||
+                  /^\s*[-*•\d]+[.)]?\s/m.test(cleanLive) ||
+                  cleanLive.length > 92;
+
+                if (!isStreamingRef.current && !stagePresentedThisTurnRef.current) {
+                  isStreamingRef.current = true;
+                  setIsStreaming(true);
+                  streamCursorRef.current = 0;
+                  setDisplayedContent("");
+                  streamUpgradedToEditorialRef.current = shouldUpgradeEditorial;
+                  setPinned(false);
+                  setManualTopOverride(null);
+                  setPresentation({
+                    id: `stream-${evt.turnId}`,
+                    style: shouldUpgradeEditorial ? "editorial" : "canvas_text",
+                    tone: "aurora",
+                    fontScale: shouldUpgradeEditorial ? "md" : "lg",
+                    position: shouldUpgradeEditorial ? "bottom" : "center",
+                    align: shouldUpgradeEditorial ? "left" : "center",
+                    content: cleanLive,
+                    durationMs: 0,
+                    autoDismiss: false,
+                    surfaceOpacity: shouldUpgradeEditorial ? 0.36 : 0,
+                    alwaysOnTop: true,
+                    backdropDim: 0,
+                  });
+                  setRemainingMs(0);
+                } else if (
+                  isStreamingRef.current &&
+                  !stagePresentedThisTurnRef.current &&
+                  shouldUpgradeEditorial &&
+                  !streamUpgradedToEditorialRef.current
+                ) {
+                  streamUpgradedToEditorialRef.current = true;
+                  setPresentation((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          style: "editorial",
+                          fontScale: "md",
+                          position: "bottom",
+                          align: "left",
+                          surfaceOpacity: 0.36,
+                          content: cleanLive,
+                        }
+                      : prev,
+                  );
+                }
+                ensureTypewriterRunning();
+              }
+            }
           } else if (evt.type === "done") {
+            streamFinishedRef.current = true;
+            if (isStreamingRef.current) {
+              ensureTypewriterRunning();
+            }
             if (!stagePresentedThisTurnRef.current) {
               const fallbackText = stripThinkingTags(deltaAccRef.current);
               if (fallbackText.length > 0) {
@@ -457,6 +659,14 @@ export function AmbientStageWindow(): React.ReactElement {
                   : isRichOrLong
                     ? Math.min(26_000, Math.max(14_000, fallbackText.length * 52))
                     : Math.min(18_000, Math.max(7000, fallbackText.length * 52));
+                streamTargetRef.current = fallbackText;
+                if (!isStreamingRef.current) {
+                  streamCursorRef.current = 0;
+                  setDisplayedContent("");
+                  isStreamingRef.current = true;
+                  setIsStreaming(true);
+                }
+                ensureTypewriterRunning();
                 setPinned(false);
                 setPresentation({
                   id: `done-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -477,9 +687,16 @@ export function AmbientStageWindow(): React.ReactElement {
             }
           } else if (evt.type === "error") {
             clearFadeTimer();
+            stopTypewriter();
             setFadingOut(false);
             setIsErrorStage(true);
             setPinned(true);
+            isStreamingRef.current = false;
+            streamFinishedRef.current = true;
+            setIsStreaming(false);
+            streamTargetRef.current = evt.message;
+            streamCursorRef.current = evt.message.length;
+            setDisplayedContent(evt.message);
             setPresentation({
               id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
               style: "editorial",
@@ -503,14 +720,16 @@ export function AmbientStageWindow(): React.ReactElement {
     return () => {
       alive = false;
       clearFadeTimer();
+      stopTypewriter();
       for (const cleanup of cleanups) cleanup();
     };
-  }, [clearFadeTimer, dismissStage]);
+  }, [clearFadeTimer, dismissStage, ensureTypewriterRunning, stopTypewriter]);
 
-  // Smooth auto-dismiss countdown (pauses whenever hovered, pinned, typing, or inspecting)
+  // Smooth auto-dismiss countdown (pauses whenever streaming, hovered, pinned, typing, or inspecting)
   const freezePreviewTimer = Boolean(previewDemo);
   const pauseTimer =
     freezePreviewTimer ||
+    isStreaming ||
     pinned ||
     hovered ||
     replyOpen ||
@@ -600,6 +819,14 @@ export function AmbientStageWindow(): React.ReactElement {
       visualStyle === "pill" ||
       visualStyle === "canvas_text" ||
       visualStyle === "toast");
+
+  const stageLayoutSig = presentation
+    ? `${presentation.id ?? ""}:${visualStyle}:${presentation.fontScale}:${presentation.position}:${presentation.nx ?? ""}:${presentation.ny ?? ""}:${presentation.maxWidthPx ?? ""}:${presentation.backdropDim ?? 0}`
+    : "";
+
+  const renderedText = isStreaming
+    ? displayedContent
+    : displayedContent || presentation?.content || "";
 
   // Single authoritative window lifecycle controller (eliminates empty-frame flashes,
   // show/hide races, AND macOS hidden-WKWebView requestAnimationFrame stalls):
@@ -754,7 +981,7 @@ export function AmbientStageWindow(): React.ReactElement {
     isClickThroughMode,
     fadingOut,
     pendingApproval,
-    presentation,
+    stageLayoutSig,
     traceOpen,
     replyOpen,
     hovered,
@@ -985,11 +1212,15 @@ export function AmbientStageWindow(): React.ReactElement {
               <div className="skydive-pill-row">
                 <div className="skydive-pill-bubble">
                   <MarkdownRenderer
-                    content={presentation.content}
+                    content={renderedText}
                     className="skydive-pill-md"
                   />
+                  {isStreaming && (
+                    <span className="spatial-stream-caret" aria-hidden="true" />
+                  )}
                   {presentation.autoDismiss &&
                     presentation.durationMs > 0 &&
+                    !isStreaming &&
                     !pinned && (
                       <div className="spatial-hairline-track pill-track">
                         <div
@@ -1015,11 +1246,15 @@ export function AmbientStageWindow(): React.ReactElement {
                   <div className="spatial-canvas-kicker">{presentation.title}</div>
                 )}
                 <MarkdownRenderer
-                  content={presentation.content}
+                  content={renderedText}
                   className="spatial-canvas-md"
                 />
+                {isStreaming && (
+                  <span className="spatial-stream-caret" aria-hidden="true" />
+                )}
                 {presentation.autoDismiss &&
                   presentation.durationMs > 0 &&
+                  !isStreaming &&
                   !pinned && (
                     <div className="spatial-hairline-track canvas-track">
                       <div
@@ -1039,7 +1274,10 @@ export function AmbientStageWindow(): React.ReactElement {
                 {presentation.title && (
                   <div className="spatial-editorial-title">{presentation.title}</div>
                 )}
-                <MarkdownRenderer content={presentation.content} />
+                <MarkdownRenderer content={renderedText} />
+                {isStreaming && (
+                  <span className="spatial-stream-caret" aria-hidden="true" />
+                )}
                 {isErrorStage && (
                   <div className="ambient-error-cta" style={{ padding: "10px 0 0" }}>
                     <button
@@ -1053,6 +1291,7 @@ export function AmbientStageWindow(): React.ReactElement {
                 )}
                 {presentation.autoDismiss &&
                   presentation.durationMs > 0 &&
+                  !isStreaming &&
                   !pinned && (
                     <div className="spatial-hairline-track editorial-track">
                       <div
@@ -1068,7 +1307,10 @@ export function AmbientStageWindow(): React.ReactElement {
             {visualStyle === "toast" && (
               <div className="spatial-toast-strip">
                 <span className="spatial-toast-dot" />
-                <MarkdownRenderer content={presentation.content} />
+                <MarkdownRenderer content={renderedText} />
+                {isStreaming && (
+                  <span className="spatial-stream-caret" aria-hidden="true" />
+                )}
               </div>
             )}
 

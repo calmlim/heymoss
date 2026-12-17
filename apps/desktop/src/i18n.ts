@@ -253,6 +253,10 @@ export interface UiMessages {
     inlineReplyPlaceholder: string;
     fixOpenModels: string;
     fixOpenSecurity: string;
+    noSpeechRetry: string;
+    retryVoice: string;
+    liveEndedBody: string;
+    liveIdleSleepBody: string;
   };
   commandBar: {
     placeholder: string;
@@ -368,8 +372,8 @@ const ZH_CN: UiMessages = {
     orbClickText: "文字指令窗",
     orbClickVoice: "语音对话",
     ptt: "按住说话",
-    toggle: "单击开关",
-    continuous: "全双工",
+    toggle: "单轮自动",
+    continuous: "连续对话 Live",
     actionOverlay: "屏幕操作标注",
     actionOverlaySub: "全屏鼠标穿透光环、点击波纹与键帽实时提示",
     previewOverlay: "演示标注",
@@ -537,8 +541,12 @@ const ZH_CN: UiMessages = {
     collapseTrace: "收起为单行",
     quickReply: "继续回复",
     inlineReplyPlaceholder: "直接追问或回复，回车发送...",
-    fixOpenModels: "打开模型与密钥设置 →",
-    fixOpenSecurity: "打开安全与权限授权 →",
+    fixOpenModels: "配置模型密钥 →",
+    fixOpenSecurity: "开启系统权限 →",
+    noSpeechRetry: "未听到有效声音",
+    retryVoice: "重试",
+    liveEndedBody: "已结束连续对话",
+    liveIdleSleepBody: "无人说话，已回到待机",
   },
   commandBar: {
     placeholder: "告诉 HeyMoss 要做什么，或直接粘贴截图...",
@@ -654,8 +662,8 @@ const EN_US: UiMessages = {
     orbClickText: "Text Command Bar",
     orbClickVoice: "Voice Chat",
     ptt: "Push-to-Talk",
-    toggle: "Toggle",
-    continuous: "Continuous",
+    toggle: "Single Turn",
+    continuous: "Live Chat",
     actionOverlay: "Action Screen Overlay",
     actionOverlaySub: "Click-through click ripples, keycaps, and edge glow",
     previewOverlay: "Preview",
@@ -823,8 +831,12 @@ const EN_US: UiMessages = {
     collapseTrace: "Collapse",
     quickReply: "Reply",
     inlineReplyPlaceholder: "Reply or follow up... (Enter)",
-    fixOpenModels: "Open Model & Key Settings →",
-    fixOpenSecurity: "Open Permissions Settings →",
+    fixOpenModels: "Model & Key Settings →",
+    fixOpenSecurity: "Open Permissions →",
+    noSpeechRetry: "No speech detected",
+    retryVoice: "Retry",
+    liveEndedBody: "Live voice ended",
+    liveIdleSleepBody: "No voice detected · back to idle",
   },
   commandBar: {
     placeholder: "Ask HeyMoss anything, or paste a screenshot...",
@@ -940,8 +952,8 @@ const JA_JP: UiMessages = {
     orbClickText: "テキスト入力",
     orbClickVoice: "音声対話",
     ptt: "長押し通話",
-    toggle: "クリック切替",
-    continuous: "常時対話",
+    toggle: "単発自動",
+    continuous: "連続対話 Live",
     actionOverlay: "画面操作オーバーレイ",
     actionOverlaySub: "クリック透過の波紋・キーキャップ・エッジ発光表示",
     previewOverlay: "プレビュー",
@@ -1109,8 +1121,12 @@ const JA_JP: UiMessages = {
     collapseTrace: "1行に折りたたむ",
     quickReply: "続けて指示",
     inlineReplyPlaceholder: "続けて返信・質問... (Enter)",
-    fixOpenModels: "モデル・キー設定を開く →",
+    fixOpenModels: "モデル設定を開く →",
     fixOpenSecurity: "権限設定を開く →",
+    noSpeechRetry: "音声が検出されませんでした",
+    retryVoice: "再試行",
+    liveEndedBody: "連続対話を終了しました",
+    liveIdleSleepBody: "無音のため待機に戻りました",
   },
   commandBar: {
     placeholder: "HeyMoss に指示する、または画像を貼り付け...",

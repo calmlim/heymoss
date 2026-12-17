@@ -3,8 +3,10 @@ import {
   type VoiceEngineConfig,
 } from "@heymoss/shared";
 import {
+  cancelNativeMic,
   isTauriRuntime,
   listenAudioSpectrum,
+  listenVoiceInterim,
   startNativeMic,
   stopNativeMic,
   synthesizeVoice,
@@ -66,9 +68,14 @@ export class StreamingSpeechPlayer {
   private generationId = 0;
   private lastEnqueuedClause = "";
   private onErrorCb: ((message: string) => void) | null = null;
+  private onFinishCb: (() => void) | null = null;
 
   setErrorHandler(cb: ((message: string) => void) | null): void {
     this.onErrorCb = cb;
+  }
+
+  setFinishHandler(cb: (() => void) | null): void {
+    this.onFinishCb = cb;
   }
 
   isSpeaking(): boolean {
@@ -142,6 +149,7 @@ export class StreamingSpeechPlayer {
     } finally {
       if (gen === this.generationId) {
         this.speaking = false;
+        this.onFinishCb?.();
       }
     }
   }
@@ -205,6 +213,7 @@ export interface MicSessionCallbacks {
   onInterimTranscript?: (text: string) => void;
   onFinalTranscript: (text: string) => void;
   onBargeIn?: () => void;
+  onIdleTimeout?: () => void;
   onNativeCapturedNoStt?: (durationSec: string) => void;
   onInfo?: (message: string) => void;
   onError?: (message: string) => void;
@@ -231,6 +240,9 @@ export class RealtimeMicCapture {
   private nativeSpectrum: AudioSpectrumSample = { amplitude: 0, bands: [0, 0, 0] };
   private nativeSpeechDetected = false;
   private unlistenSpectrum: (() => void) | null = null;
+  private unlistenInterim: (() => void) | null = null;
+  private latestInterimText = "";
+  private lastInterimChangeTs = 0;
   private activeVoiceConfig: VoiceEngineConfig | null = null;
   private activeCallbacks: MicSessionCallbacks | null = null;
 
@@ -240,6 +252,7 @@ export class RealtimeMicCapture {
   private voiceHoldMs = 0;
   private silenceMs = 0;
   private idleNoSpeechMs = 0;
+  private idleTimeoutMs = 9000;
   private hasHeardSpeech = false;
   private lastSampleTs = 0;
 
@@ -253,12 +266,13 @@ export class RealtimeMicCapture {
 
   async start(
     voiceConfig: VoiceEngineConfig,
-    options: { autoStopOnSilence: boolean },
+    options: { autoStopOnSilence: boolean; idleTimeoutMs?: number },
     callbacks: MicSessionCallbacks,
   ): Promise<void> {
     if (this.active) return;
 
     this.sessionGen += 1;
+    const myGen = this.sessionGen;
     this.active = true;
     this.transcribing = false;
     this.activeVoiceConfig = voiceConfig;
@@ -266,7 +280,10 @@ export class RealtimeMicCapture {
     this.voiceHoldMs = 0;
     this.silenceMs = 0;
     this.idleNoSpeechMs = 0;
+    this.idleTimeoutMs = options.idleTimeoutMs ?? 9000;
     this.hasHeardSpeech = false;
+    this.latestInterimText = "";
+    this.lastInterimChangeTs = 0;
     this.lastSampleTs = performance.now();
     this.nativeSpectrum = { amplitude: 0, bands: [0, 0, 0] };
     this.nativeSpeechDetected = false;
@@ -276,11 +293,28 @@ export class RealtimeMicCapture {
       this.nativeMode = true;
       try {
         this.unlistenSpectrum = await listenAudioSpectrum((payload) => {
+          if (myGen !== this.sessionGen) return;
           this.nativeSpectrum = {
             amplitude: payload.amplitude,
             bands: payload.bands,
           };
           this.nativeSpeechDetected = payload.speechDetected;
+        });
+        this.unlistenInterim = await listenVoiceInterim((payload) => {
+          if (myGen !== this.sessionGen || !this.active) return;
+          const clean = payload.text?.trim() ?? "";
+          if (!clean) return;
+          if (!this.hasHeardSpeech) {
+            this.hasHeardSpeech = true;
+            this.activeCallbacks?.onSpeechStart?.();
+          }
+          if (clean !== this.latestInterimText) {
+            this.latestInterimText = clean;
+            this.lastInterimChangeTs = performance.now();
+            this.silenceMs = 0;
+            this.idleNoSpeechMs = 0;
+            this.activeCallbacks?.onInterimTranscript?.(clean);
+          }
         });
         await startNativeMic();
         return;
@@ -458,11 +492,17 @@ export class RealtimeMicCapture {
       isSpeech = rms >= voiceConfig.vadEnergyThreshold;
     }
 
-    if (isSpeech) {
+    // Self-echo gating while AI is actively speaking TTS: require clear near-field voice
+    const effectiveSpeech = isAiSpeaking
+      ? isSpeech && sample.amplitude >= 0.34
+      : isSpeech;
+
+    if (effectiveSpeech) {
       this.voiceHoldMs += dt;
       this.silenceMs = 0;
       this.idleNoSpeechMs = 0;
-      if (this.voiceHoldMs >= 90) {
+      const requiredHold = isAiSpeaking ? 140 : 90;
+      if (this.voiceHoldMs >= requiredHold) {
         if (!this.hasHeardSpeech) {
           this.hasHeardSpeech = true;
           this.activeCallbacks?.onSpeechStart?.();
@@ -475,16 +515,33 @@ export class RealtimeMicCapture {
       this.voiceHoldMs = 0;
       if (this.hasHeardSpeech) {
         this.silenceMs += dt;
-        if (options.autoStopOnSilence && this.silenceMs >= voiceConfig.vadSilenceMs) {
+        // Smart Turn adaptive endpointing using live interim transcript stability + punctuation
+        let targetSilenceMs = voiceConfig.vadSilenceMs;
+        if (this.latestInterimText.length > 0) {
+          const textAgeMs = now - this.lastInterimChangeTs;
+          const endsWithPunct = /[。！？!?.]$/.test(this.latestInterimText);
+          if (endsWithPunct && textAgeMs >= 420) {
+            targetSilenceMs = Math.min(voiceConfig.vadSilenceMs, 560);
+          } else if (textAgeMs >= 520) {
+            targetSilenceMs = Math.min(voiceConfig.vadSilenceMs, 760);
+          } else {
+            // Words are still actively changing; give a gentler breath buffer
+            targetSilenceMs = Math.max(voiceConfig.vadSilenceMs, 1050);
+          }
+        }
+        if (options.autoStopOnSilence && this.silenceMs >= targetSilenceMs) {
           this.stop();
         }
       } else if (options.autoStopOnSilence) {
         this.idleNoSpeechMs += dt;
-        // Auto-cancel if user opened mic and said nothing for 8 seconds
-        if (this.idleNoSpeechMs >= 8000) {
+        if (this.idleNoSpeechMs >= this.idleTimeoutMs) {
           const cb = this.activeCallbacks;
           this.cancel();
-          cb?.onInfo?.("");
+          if (cb?.onIdleTimeout) {
+            cb.onIdleTimeout();
+          } else {
+            cb?.onInfo?.("");
+          }
         }
       }
     }
@@ -495,6 +552,8 @@ export class RealtimeMicCapture {
   private cleanupNativeListener(): void {
     this.unlistenSpectrum?.();
     this.unlistenSpectrum = null;
+    this.unlistenInterim?.();
+    this.unlistenInterim = null;
   }
 
   /**
@@ -508,10 +567,11 @@ export class RealtimeMicCapture {
     this.active = false;
     this.transcribing = false;
     this.nativeMode = false;
+    this.latestInterimText = "";
     this.cleanupNativeListener();
 
     if (wasNative) {
-      void stopNativeMic().catch(() => {});
+      void cancelNativeMic().catch(() => {});
     }
 
     if (this.recognition) {
@@ -560,21 +620,30 @@ export class RealtimeMicCapture {
       this.nativeMode = false;
       this.cleanupNativeListener();
       const myGen = this.sessionGen;
+      const capturedInterim = this.latestInterimText.trim();
+      this.latestInterimText = "";
       this.transcribing = true;
       void (async () => {
         try {
           const rec = await stopNativeMic();
           if (myGen !== this.sessionGen) return;
+
+          // Zero-lag fast path: native live streaming STT already finalized the transcript!
+          const liveText = (rec.liveTranscript?.trim() || capturedInterim).trim();
+          const isNativeSystem = voiceConfig?.sttMode !== "openai_compatible";
+          if (isNativeSystem && liveText.length > 0) {
+            this.transcribing = false;
+            callbacks?.onFinalTranscript(liveText);
+            return;
+          }
+
           if (!rec.wavBase64 || rec.durationMs < 250) {
             this.transcribing = false;
             callbacks?.onInfo?.("");
             return;
           }
-          const isNativeSystem = voiceConfig?.sttMode !== "openai_compatible";
           callbacks?.onInterimTranscript?.(
-            isNativeSystem
-              ? `系统原生识别中 (${(rec.durationMs / 1000).toFixed(1)}s)...`
-              : `云端转写中 (${(rec.durationMs / 1000).toFixed(1)}s)...`,
+            isNativeSystem ? "识别中…" : "云端转写中…",
           );
           const result = await transcribeVoice(rec.wavBase64, rec.mimeType);
           if (myGen !== this.sessionGen) return;

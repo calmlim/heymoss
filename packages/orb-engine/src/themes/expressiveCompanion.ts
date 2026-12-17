@@ -684,28 +684,28 @@ export class ExpressiveCompanionTheme implements OrbThemePlugin {
     ctx.save();
     const b = this.listeningBlend;
     const isWisp = this.meta.bodyShape === "wisp";
-    for (let i = 0; i < 3; i++) {
+    // Subtle 2-layer ambient breath ripples that harmonize with the full-bleed
+    // waveform capsule above without visually competing against it.
+    for (let i = 0; i < 2; i++) {
       const bandVal = clamp(finiteOr(bands[i], this.smoothAmp), 0, 1);
-      const phase = (((ts * 0.0014 + i * 0.33) % 1) + 1) % 1;
-      const rad = Math.max(1, r * (1.08 + phase * 0.48 + bandVal * 0.14));
-      const alpha = (1 - phase) * (0.48 + bandVal * 0.35) * b;
+      const phase = (((ts * 0.00105 + i * 0.5) % 1) + 1) % 1;
+      const rad = Math.max(1, r * (1.1 + phase * 0.36 + bandVal * 0.1));
+      const alpha = (1 - phase) * (0.24 + bandVal * 0.2) * b;
 
       ctx.strokeStyle = rgba(this.palette.rim, alpha);
-      ctx.lineWidth = Math.max(1.2, r * (0.026 - i * 0.004));
+      ctx.lineWidth = Math.max(1.0, r * (0.019 - i * 0.003));
       ctx.lineCap = "round";
 
       if (isWisp) {
-        // Side acoustic arcs like Concept 02 (Listening)
-        const arcSpan = 0.68 + bandVal * 0.22;
+        const arcSpan = 0.54 + bandVal * 0.16;
         ctx.beginPath();
-        ctx.arc(cx, cy - r * 0.08, rad, -arcSpan, arcSpan);
+        ctx.arc(cx, cy - r * 0.06, rad, -arcSpan, arcSpan);
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.arc(cx, cy - r * 0.08, rad, Math.PI - arcSpan, Math.PI + arcSpan);
+        ctx.arc(cx, cy - r * 0.06, rad, Math.PI - arcSpan, Math.PI + arcSpan);
         ctx.stroke();
       } else {
-        // Full concentric teal ripple rings like Concept 01 (Listening)
         ctx.beginPath();
         ctx.arc(cx, cy, rad, 0, Math.PI * 2);
         ctx.stroke();

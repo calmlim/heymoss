@@ -14,6 +14,7 @@ import {
   FastLlmDecisionFallback,
   SkillCacheEngine,
   SteerableTaskQueue,
+  StreamingAnswerGate,
   UnifiedLlmClient,
   VoiceApiClient,
   buildDesktopAwareSystemPrompt,
@@ -2251,5 +2252,76 @@ describe("@heymoss/agent-core", () => {
     expect(sse).toContain('"style":"canvas_text"');
     expect(sse).toContain('"surfaceOpacity":0');
     expect(sse).toContain('"alwaysOnTop":false');
+  });
+
+  it("streams natural prose from the very first token while filtering cross-chunk <think> and suppressing XML tool tags", () => {
+    const gate = new StreamingAnswerGate();
+    expect(gate.push("<thi")).toBe("");
+    expect(gate.push("nk>internal reasoning")).toBe("");
+    expect(gate.push(" still thinking</thi")).toBe("");
+    expect(gate.push("nk>\n  你好")).toBe("你好");
+    expect(gate.push("，我是 HeyMoss")).toBe("，我是 HeyMoss");
+    expect(gate.flush()).toBe("");
+    expect(gate.didEmit()).toBe(true);
+    expect(gate.getEmittedText()).toBe("你好，我是 HeyMoss");
+
+    const xmlGate = new StreamingAnswerGate();
+    expect(xmlGate.push("<desktop.")).toBe("");
+    expect(xmlGate.push('launch_app>{"appName":"Notes"}</desktop.launch_app>')).toBe("");
+    expect(xmlGate.flush()).toBe("");
+    expect(xmlGate.didEmit()).toBe(false);
+  });
+
+  it("emits incremental streaming=true deltas over SSE without duplicating final reply text", async () => {
+    const token = "stream-live-token-0123456789abcdef0123456789abcdef";
+    const mockLlm = await startMockServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      for (const piece of ["<think>hidden</think>", "你好", "，欢迎使用", " HeyMoss。"]) {
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [{ delta: { content: piece } }],
+          })}\n\n`,
+        );
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const sidecar = await startAuthenticatedSidecar({ sessionToken: token });
+    cleanups.push(sidecar.close);
+
+    const cfg = createDefaultConfig();
+    cfg.modelRouting.defaultProfile.baseUrl = mockLlm.url;
+
+    const res = await fetch(`http://${sidecar.host}:${sidecar.port}/v1/chat/stream`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        turn: {
+          turnId: "turn-live-typewriter",
+          inputChannel: "text",
+          text: "你好",
+          attachments: [],
+          timestamp: Date.now(),
+        },
+        config: cfg,
+        apiKey: "sk-stream-test",
+      }),
+    });
+    expect(res.status).toBe(200);
+    const sse = await res.text();
+    const deltaPayloads = sse
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => JSON.parse(line.slice(5).trim()) as { type: string; text?: string; streaming?: boolean })
+      .filter((evt) => evt.type === "delta");
+
+    expect(deltaPayloads.length).toBeGreaterThanOrEqual(2);
+    expect(deltaPayloads.every((d) => d.streaming === true)).toBe(true);
+    expect(deltaPayloads.map((d) => d.text).join("")).toBe("你好，欢迎使用 HeyMoss。");
+    expect(sse).not.toContain("hidden");
   });
 });

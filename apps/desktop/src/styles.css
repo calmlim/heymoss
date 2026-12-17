@@ -122,18 +122,40 @@ pre,
   padding: 8px 12px 10px;
 }
 
-/* Compact Obsidian Reply HUD Bubble — crisp border, zero outer grey shadow haze */
+/* Compact Obsidian Reply HUD Bubble — translucent aurora-edge glass */
 .floating-hud {
+  position: relative;
   width: 100%;
-  max-height: 152px;
+  max-height: 168px;
   display: flex;
   flex-direction: column;
-  background: #0e1118;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  border-radius: 14px;
-  padding: 9px 11px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  background: rgba(11, 15, 24, 0.78);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 16px;
+  padding: 10px 12px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 12px 32px rgba(2, 6, 16, 0.36);
   animation: fadeSlideUp 0.18s ease-out;
+}
+
+.floating-hud::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16%;
+  right: 16%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(97, 221, 230, 0.55),
+    rgba(47, 209, 157, 0.55),
+    transparent
+  );
+  pointer-events: none;
 }
 
 .floating-hud-header {
@@ -228,49 +250,86 @@ pre,
   padding: 9px 11px;
 }
 
-/* Unobtrusive Single-Line Thinking & Execution Ticker Pill above Companion */
+/* Unobtrusive Single-Line Thinking, Live Voice Waveform Backdrop & Transient Notice Pill */
 .process-ticker-pill {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  max-width: 316px;
-  height: 32px;
-  padding: 0 7px 0 11px;
+  max-width: 320px;
+  height: 34px;
+  padding: 0 12px;
   border-radius: 999px;
-  background: rgba(12, 17, 26, 0.78);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  border: 1px solid rgba(97, 221, 230, 0.34);
+  background: rgba(10, 15, 24, 0.72);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(97, 221, 230, 0.28);
   color: #f1f5f9;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 6px 20px rgba(2, 6, 16, 0.28);
-  transition: all 0.16s ease;
-  animation: fadeSlideUp 0.15s ease-out;
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 8px 24px rgba(2, 6, 16, 0.32);
+  transition:
+    min-width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.22s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease;
+  animation: fadeSlideUp 0.16s ease-out;
 }
 
 .process-ticker-pill.listening-active {
-  padding-left: 10px;
-  border-color: rgba(47, 209, 157, 0.56);
+  min-width: 156px;
+  height: 36px;
+  padding: 0 14px;
+  background: rgba(8, 13, 22, 0.8);
+  border-color: rgba(47, 209, 157, 0.46);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 0 16px rgba(47, 209, 157, 0.22),
-    0 6px 20px rgba(2, 6, 16, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 22px rgba(47, 209, 157, 0.2),
+    0 8px 24px rgba(2, 6, 16, 0.34);
+}
+
+.process-ticker-pill.listening-active.has-speech-text {
+  min-width: 184px;
+  padding: 0 14px;
+}
+
+.process-ticker-pill.listening-active.live-session {
+  border-color: rgba(97, 221, 230, 0.52);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 0 26px rgba(47, 209, 157, 0.24),
+    0 8px 26px rgba(2, 6, 16, 0.34);
 }
 
 .process-ticker-pill:hover {
-  border-color: rgba(97, 221, 230, 0.62);
-  background: rgba(15, 21, 32, 0.88);
+  border-color: rgba(97, 221, 230, 0.58);
+  background: rgba(12, 18, 29, 0.82);
+}
+
+.live-voice-waveform-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
 }
 
 .ticker-main-btn {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
   min-width: 0;
-  padding: 0 4px 0 0;
+  padding: 0;
   border: none;
   background: transparent;
   color: inherit;
@@ -278,20 +337,51 @@ pre,
   cursor: pointer;
 }
 
+.listening-active .ticker-main-btn {
+  text-shadow: 0 1px 8px rgba(4, 8, 16, 0.85);
+}
+
+.ticker-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #2fd19d;
+  box-shadow: 0 0 10px rgba(47, 209, 157, 0.95);
+  animation: tickerPulse 1.4s ease-in-out infinite;
+}
+
 .ticker-voice-actions {
+  position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   flex-shrink: 0;
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  margin-left: 0;
+  transition:
+    max-width 0.18s ease,
+    opacity 0.16s ease,
+    margin-left 0.18s ease;
+}
+
+.process-ticker-pill:hover .ticker-voice-actions,
+.process-ticker-pill:focus-within .ticker-voice-actions {
+  max-width: 52px;
+  opacity: 1;
+  margin-left: 4px;
 }
 
 .ticker-mini-btn {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
-  border: 1px solid var(--border-hairline);
-  background: rgba(30, 41, 59, 0.85);
-  color: #e2e8f0;
+  border: 1px solid transparent;
+  background: rgba(15, 23, 38, 0.56);
+  color: rgba(226, 232, 240, 0.88);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -301,15 +391,235 @@ pre,
 }
 
 .ticker-mini-btn.confirm:hover {
-  border-color: rgba(52, 211, 153, 0.65);
-  background: rgba(16, 185, 129, 0.25);
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(16, 185, 129, 0.28);
   color: #6ee7b7;
 }
 
 .ticker-mini-btn.cancel:hover {
-  border-color: rgba(248, 113, 113, 0.65);
-  background: rgba(239, 68, 68, 0.25);
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(239, 68, 68, 0.28);
   color: #fca5a5;
+}
+
+/* Transient single-line notice pill (no speech / silent / canceled — never a heavy HUD box) */
+.orb-transient-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 316px;
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(10, 14, 22, 0.84);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1.25;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 8px 22px rgba(2, 6, 16, 0.3);
+  animation: fadeSlideUp 0.16s ease-out;
+}
+
+.orb-transient-notice.tone-amber {
+  border-color: rgba(251, 191, 36, 0.36);
+}
+
+.orb-transient-notice.tone-rose {
+  border-color: rgba(251, 113, 133, 0.38);
+}
+
+.orb-transient-notice.tone-teal {
+  border-color: rgba(47, 209, 157, 0.38);
+}
+
+.orb-transient-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #94a3b8;
+}
+
+.orb-transient-notice.tone-amber .orb-transient-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.75);
+}
+
+.orb-transient-notice.tone-rose .orb-transient-dot {
+  background: #fb7185;
+  box-shadow: 0 0 8px rgba(251, 113, 133, 0.75);
+}
+
+.orb-transient-notice.tone-teal .orb-transient-dot {
+  background: #2fd19d;
+  box-shadow: 0 0 8px rgba(47, 209, 157, 0.75);
+}
+
+.orb-transient-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.orb-transient-retry {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(97, 221, 230, 0.36);
+  background: rgba(56, 189, 248, 0.14);
+  color: #bae6fd;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.orb-transient-retry:hover {
+  background: rgba(56, 189, 248, 0.26);
+  border-color: rgba(97, 221, 230, 0.65);
+  color: #ffffff;
+}
+
+/* Redesigned Minimal Actionable System Notice Card (replaces heavy legacy HUD box for alerts) */
+.orb-notice-card {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  max-width: 312px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: 16px;
+  background: rgba(10, 14, 22, 0.86);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 12px 32px rgba(2, 6, 16, 0.38);
+  animation: fadeSlideUp 0.18s ease-out;
+}
+
+.orb-notice-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16%;
+  right: 16%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(97, 221, 230, 0.52),
+    rgba(47, 209, 157, 0.52),
+    transparent
+  );
+  pointer-events: none;
+}
+
+.orb-notice-card.tone-amber {
+  border-color: rgba(251, 191, 36, 0.34);
+}
+
+.orb-notice-card.tone-rose {
+  border-color: rgba(251, 113, 133, 0.34);
+}
+
+.orb-notice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.orb-notice-dot {
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #61dde6;
+  box-shadow: 0 0 9px rgba(97, 221, 230, 0.8);
+}
+
+.orb-notice-card.tone-amber .orb-notice-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 9px rgba(251, 191, 36, 0.8);
+}
+
+.orb-notice-card.tone-rose .orb-notice-dot {
+  background: #fb7185;
+  box-shadow: 0 0 9px rgba(251, 113, 133, 0.8);
+}
+
+.orb-notice-message {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: #eef2f7;
+  word-break: break-word;
+}
+
+.orb-notice-close {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  margin: -2px -4px 0 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(148, 163, 184, 0.8);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.orb-notice-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.orb-notice-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.orb-notice-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(97, 221, 230, 0.42);
+  background: linear-gradient(
+    135deg,
+    rgba(47, 209, 157, 0.2),
+    rgba(56, 189, 248, 0.22)
+  );
+  color: #e6fbff;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.orb-notice-cta:hover {
+  border-color: rgba(97, 221, 230, 0.78);
+  background: linear-gradient(
+    135deg,
+    rgba(47, 209, 157, 0.32),
+    rgba(56, 189, 248, 0.34)
+  );
+  color: #ffffff;
 }
 
 .ticker-pulse-dot {
@@ -3112,6 +3422,24 @@ pre,
 .spatial-output-wrap.visual-editorial.scale-lg .spatial-editorial-sheet { font-size: 17px; line-height: 1.56; }
 .spatial-output-wrap.visual-editorial.scale-xl .spatial-editorial-sheet { font-size: 20px; line-height: 1.48; }
 .spatial-output-wrap.visual-editorial.scale-giant .spatial-editorial-sheet { font-size: 24px; line-height: 1.42; }
+
+/* Luminous inline cursor dot appended during live typewriter streaming */
+.spatial-stream-caret {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  vertical-align: 0.08em;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2fd19d, #61dde6);
+  box-shadow: 0 0 10px rgba(97, 221, 230, 0.92);
+  animation: streamCaretPulse 0.95s ease-in-out infinite;
+}
+
+@keyframes streamCaretPulse {
+  0%, 100% { opacity: 0.95; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.76); }
+}
 
 /* Mode D: Ultra-Light Translucent Toast */
 .spatial-toast-strip {

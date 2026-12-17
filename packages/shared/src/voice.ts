@@ -146,3 +146,78 @@ export function classifySteeringIntent(rawText: string): "abort" | "steer" {
   }
   return "steer";
 }
+
+const VOICE_SESSION_END_RE =
+  /^(?:先这样|先这样吧|好了|好了谢谢|谢谢好了|结束对话|退出对话|结束语音|退出语音|不用听了|别听了|闭麦|退下|退下吧|休息吧|去休息吧|晚安|拜拜|再见|没事了|没有了|就这些|end\s+(?:session|conversation|voice)|stop\s+listening|goodbye|bye\s*bye|that(?:'s|\s+is)\s+all|never\s*mind\s+bye)[。！？!.,，~\s]*$/i;
+
+/**
+ * Recognizes natural voice phrases that gracefully end a continuous Live Voice Session
+ * without spending LLM tokens (Tier 0 local intercept).
+ */
+export function isVoiceSessionEndPhrase(rawText: string): boolean {
+  const cleaned = rawText.trim();
+  if (!cleaned || cleaned.length > 24) return false;
+  return VOICE_SESSION_END_RE.test(cleaned);
+}
+
+export type SystemNoticeKind =
+  | "no_speech"
+  | "permission_denied"
+  | "missing_api_key"
+  | "service_unavailable"
+  | "error"
+  | "info";
+
+/**
+ * Accurately classifies a system/voice notice so transient "no speech" alerts
+ * NEVER mis-trigger a "Permissions & Security" settings CTA.
+ */
+export function classifySystemNoticeKind(message: string): SystemNoticeKind {
+  const text = message.trim();
+  const lower = text.toLowerCase();
+  if (!text) return "info";
+
+  if (
+    lower.includes("未识别到有效语音") ||
+    lower.includes("没有检测到说话") ||
+    lower.includes("未检测到有效语音") ||
+    lower.includes("no speech") ||
+    lower.includes("empty audio")
+  ) {
+    return "no_speech";
+  }
+
+  if (
+    lower.includes("api key") ||
+    lower.includes("apikey") ||
+    lower.includes("unauthorized") ||
+    lower.includes("401") ||
+    lower.includes("密钥") ||
+    lower.includes("模型")
+  ) {
+    return "missing_api_key";
+  }
+
+  if (
+    lower.includes("未获得") ||
+    lower.includes("权限") ||
+    lower.includes("permission") ||
+    lower.includes("denied") ||
+    lower.includes("not authorized") ||
+    lower.includes("tcc") ||
+    lower.includes("info.plist")
+  ) {
+    return "permission_denied";
+  }
+
+  if (
+    lower.includes("不可用") ||
+    lower.includes("unavailable") ||
+    lower.includes("timed out") ||
+    lower.includes("超时")
+  ) {
+    return "service_unavailable";
+  }
+
+  return "error";
+}

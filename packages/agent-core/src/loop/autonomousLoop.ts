@@ -39,6 +39,219 @@ export interface PlannedAction {
 
 const MAX_BATCH_ACTIONS = 4;
 
+const STREAM_SUPPRESS_PREFIX_RE =
+  /^(?:<\s*(?:｜|\|)DSML|<[a-z_]+\.[a-z_]+|<tool_call|<invoke|<function_calls|\{\s*"(?:tool|action|name|function|calls)"|```\s*(?:json|tool|xml)\b)/i;
+
+const STREAM_INLINE_TOOL_RE =
+  /(?:<\s*(?:｜|\|)DSML|<tool_call|<invoke\b|<function_calls|<desktop\.|<browser\.|<fs\.|<shell\.|<hud\.)/i;
+
+const STREAM_MONOLOGUE_START_RE =
+  /^(?:the user\b|user (?:wants|asked|is asking)\b|let(?:'s| me) (?:check|call|inspect|first|see|look|try|think|use)\b|i (?:need|should|will) (?:to )?(?:call|use|check|inspect|open|click|type|first)\b|wait[,:\s]|hmm[,:\s]|okay[,:\s]+(?:let|the user|i )|first[,:\s]+(?:let|i need|i should|we need)\b)/i;
+
+const PARTIAL_OPEN_THINK_RE = /<(?:t(?:h(?:i(?:n(?:k(?:i(?:n(?:g)?)?)?)?)?)?)?)?$/i;
+
+/**
+ * Low-latency incremental streaming gate for Tool-First LLM responses:
+ * - Strips `<think>...</think>` reasoning blocks across arbitrary SSE chunk boundaries.
+ * - Immediately streams natural prose from the very first token (zero artificial lag).
+ * - Buffers only suspicious `<`, `{`, `[`, code-fence, or leaked English-monologue prefixes
+ *   so neither pseudo-tool XML nor untagged planning monologues ever flash on screen.
+ */
+export class StreamingAnswerGate {
+  private readonly userPrefersChinese: boolean;
+  private rawBuf = "";
+  private inThink = false;
+  private visiblePrefix = "";
+  private skippingMonologuePara = false;
+  private mode: "buffering" | "live" | "suppressed" = "buffering";
+  private emittedText = "";
+
+  constructor(userPrompt = "") {
+    this.userPrefersChinese = /[\u4e00-\u9fff]/.test(userPrompt);
+  }
+
+  push(chunk: string): string {
+    if (!chunk || this.mode === "suppressed") return "";
+    this.rawBuf += chunk;
+    const clean = this.drainCleanVisible();
+    if (!clean) return "";
+
+    if (this.mode === "live") {
+      if (STREAM_INLINE_TOOL_RE.test(clean)) {
+        this.mode = "suppressed";
+        return "";
+      }
+      this.emittedText += clean;
+      return clean;
+    }
+
+    this.visiblePrefix += clean;
+    return this.evaluateBufferedPrefix();
+  }
+
+  private evaluateBufferedPrefix(): string {
+    while (true) {
+      while (this.skippingMonologuePara) {
+        const breakIdx = this.visiblePrefix.indexOf("\n\n");
+        if (breakIdx === -1) {
+          if (this.visiblePrefix.length > 256) {
+            this.visiblePrefix = this.visiblePrefix.slice(-64);
+          }
+          return "";
+        }
+        this.visiblePrefix = this.visiblePrefix.slice(breakIdx + 2);
+        this.skippingMonologuePara = false;
+      }
+
+      const trimmed = this.visiblePrefix.replace(/^\s+/, "");
+      if (!trimmed) return "";
+
+      if (STREAM_SUPPRESS_PREFIX_RE.test(trimmed) || STREAM_INLINE_TOOL_RE.test(trimmed)) {
+        this.mode = "suppressed";
+        this.visiblePrefix = "";
+        return "";
+      }
+
+      if (STREAM_MONOLOGUE_START_RE.test(trimmed)) {
+        const breakIdx = trimmed.indexOf("\n\n");
+        if (breakIdx !== -1) {
+          this.visiblePrefix = trimmed.slice(breakIdx + 2);
+          continue;
+        }
+        this.skippingMonologuePara = true;
+        this.visiblePrefix = trimmed;
+        return "";
+      }
+
+      const suspiciousStart =
+        trimmed.startsWith("<") ||
+        trimmed.startsWith("{") ||
+        trimmed.startsWith("[") ||
+        trimmed.startsWith("`");
+
+      // When the user asked in Chinese, hold purely-ASCII prefixes briefly (<= 24 chars)
+      // to check if a reasoning model started leaking an English monologue like "The user wants..."
+      const looksLikeAsciiLeadForZhPrompt =
+        this.userPrefersChinese && /^[A-Za-z]/.test(trimmed) && !/[\u4e00-\u9fff]/.test(trimmed);
+
+      // Even for English prompts, hold very short prefixes matching the start of "The user" / "Wait,"
+      const maybeMonologueStart =
+        trimmed.length < 18 &&
+        /^(?:t(?:h(?:e(?:\s+u(?:s(?:e(?:r)?)?)?)?)?)?|u(?:s(?:e(?:r)?)?)?|l(?:e(?:t)?)?|i(?:\s+(?:n|s|w))?|w(?:a(?:i(?:t)?)?)?|o(?:k(?:a(?:y)?)?)?|f(?:i(?:r(?:s(?:t)?)?)?)?)$/i.test(
+          trimmed,
+        );
+
+      if (!suspiciousStart && !looksLikeAsciiLeadForZhPrompt && !maybeMonologueStart) {
+        this.mode = "live";
+        this.visiblePrefix = "";
+        this.emittedText += trimmed;
+        return trimmed;
+      }
+
+      if (
+        (suspiciousStart && trimmed.length >= 28) ||
+        (looksLikeAsciiLeadForZhPrompt && trimmed.length >= 24) ||
+        (maybeMonologueStart && trimmed.length >= 18)
+      ) {
+        this.mode = "live";
+        this.visiblePrefix = "";
+        this.emittedText += trimmed;
+        return trimmed;
+      }
+
+      return "";
+    }
+  }
+
+  flush(): string {
+    if (this.mode === "suppressed") return "";
+    if (!this.inThink && this.rawBuf.length > 0) {
+      this.visiblePrefix += this.rawBuf;
+      this.rawBuf = "";
+    }
+    if (this.skippingMonologuePara) {
+      const breakIdx = this.visiblePrefix.indexOf("\n\n");
+      if (breakIdx === -1) {
+        this.visiblePrefix = "";
+        return "";
+      }
+      this.visiblePrefix = this.visiblePrefix.slice(breakIdx + 2);
+      this.skippingMonologuePara = false;
+    }
+    if (this.mode === "buffering") {
+      const trimmed = this.visiblePrefix.replace(/^\s+/, "");
+      this.visiblePrefix = "";
+      if (
+        !trimmed ||
+        STREAM_SUPPRESS_PREFIX_RE.test(trimmed) ||
+        STREAM_INLINE_TOOL_RE.test(trimmed) ||
+        STREAM_MONOLOGUE_START_RE.test(trimmed)
+      ) {
+        this.mode = "suppressed";
+        return "";
+      }
+      this.mode = "live";
+      this.emittedText += trimmed;
+      return trimmed;
+    }
+    return "";
+  }
+
+  suppress(): void {
+    this.mode = "suppressed";
+    this.visiblePrefix = "";
+    this.rawBuf = "";
+  }
+
+  didEmit(): boolean {
+    return this.emittedText.length > 0;
+  }
+
+  getEmittedText(): string {
+    return this.emittedText;
+  }
+
+  private drainCleanVisible(): string {
+    let out = "";
+    while (this.rawBuf.length > 0) {
+      if (!this.inThink) {
+        const openMatch = this.rawBuf.match(/<think(?:ing)?>/i);
+        if (openMatch && openMatch.index !== undefined) {
+          out += this.rawBuf.slice(0, openMatch.index);
+          this.rawBuf = this.rawBuf.slice(openMatch.index + openMatch[0].length);
+          this.inThink = true;
+          continue;
+        }
+        const partialIdx = this.rawBuf.lastIndexOf("<");
+        if (
+          partialIdx !== -1 &&
+          this.rawBuf.length - partialIdx <= 10 &&
+          PARTIAL_OPEN_THINK_RE.test(this.rawBuf.slice(partialIdx))
+        ) {
+          out += this.rawBuf.slice(0, partialIdx);
+          this.rawBuf = this.rawBuf.slice(partialIdx);
+          break;
+        }
+        out += this.rawBuf;
+        this.rawBuf = "";
+      } else {
+        const closeMatch = this.rawBuf.match(/<\/think(?:ing)?>/i);
+        if (closeMatch && closeMatch.index !== undefined) {
+          this.rawBuf = this.rawBuf.slice(closeMatch.index + closeMatch[0].length);
+          this.inThink = false;
+          continue;
+        }
+        // Keep only the last 12 chars in case `</thinking>` spans chunks
+        if (this.rawBuf.length > 12) {
+          this.rawBuf = this.rawBuf.slice(-12);
+        }
+        break;
+      }
+    }
+    return out;
+  }
+}
+
 /**
  * Canonical mapping between API-safe native function names (`[a-zA-Z0-9_-]`)
  * and HeyMoss's internal dot-namespaced tool identifiers.
@@ -1673,42 +1886,78 @@ export class AutonomousAgentLoop {
         });
       }
 
-      // Never stream raw intermediate planning text into the HUD or TTS before we
-      // know whether this turn invokes tools vs produces the final summary reply.
+      // Stream final-answer tokens incrementally through StreamingAnswerGate so
+      // natural replies appear word-by-word on the spatial canvas within ~300-600ms,
+      // while `<think>` blocks and pseudo-tool XML tags remain strictly hidden.
+      let streamGate = new StreamingAnswerGate(turn.text);
+      const makeStreamCallbacks = () => ({
+        onDelta: (chunk: string) => {
+          const piece = streamGate.push(chunk);
+          if (piece) {
+            emit({
+              type: "delta",
+              turnId: turn.turnId,
+              text: piece,
+              streaming: true,
+            });
+          }
+        },
+        onToolCall: () => {
+          const hadStreamed = streamGate.didEmit();
+          streamGate.suppress();
+          if (hadStreamed) {
+            emit({ type: "stage_stream_reset", turnId: turn.turnId });
+          }
+        },
+      });
+
       let completion: Awaited<ReturnType<UnifiedLlmClient["completeText"]>>;
       try {
-        completion = await this.llm.completeText({
-          profile,
-          apiKey,
-          messages: builtMessages,
-          tools: useNativeTools ? nativeTools : undefined,
-          toolChoice: useNativeTools ? "auto" : undefined,
-          enablePromptCaching: config.costPolicy.enablePromptCaching,
-          signal,
-        });
-      } catch (err) {
-        if (allowImagePayloads && requestHasImages && isUnsupportedImageError(err)) {
-          allowImagePayloads = false;
-          completion = await this.llm.completeText({
+        completion = await this.llm.completeText(
+          {
             profile,
             apiKey,
-            messages: buildMessages(useNativeTools),
-            tools: useNativeTools
-              ? nativeTools.filter((t) => t.name !== "desktop_screenshot")
-              : undefined,
+            messages: builtMessages,
+            tools: useNativeTools ? nativeTools : undefined,
             toolChoice: useNativeTools ? "auto" : undefined,
             enablePromptCaching: config.costPolicy.enablePromptCaching,
             signal,
-          });
+          },
+          makeStreamCallbacks(),
+        );
+      } catch (err) {
+        if (streamGate.didEmit()) {
+          emit({ type: "stage_stream_reset", turnId: turn.turnId });
+        }
+        streamGate = new StreamingAnswerGate(turn.text);
+        if (allowImagePayloads && requestHasImages && isUnsupportedImageError(err)) {
+          allowImagePayloads = false;
+          completion = await this.llm.completeText(
+            {
+              profile,
+              apiKey,
+              messages: buildMessages(useNativeTools),
+              tools: useNativeTools
+                ? nativeTools.filter((t) => t.name !== "desktop_screenshot")
+                : undefined,
+              toolChoice: useNativeTools ? "auto" : undefined,
+              enablePromptCaching: config.costPolicy.enablePromptCaching,
+              signal,
+            },
+            makeStreamCallbacks(),
+          );
         } else if (useNativeTools && isUnsupportedToolsError(err)) {
           useNativeTools = false;
-          completion = await this.llm.completeText({
-            profile,
-            apiKey,
-            messages: buildMessages(false),
-            enablePromptCaching: config.costPolicy.enablePromptCaching,
-            signal,
-          });
+          completion = await this.llm.completeText(
+            {
+              profile,
+              apiKey,
+              messages: buildMessages(false),
+              enablePromptCaching: config.costPolicy.enablePromptCaching,
+              signal,
+            },
+            makeStreamCallbacks(),
+          );
         } else {
           throw err;
         }
@@ -1755,7 +2004,22 @@ export class AutonomousAgentLoop {
         });
       }
 
+      if (plannedActions.length > 0 && streamGate.didEmit()) {
+        emit({ type: "stage_stream_reset", turnId: turn.turnId });
+      }
+
       if (plannedActions.length === 0) {
+        const trailing = streamGate.flush();
+        if (trailing) {
+          emit({
+            type: "delta",
+            turnId: turn.turnId,
+            text: trailing,
+            streaming: true,
+          });
+        }
+        let streamedLive = streamGate.didEmit();
+
         finalText = sanitizeFinalUserSummary(completion.text, turn.text);
         if (!finalText && lastPresentedContent) {
           finalText = lastPresentedContent;
@@ -1765,6 +2029,7 @@ export class AutonomousAgentLoop {
         // always receives a clear summary instead of silence.
         if (!finalText && stepCounter > 0 && !explicitStagePresented) {
           try {
+            const synthGate = new StreamingAnswerGate(turn.text);
             const synthMsgs: LlmMessage[] = [
               ...buildMessages(useNativeTools),
               {
@@ -1773,14 +2038,39 @@ export class AutonomousAgentLoop {
                   "请直接基于上面已经采集到的网页/屏幕内容，用简洁清晰的 Markdown 总结回答用户的原始问题，不要再调用任何工具。",
               },
             ];
-            const synth = await this.llm.completeText({
-              profile,
-              apiKey,
-              messages: synthMsgs,
-              toolChoice: "none",
-              enablePromptCaching: config.costPolicy.enablePromptCaching,
-              signal,
-            });
+            const synth = await this.llm.completeText(
+              {
+                profile,
+                apiKey,
+                messages: synthMsgs,
+                toolChoice: "none",
+                enablePromptCaching: config.costPolicy.enablePromptCaching,
+                signal,
+              },
+              {
+                onDelta: (chunk) => {
+                  const piece = synthGate.push(chunk);
+                  if (piece) {
+                    emit({
+                      type: "delta",
+                      turnId: turn.turnId,
+                      text: piece,
+                      streaming: true,
+                    });
+                  }
+                },
+              },
+            );
+            const synthTail = synthGate.flush();
+            if (synthTail) {
+              emit({
+                type: "delta",
+                turnId: turn.turnId,
+                text: synthTail,
+                streaming: true,
+              });
+            }
+            streamedLive = streamedLive || synthGate.didEmit();
             finalText = sanitizeFinalUserSummary(synth.text, turn.text);
           } catch {
             // Fall through to deterministic summary below if synthesis fails
@@ -1805,8 +2095,12 @@ export class AutonomousAgentLoop {
               turnId: turn.turnId,
               presentation: inferDefaultStagePresentation(finalText, turn.text),
             });
+          } else if (streamedLive && isMetaAckAfterHud) {
+            emit({ type: "stage_stream_reset", turnId: turn.turnId });
           }
-          emit({ type: "delta", turnId: turn.turnId, text: finalText });
+          if (!streamedLive) {
+            emit({ type: "delta", turnId: turn.turnId, text: finalText });
+          }
         }
         return {
           completed: true,

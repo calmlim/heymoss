@@ -1,4 +1,8 @@
-import type { ExecutionMode, OutputMode } from "@heymoss/shared";
+import {
+  isVoiceSessionEndPhrase,
+  type ExecutionMode,
+  type OutputMode,
+} from "@heymoss/shared";
 
 export type Tier0Action =
   | {
@@ -14,6 +18,10 @@ export type Tier0Action =
   | {
       kind: "open_app";
       appName: string;
+      reply: string;
+    }
+  | {
+      kind: "end_voice_session";
       reply: string;
     }
   | {
@@ -77,6 +85,18 @@ export class Tier0LocalRuleEngine {
     const started = performance.now();
     const text = rawText.trim();
     if (!text || text.length > 48) return null;
+
+    if (isVoiceSessionEndPhrase(text)) {
+      return {
+        ruleId: "tier0.voice.end_session",
+        actionLabel: "结束实时语音对话",
+        action: {
+          kind: "end_voice_session",
+          reply: "好的，先退回待机，随时叫我。",
+        },
+        latencyMs: Math.max(1, Math.round(performance.now() - started)),
+      };
+    }
 
     if (/^(静音|开启静音|静音模式|别说话|mute|silent mode)$/i.test(text)) {
       return {

@@ -1192,7 +1192,10 @@ export class UnifiedLlmClient {
 
   async completeText(
     req: LlmCompletionRequest,
-    callbacks?: { onDelta?: (text: string) => void },
+    callbacks?: {
+      onDelta?: (text: string) => void;
+      onToolCall?: (call: LlmToolCall) => void;
+    },
   ): Promise<{
     text: string;
     toolCalls: LlmToolCall[];
@@ -1211,6 +1214,7 @@ export class UnifiedLlmClient {
         callbacks?.onDelta?.(chunk.text);
       } else if (chunk.type === "tool_call") {
         toolCalls.push(chunk.call);
+        callbacks?.onToolCall?.(chunk.call);
       } else if (chunk.type === "usage") {
         inputTokens = chunk.inputTokens;
         outputTokens = chunk.outputTokens;

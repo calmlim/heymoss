@@ -53,11 +53,17 @@ export interface AudioSpectrumPayload {
   speechDetected: boolean;
 }
 
+export interface VoiceInterimPayload {
+  text: string;
+  isFinal: boolean;
+}
+
 export interface NativeRecordingResult {
   wavBase64: string;
   mimeType: string;
   durationMs: number;
   sampleCount: number;
+  liveTranscript?: string;
 }
 
 export interface SystemPermissionCheck {
@@ -308,11 +314,25 @@ export async function stopNativeMic(): Promise<NativeRecordingResult> {
   return invoke<NativeRecordingResult>("stop_native_mic");
 }
 
+export async function cancelNativeMic(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("cancel_native_mic");
+}
+
 export async function listenAudioSpectrum(
   cb: (payload: AudioSpectrumPayload) => void,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
   return listen<AudioSpectrumPayload>("heymoss://audio-spectrum", (e) =>
+    cb(e.payload),
+  );
+}
+
+export async function listenVoiceInterim(
+  cb: (payload: VoiceInterimPayload) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<VoiceInterimPayload>("heymoss://voice-interim", (e) =>
     cb(e.payload),
   );
 }
