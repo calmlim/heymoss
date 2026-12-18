@@ -1,4 +1,9 @@
-import type { HeyMossConfig, ModelProfile, UserTurnInput } from "@heymoss/shared";
+import type {
+  HeyMossConfig,
+  ModelProfile,
+  ReplyVerbosity,
+  UserTurnInput,
+} from "@heymoss/shared";
 import type { RouteTarget } from "@heymoss/drivers";
 import type { LlmToolDefinition } from "../llm/client.js";
 
@@ -588,4 +593,34 @@ export const FALLBACK_TEXT_AGENT_SYSTEM_PROMPT = [
   "If you need to invoke 1 to 4 sequential tools, emit ONLY a <heymoss_actions>[{\"tool\":\"...\",\"params\":{...}}]</heymoss_actions> block.",
   "When done, reply directly in natural language without <heymoss_actions>.",
 ].join("\n");
+
+/**
+ * Builds strict, prompt-cache-friendly output discipline instructions aligned with the user's
+ * selected `replyVerbosity` mode so desktop overlays stay crisp and never nag with follow-up prompts.
+ */
+export function buildReplyStylePrompt(verbosity: ReplyVerbosity = "concise"): string {
+  if (verbosity === "detailed") {
+    return [
+      "OUTPUT STYLE (Detailed):",
+      "- Provide thorough, well-structured Markdown when explaining or summarizing.",
+      "- For pure desktop actions, briefly state the outcome without repeating trivial mechanical steps.",
+      "- Avoid filler preambles; only ask follow-up questions when genuine ambiguity or failure blocks completion.",
+    ].join("\n");
+  }
+  if (verbosity === "action_silent") {
+    return [
+      "OUTPUT STYLE (Action-Silent / Ultra-Minimal):",
+      "- STRICT RULE for pure computer actions (opening apps/URLs, searching, clicking, typing, playing media, creating notes): once succeeded, output ONLY a minimal 3-8 char acknowledgement like `✓ 已完成` (HeyMoss will complete silently with zero popup).",
+      "- NEVER narrate step-by-step what you clicked or opened.",
+      "- STRICT RULE against unprompted follow-ups: NEVER end with promotional suggestions or questions like '要不要我帮你…？' / '需要我继续…吗？' / 'Would you like me to…?'. ONLY ask a question when required parameters are missing or an action failed.",
+      "- For genuine Q&A or reading/summarization requests, give the core answer directly in <= 5 tight bullet points or <= 150 chars unless the user explicitly asks for full detail.",
+    ].join("\n");
+  }
+  return [
+    "OUTPUT STYLE (Concise Result — Default):",
+    "- STRICT RULE for pure computer actions (opening apps/URLs, searching, clicking, typing, playing media, creating notes): once succeeded, reply with ONLY ONE crisp line (<= 15 Chinese chars or <= 10 English words) confirming the final outcome (e.g. `✓ 已在百度搜索「今日新闻」` or `✓ 已打开备忘录并新建笔记`). NEVER list or recap the steps you performed.",
+    "- For Q&A, webpage reading, or summaries: lead straight with the core facts (aim for 3-5 tight bullet points or <= 150 chars unless the user explicitly asks to elaborate/explain in detail). Skip polite filler like '好的，我帮你查看了屏幕…'.",
+    "- STRICT RULE against unprompted follow-ups: NEVER append generic closing questions or next-step offers like '需要我继续帮你总结吗？' / '要不要我再…？' / 'Let me know if you want…'. ONLY ask a question when information is genuinely missing or an action failed and needs user choice.",
+  ].join("\n");
+}
 

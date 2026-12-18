@@ -346,7 +346,8 @@ describe("@heymoss/agent-core", () => {
     expect(t0Res.status).toBe(200);
     const t0Text = await t0Res.text();
     expect(t0Text).toContain('"type":"tier0_hit"');
-    expect(t0Text).toContain("0 Token");
+    expect(t0Text).toContain('"ruleId":"tier0.system.time"');
+    expect(t0Text).toContain("当前时间：");
 
     // 2. Mutating tool suspends with approval_required and resumes after /v1/approvals/resolve
     const toolResPromise = fetch(
@@ -2332,5 +2333,95 @@ describe("@heymoss/agent-core", () => {
     expect(deltaPayloads.every((d) => d.streaming === true)).toBe(true);
     expect(deltaPayloads.map((d) => d.text).join("")).toBe("你好，欢迎使用 HeyMoss。");
     expect(sse).not.toContain("hidden");
+  });
+
+  it("emits silentAck without stage_present popup for pure actions in action_silent verbosity and flags one-shot forceSpeak", async () => {
+    const token = "silent-ack-token-0123456789abcdef0123456789abcdef";
+    const mockBridge = await startMockServer(async (_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, output: "Opened URL" }));
+    });
+    let step = 0;
+    const mockLlm = await startMockServer((_req, res) => {
+      step += 1;
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      if (step === 1) {
+        const plan = `<heymoss_actions>${JSON.stringify([
+          { tool: "desktop.open_url", params: { url: "https://www.baidu.com" } },
+        ])}</heymoss_actions>`;
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: plan } }] })}\n\n`);
+      } else {
+        res.write(
+          `data: ${JSON.stringify({ choices: [{ delta: { content: "✓ 已打开百度" } }] })}\n\n`,
+        );
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const sidecar = await startAuthenticatedSidecar({ sessionToken: token });
+    cleanups.push(sidecar.close);
+
+    const cfg = createDefaultConfig();
+    cfg.actionApprovalPolicy = "auto_allow";
+    cfg.replyVerbosity = "action_silent";
+    cfg.modelRouting.defaultProfile.baseUrl = mockLlm.url;
+
+    const silentRes = await fetch(`http://${sidecar.host}:${sidecar.port}/v1/chat/stream`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        turn: {
+          turnId: "turn-action-silent",
+          inputChannel: "text",
+          text: "打开谷歌浏览器访问百度",
+          attachments: [],
+          timestamp: Date.now(),
+        },
+        config: cfg,
+        apiKey: "sk-silent-test",
+        hostBridgeUrl: mockBridge.url,
+      }),
+    });
+    expect(silentRes.status).toBe(200);
+    const silentEvents = (await silentRes.text())
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => JSON.parse(line.slice(5).trim()) as Record<string, unknown>);
+    expect(silentEvents.some((e) => e["type"] === "stage_present")).toBe(false);
+    expect(
+      silentEvents.some((e) => e["type"] === "done" && e["silentAck"] === true),
+    ).toBe(true);
+
+    // One-shot voice request must set route.forceSpeak=true even under default silent_hud
+    const speakRes = await fetch(`http://${sidecar.host}:${sidecar.port}/v1/chat/stream`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        turn: {
+          turnId: "turn-oneshot-speak",
+          inputChannel: "text",
+          text: "用语音告诉我今天天气",
+          attachments: [],
+          timestamp: Date.now(),
+        },
+        config: cfg,
+        apiKey: "sk-silent-test",
+        hostBridgeUrl: mockBridge.url,
+      }),
+    });
+    expect(speakRes.status).toBe(200);
+    const speakEvents = (await speakRes.text())
+      .split("\n")
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => JSON.parse(line.slice(5).trim()) as Record<string, unknown>);
+    const routeEvt = speakEvents.find((e) => e["type"] === "route");
+    expect(routeEvt?.["forceSpeak"]).toBe(true);
   });
 });

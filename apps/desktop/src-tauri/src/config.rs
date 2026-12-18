@@ -165,6 +165,10 @@ fn default_language() -> String {
     "auto".into()
 }
 
+fn default_reply_verbosity() -> String {
+    "concise".into()
+}
+
 fn default_approval_policy() -> String {
     "always_ask".into()
 }
@@ -187,6 +191,8 @@ pub struct HeyMossConfig {
     #[serde(default = "default_language")]
     pub language: String,
     pub output_mode: String,
+    #[serde(default = "default_reply_verbosity")]
+    pub reply_verbosity: String,
     pub execution_mode: String,
     #[serde(default = "default_approval_policy")]
     pub action_approval_policy: String,
@@ -215,7 +221,8 @@ impl Default for HeyMossConfig {
         Self {
             onboarding_completed: false,
             language: "auto".into(),
-            output_mode: "smart_follow".into(),
+            output_mode: "silent_hud".into(),
+            reply_verbosity: default_reply_verbosity(),
             execution_mode: "auto".into(),
             action_approval_policy: default_approval_policy(),
             secret_storage_mode: default_secret_storage_mode(),
@@ -303,6 +310,8 @@ mod tests {
         let path = dir.join("config.json");
         let default_cfg = HeyMossConfig::default();
         assert_eq!(default_cfg.orb_theme_id, "mist-wisp");
+        assert_eq!(default_cfg.output_mode, "silent_hud");
+        assert_eq!(default_cfg.reply_verbosity, "concise");
         assert!(default_cfg.companion_behavior.eye_tracking);
         assert!(default_cfg.companion_behavior.audio_resonance);
         assert_eq!(default_cfg.companion_behavior.idle_sleep_minutes, 5);

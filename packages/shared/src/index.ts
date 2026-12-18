@@ -31,6 +31,13 @@ export const OutputModeSchema = z.enum([
 ]);
 export type OutputMode = z.infer<typeof OutputModeSchema>;
 
+export const ReplyVerbositySchema = z.enum([
+  "concise",
+  "action_silent",
+  "detailed",
+]);
+export type ReplyVerbosity = z.infer<typeof ReplyVerbositySchema>;
+
 export const ExecutionModeSchema = z.enum([
   "host_native",
   "virtual_stage",
@@ -138,6 +145,7 @@ export const HeyMossConfigSchema = z.object({
   onboardingCompleted: z.boolean().default(false),
   language: AppLanguageSchema.default("auto"),
   outputMode: OutputModeSchema,
+  replyVerbosity: ReplyVerbositySchema.default("concise"),
   executionMode: ExecutionModeSchema,
   actionApprovalPolicy: ActionApprovalPolicySchema.default("always_ask"),
   secretStorageMode: SecretStorageModeSchema.default("local_encrypted"),
@@ -205,7 +213,8 @@ export function createDefaultConfig(): HeyMossConfig {
   return {
     onboardingCompleted: false,
     language: "auto",
-    outputMode: "smart_follow",
+    outputMode: "silent_hud",
+    replyVerbosity: "concise",
     executionMode: "auto",
     actionApprovalPolicy: "always_ask",
     secretStorageMode: "local_encrypted",

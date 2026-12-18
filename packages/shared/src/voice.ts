@@ -59,14 +59,20 @@ export function createDefaultVoiceEngineConfig(): VoiceEngineConfig {
 }
 
 /**
- * Strips Markdown formatting artifacts so spoken TTS output sounds natural.
+ * Strips Markdown formatting artifacts, code blocks, table rules, and raw URLs
+ * so spoken TTS output sounds natural instead of reciting punctuation or web links.
  */
 export function stripMarkdownForSpeech(raw: string): string {
   return raw
-    .replace(/```[\s\S]*?```/g, " 代码块已显示在浮窗中。")
-    .replace(/`([^`]+)`/g, "$1")
+    .replace(/```[\s\S]*?```/g, " 代码已显示在屏幕上。")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/https?:\/\/[^\s)）\]】>]+/gi, "")
+    .replace(/^\s*\|?[\s:-]+\|[\s|:-]*$/gm, "")
+    .replace(/\|/g, " ")
+    .replace(/^\s*[-*•]\s+/gm, "")
+    .replace(/[✓✔✕✖⚡🎤💭↪⏹]/g, "")
     .replace(/[*_~#>]/g, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -256,6 +262,40 @@ export function matchWakeWordCommand(
   }
 
   return { matched: false, remainder: trimmed };
+}
+
+const NEGATIVE_VOICE_GUARD_RE =
+  /(?:(?:不要|别|不用|不必|关掉|关闭|停止|取消|无需)(?:用|再|去|给|把)?\s*(?:语音|朗读|播报|念|读|说话|出声)|(?:don'?t|do\s+not|stop|disable|mute|no)\s+(?:speak|read|voice|audio))/i;
+
+const ONE_SHOT_VOICE_RE =
+  /(?:用语音(?:告诉我|回答|回复|说|读|念|讲)|语音(?:告诉我|播报一下|读一下|念一下)|读给我听|念给我听|读出来|念出来|朗读(?:一下|出来|给我听)?|播报(?:一下|出来)?|read\s+(?:it\s+|this\s+)?(?:out\s+)?aloud|speak\s+(?:the\s+)?(?:reply|answer|summary|result)|tell\s+me\s+out\s+loud|say\s+it\s+out\s+loud)/i;
+
+/**
+ * Detects whether a user turn explicitly requests spoken playback for this single turn
+ * (e.g. "帮我总结一下并读给我听", "用语音告诉我今天天气") even while global TTS is muted.
+ */
+export function wantsOneShotVoiceReply(rawText: string): boolean {
+  const cleaned = rawText.trim();
+  if (!cleaned) return false;
+  if (NEGATIVE_VOICE_GUARD_RE.test(cleaned)) return false;
+  return ONE_SHOT_VOICE_RE.test(cleaned);
+}
+
+const INFO_OR_SUMMARY_INTENT_RE =
+  /(?:总结|汇总|概括|摘要|分析|解释|说明|是什么|是谁|为什么|怎么|如何|多少|哪些|哪里|哪个|几点|翻译|写一[篇段封个条]|帮我看|看一下|看看|告诉我|读一下|念一下|读出来|念出来|朗读|阅读|对比|比较|列出|有哪些|查(?:一下|查)?(?:今天|明天|现在)?(?:天气|气温|价格|评分|汇率|结果)|summarize|summary|explain|analyze|what\s+is|who\s+is|why\s+|how\s+|tell\s+me|read\s+aloud|list\s+the|[?？]\s*$)/i;
+
+const PURE_ACTION_VERB_RE =
+  /(?:打开|启动|切到|切换|关闭|退出|播放|暂停|下一首|上一首|切歌|调[高低大小]|静音|新建|创建|输入|打字|点击|点一下|按下|快捷键|复制|粘贴|滚动|发[送个给]|删除|保存|搜索|查一下|访问|open|launch|switch\s+to|focus|play|pause|next\s+track|previous\s+track|click|type|press|scroll|create|new\s+note|search\s+for)/i;
+
+/**
+ * Distinguishes pure computer-action imperatives ("打开网易云播放音乐", "在百度搜索今日新闻")
+ * from queries/summaries that expect a written answer ("总结一下刚才的新闻", "你是谁").
+ */
+export function isActionOnlyUserIntent(rawText: string): boolean {
+  const cleaned = rawText.trim();
+  if (!cleaned) return false;
+  if (INFO_OR_SUMMARY_INTENT_RE.test(cleaned)) return false;
+  return PURE_ACTION_VERB_RE.test(cleaned);
 }
 
 export type SystemNoticeKind =

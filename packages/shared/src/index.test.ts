@@ -15,9 +15,12 @@ import {
   classifySystemNoticeKind,
   createDefaultConfig,
   getProviderPreset,
+  isActionOnlyUserIntent,
   isLikelySttHallucination,
   isVoiceSessionEndPhrase,
   matchWakeWordCommand,
+  stripMarkdownForSpeech,
+  wantsOneShotVoiceReply,
 } from "./index.js";
 
 describe("@heymoss/shared schemas", () => {
@@ -27,7 +30,8 @@ describe("@heymoss/shared schemas", () => {
     expect(parsed.micTriggerMode).toBe("continuous");
     expect(parsed.language).toBe("auto");
     expect(parsed.executionMode).toBe("auto");
-    expect(parsed.outputMode).toBe("smart_follow");
+    expect(parsed.outputMode).toBe("silent_hud");
+    expect(parsed.replyVerbosity).toBe("concise");
     expect(parsed.orbThemeId).toBe("mist-wisp");
     expect(parsed.companionBehavior.eyeTracking).toBe(true);
     expect(parsed.companionBehavior.audioResonance).toBe(true);
@@ -52,7 +56,8 @@ describe("@heymoss/shared schemas", () => {
       hudDisplayMode: "compact_bubble",
       ambientSpeakByDefault: true,
     });
-    expect(legacyParsed.outputMode).toBe("smart_follow");
+    expect(legacyParsed.outputMode).toBe("silent_hud");
+    expect(legacyParsed.replyVerbosity).toBe("concise");
     expect("hudDisplayMode" in legacyParsed).toBe(false);
     expect("ambientSpeakByDefault" in legacyParsed).toBe(false);
   });
@@ -113,7 +118,28 @@ describe("@heymoss/shared schemas", () => {
 
     const md = chunker.push("**已完成** `[点击查看](https://example.com)` 全部任务！");
     expect(md[0]).not.toContain("**");
+    expect(md[0]).not.toContain("https://");
     expect(chunker.flush()).toBeNull();
+
+    expect(
+      stripMarkdownForSpeech(
+        "✓ 已打开 [百度](https://www.baidu.com) 链接 https://example.com/a/b\n```js\n1+1\n```",
+      ),
+    ).toBe("已打开 百度 链接 代码已显示在屏幕上。");
+  });
+
+  it("detects one-shot spoken reply requests and pure action-only intents", () => {
+    expect(wantsOneShotVoiceReply("用语音告诉我今天北京天气")).toBe(true);
+    expect(wantsOneShotVoiceReply("总结这篇网页并读给我听")).toBe(true);
+    expect(wantsOneShotVoiceReply("Summarize this and read aloud")).toBe(true);
+    expect(wantsOneShotVoiceReply("不要用语音播报，静音")).toBe(false);
+    expect(wantsOneShotVoiceReply("打开备忘录新建一条笔记")).toBe(false);
+
+    expect(isActionOnlyUserIntent("打开网易云音乐并播放歌曲")).toBe(true);
+    expect(isActionOnlyUserIntent("切到备忘录并新建一条笔记")).toBe(true);
+    expect(isActionOnlyUserIntent("用谷歌浏览器打开百度搜索今日新闻")).toBe(true);
+    expect(isActionOnlyUserIntent("总结一下刚才百度搜出来的新闻")).toBe(false);
+    expect(isActionOnlyUserIntent("你是谁？")).toBe(false);
   });
 
   it("validates Browser PiP normalized inputs and deterministic Skill schemas", () => {

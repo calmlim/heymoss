@@ -128,6 +128,14 @@ export const VolumeOffIcon = ({ size = 14, className }: IconProps) => (
   </svg>
 );
 
+export const VolumeOnIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+    <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+    <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+  </svg>
+);
+
 export const MoonSleepIcon = ({ size = 14, className }: IconProps) => (
   <svg {...baseProps(size, className)}>
     <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />

@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import {
+  isActionOnlyUserIntent,
+  wantsOneShotVoiceReply,
   type AmbientStageDirective,
   type ApprovalRequest,
   type ChatStreamEvent,
@@ -31,6 +33,7 @@ import { StreamingAnswerGate } from "./streamingGate.js";
 import {
   FALLBACK_TEXT_AGENT_SYSTEM_PROMPT,
   NATIVE_AGENT_SYSTEM_PROMPT,
+  buildReplyStylePrompt,
   modelLikelySupportsVision,
   selectNativeAgentTools,
   type RuntimeMcpTool,
@@ -102,6 +105,8 @@ export interface AutonomousRunSummary {
   totalTokens: number;
   recordedSkillSteps: SkillStep[];
   stoppedReason?: string;
+  /** True when an action-only turn completed silently without projecting a popup. */
+  silentAck?: boolean;
 }
 
 interface NativeToolExchange {
@@ -163,6 +168,12 @@ export class AutonomousAgentLoop {
     let allowImagePayloads = modelLikelySupportsVision(profile);
     let explicitStagePresented = false;
     let lastPresentedContent = "";
+    let hadToolError = false;
+    const verbosity = config.replyVerbosity ?? "concise";
+    const wantsSilentActionFinish =
+      verbosity === "action_silent" &&
+      isActionOnlyUserIntent(turn.text) &&
+      !wantsOneShotVoiceReply(turn.text);
 
     let finalText = "";
     let stepCounter = 0;
@@ -235,9 +246,11 @@ export class AutonomousAgentLoop {
                   "Auto screen snapshot was stripped because the configured model endpoint rejected image input; rely on active_window metadata, desktop_inspect_ui (AXWebArea), and native desktop_ocr_screen.",
               }
             : options.desktopContext;
-        const sysBase = nativeMode
-          ? NATIVE_AGENT_SYSTEM_PROMPT
-          : FALLBACK_TEXT_AGENT_SYSTEM_PROMPT;
+        const sysBase = `${
+          nativeMode
+            ? NATIVE_AGENT_SYSTEM_PROMPT
+            : FALLBACK_TEXT_AGENT_SYSTEM_PROMPT
+        }\n\n${buildReplyStylePrompt(verbosity)}`;
         const msgs: LlmMessage[] = [
           {
             role: "system",
@@ -327,6 +340,11 @@ export class AutonomousAgentLoop {
       // natural replies appear word-by-word on the spatial canvas within ~300-600ms,
       // while `<think>` blocks and pseudo-tool XML tags remain strictly hidden.
       let streamGate = new StreamingAnswerGate(turn.text);
+      // In action_silent mode after tool steps succeeded, buffer the final text instead of
+      // live-streaming a short ack onto the screen so pure action completions stay 100% popup-free.
+      if (wantsSilentActionFinish && stepCounter > 0 && !hadToolError) {
+        streamGate.suppress();
+      }
       const makeStreamCallbacks = () => ({
         onDelta: (chunk: string) => {
           const piece = streamGate.push(chunk);
@@ -514,8 +532,35 @@ export class AutonomousAgentLoop {
           }
         }
         if (!finalText && stepCounter > 0) {
-          finalText = "已完成操作。";
+          finalText = "✓ 已完成";
         }
+
+        const looksLikeQuestionOrError =
+          /[?？]\s*$/.test(finalText) ||
+          /(失败|无法|未授权|已拦截|未找到|错误|需要你|请问|确认|error|failed|blocked|denied|unable)/i.test(
+            finalText,
+          );
+        const completeSilently =
+          wantsSilentActionFinish &&
+          stepCounter > 0 &&
+          !hadToolError &&
+          !explicitStagePresented &&
+          !looksLikeQuestionOrError;
+
+        if (completeSilently) {
+          if (streamedLive) {
+            emit({ type: "stage_stream_reset", turnId: turn.turnId });
+          }
+          return {
+            completed: true,
+            finalText,
+            stepsExecuted: stepCounter,
+            totalTokens: budgetGuard.getStats().totalTokens + usedTokens,
+            recordedSkillSteps,
+            silentAck: true,
+          };
+        }
+
         if (finalText.length > 0) {
           // Never overwrite an explicit `hud_present` directive with a trailing
           // meta-acknowledgement (e.g. "已显示。" / "Displayed.") so the Agent's
@@ -646,6 +691,9 @@ export class AutonomousAgentLoop {
           },
         );
         const outcome = execResult.outcome;
+        if (!outcome.ok) {
+          hadToolError = true;
+        }
 
         if (execResult.screenshot) {
           latestScreenshot = execResult.screenshot;

@@ -4,6 +4,7 @@ import {
   type MicTriggerMode,
   type OrbClickAction,
   type OutputMode,
+  type ReplyVerbosity,
   type StartupListeningMode,
   type SttMode,
   type TtsMode,
@@ -232,9 +233,14 @@ export function VoiceTab({
                 </div>
 
                 <div className="control-row">
-                  <span className="control-title">
-                    {msg.companion.outputMode}
-                  </span>
+                  <div className="control-label-col">
+                    <span className="control-title">
+                      {msg.companion.outputMode}
+                    </span>
+                    <span className="control-sub">
+                      {msg.companion.outputModeSub}
+                    </span>
+                  </div>
                   <div className="segmented-control">
                     {(
                       [
@@ -250,6 +256,43 @@ export function VoiceTab({
                         onClick={() =>
                           void persistConfig(
                             { ...latestConfigRef.current, outputMode: mode },
+                            label,
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="control-row">
+                  <div className="control-label-col">
+                    <span className="control-title">
+                      {msg.companion.replyVerbosityTitle}
+                    </span>
+                    <span className="control-sub">
+                      {msg.companion.replyVerbositySub}
+                    </span>
+                  </div>
+                  <div className="segmented-control">
+                    {(
+                      [
+                        ["concise", msg.companion.verbosityConcise],
+                        ["action_silent", msg.companion.verbosityActionSilent],
+                        ["detailed", msg.companion.verbosityDetailed],
+                      ] as Array<[ReplyVerbosity, string]>
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={`seg-btn ${(config.replyVerbosity ?? "concise") === mode ? "active" : ""}`}
+                        onClick={() =>
+                          void persistConfig(
+                            {
+                              ...latestConfigRef.current,
+                              replyVerbosity: mode,
+                            },
                             label,
                           )
                         }

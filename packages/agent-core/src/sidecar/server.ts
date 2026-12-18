@@ -25,6 +25,7 @@ import {
   UserTurnInputSchema,
   VoiceEngineConfigSchema,
   getProviderPreset,
+  wantsOneShotVoiceReply,
   type ChatStreamEvent,
   type McpServerConfig,
   type ToolDefinition,
@@ -895,6 +896,10 @@ export async function startAuthenticatedSidecar(options: {
             "Cache-Control": "no-cache",
             Connection: "keep-alive",
           });
+          const silentTier0 =
+            hit.ruleId === "tier0.app.open" &&
+            config.replyVerbosity === "action_silent" &&
+            !wantsOneShotVoiceReply(turn.text);
           writeSseEvent(res, {
             type: "tier0_hit",
             turnId: turn.turnId,
@@ -902,29 +907,35 @@ export async function startAuthenticatedSidecar(options: {
             actionLabel: hit.actionLabel,
             latencyMs: hit.latencyMs,
           });
+          if (!silentTier0) {
+            writeSseEvent(res, {
+              type: "stage_present",
+              turnId: turn.turnId,
+              presentation: {
+                style: "pill",
+                tone: "emerald",
+                fontScale: "md",
+                position: "top",
+                align: "center",
+                content: hit.action.reply,
+                durationMs: 3600,
+                autoDismiss: true,
+                surfaceOpacity: 0.56,
+                alwaysOnTop: true,
+                backdropDim: 0,
+              },
+            });
+            writeSseEvent(res, {
+              type: "delta",
+              turnId: turn.turnId,
+              text: hit.action.reply,
+            });
+          }
           writeSseEvent(res, {
-            type: "stage_present",
+            type: "done",
             turnId: turn.turnId,
-            presentation: {
-              style: "pill",
-              tone: "emerald",
-              fontScale: "md",
-              position: "top",
-              align: "center",
-              content: hit.action.reply,
-              durationMs: 4200,
-              autoDismiss: true,
-              surfaceOpacity: 0.56,
-              alwaysOnTop: true,
-              backdropDim: 0,
-            },
+            ...(silentTier0 ? { silentAck: true } : {}),
           });
-          writeSseEvent(res, {
-            type: "delta",
-            turnId: turn.turnId,
-            text: hit.action.reply,
-          });
-          writeSseEvent(res, { type: "done", turnId: turn.turnId });
           res.end();
           return;
         }
@@ -1044,6 +1055,7 @@ export async function startAuthenticatedSidecar(options: {
         reason: routeDecision.reason,
         providerUsed: profile.providerId,
         modelUsed: profile.model,
+        forceSpeak: wantsOneShotVoiceReply(turn.text),
       });
 
       if (
@@ -1095,7 +1107,7 @@ export async function startAuthenticatedSidecar(options: {
           config.mcpServers ?? [],
           turn.text,
         );
-        await autonomousLoop.run({
+        const runSummary = await autonomousLoop.run({
           turn,
           config,
           profile,
@@ -1108,7 +1120,11 @@ export async function startAuthenticatedSidecar(options: {
           signal: controller.signal,
           emit: (evt) => writeSseEvent(res, evt),
         });
-        writeSseEvent(res, { type: "done", turnId: turn.turnId });
+        writeSseEvent(res, {
+          type: "done",
+          turnId: turn.turnId,
+          ...(runSummary.silentAck ? { silentAck: true } : {}),
+        });
       } catch (err) {
         if (controller.signal.aborted) {
           const reason = String(controller.signal.reason ?? "");

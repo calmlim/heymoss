@@ -139,11 +139,20 @@ export interface UiMessages {
     wakeWordSub: string;
     wakeWordsLabel: string;
     wakeWordsPlaceholder: string;
+    outputModeSub: string;
+    replyVerbosityTitle: string;
+    replyVerbositySub: string;
+    verbosityConcise: string;
+    verbosityActionSilent: string;
+    verbosityDetailed: string;
   };
   stage: {
     hardConfirmTitle: string;
     pinHint: string;
     followUpPlaceholder: string;
+    readAloud: string;
+    stopReading: string;
+    scrollMoreHint: string;
   };
   mcp: {
     title: string;
@@ -410,14 +419,23 @@ const ZH_CN: UiMessages = {
     startupStandby: "沉默等待",
     startupAutoListen: "自动音频监听",
     wakeWordTitle: "自动监听下需唤醒词",
-    wakeWordSub: "未喊唤醒词的环境声本地丢弃不耗 LLM Token；唤醒后 30 秒内免唤醒连续对话",
+    wakeWordSub: "未喊唤醒词的环境声本地丢弃不耗 LLM Token（推荐配合系统原生免费 STT）；唤醒后 30 秒内免唤醒连续对话",
     wakeWordsLabel: "自定义唤醒词（逗号分隔）",
     wakeWordsPlaceholder: "HeyMoss, 小墨, 黑墨, 墨斯, moss",
+    outputModeSub: "默认静音；随时说「打开语音播报 / 别念了」或「读给我听」即可声控",
+    replyVerbosityTitle: "回复风格",
+    replyVerbositySub: "极简结果仅 1 句话确认不反问；静默执行完成纯动作时不弹窗",
+    verbosityConcise: "极简结果",
+    verbosityActionSilent: "静默执行",
+    verbosityDetailed: "详细模式",
   },
   stage: {
     hardConfirmTitle: "不可逆外发操作 · 硬确认",
     pinHint: "固定常驻（暂停自动消失）",
     followUpPlaceholder: "继续对话或追问，回车发送…",
+    readAloud: "朗读这条内容",
+    stopReading: "停止朗读",
+    scrollMoreHint: "↓ 向下滚动查看余下内容",
   },
   mcp: {
     title: "MCP 与技能",
@@ -495,16 +513,16 @@ const ZH_CN: UiMessages = {
     ctxClickToVoice: "单击灵体改用语音对话",
     ctxAutoListenOn: "开启自动音频监听（0-Token 守门）",
     ctxAutoListenOff: "关闭自动音频监听（沉默等待）",
-    ctxSilentOn: "切换纯浮窗静音",
-    ctxSilentOff: "恢复智能语音跟随",
+    ctxSilentOn: "关闭语音播报（仅文字静音）",
+    ctxSilentOff: "开启语音播报",
     ctxPrivacyOn: "隐私暂停（闭眼休眠）",
     ctxPrivacyOff: "解除隐私休眠",
     ctxSettings: "打开设置中心...",
     steeredLabel: (txt) => `↪ 已插话转向：${txt}`,
     abortedLabel: "⏹ 已按指令中止",
     privacyLockedBody: "右键灵体可随时解除隐私锁定。",
-    silentEnabledBody: "已切换为「纯浮窗静音模式」。",
-    smartFollowBody: "已恢复「智能跟随输出模式」。",
+    silentEnabledBody: "已关闭语音播报（仅文字投影）。",
+    smartFollowBody: "已开启语音播报（说“别念了”随时关闭）。",
     privacyOnBody: "已进入隐私闭眼休眠，暂停感知。",
     privacyOffBody: "已恢复常规待机状态。",
     nativeAudioReadyBody: (secs) =>
@@ -685,14 +703,23 @@ const EN_US: UiMessages = {
     startupStandby: "Standby",
     startupAutoListen: "Auto Listen",
     wakeWordTitle: "Require Wake Word in Auto Listen",
-    wakeWordSub: "Ignore ambient chatter locally with 0 LLM tokens; stay awake 30s after wake word",
+    wakeWordSub: "Discard ambient chatter locally with 0 LLM tokens (best with free OS native STT); stay awake 30s after wake word",
     wakeWordsLabel: "Custom Wake Words (comma-separated)",
     wakeWordsPlaceholder: "HeyMoss, moss",
+    outputModeSub: "Muted by default; say 'turn on voice', 'stop speaking', or 'read aloud' anytime",
+    replyVerbosityTitle: "Reply Style",
+    replyVerbositySub: "Concise replies in 1 crisp line with no nagging follow-ups; Action Silent skips popups on pure actions",
+    verbosityConcise: "Concise",
+    verbosityActionSilent: "Action Silent",
+    verbosityDetailed: "Detailed",
   },
   stage: {
     hardConfirmTitle: "Irreversible External Action · Hard Confirm",
     pinHint: "Pin to keep visible",
     followUpPlaceholder: "Continue conversation, press Enter…",
+    readAloud: "Read aloud",
+    stopReading: "Stop reading",
+    scrollMoreHint: "↓ Scroll for more",
   },
   mcp: {
     title: "MCP & Skills",
@@ -770,16 +797,16 @@ const EN_US: UiMessages = {
     ctxClickToVoice: "Click Companion → Voice",
     ctxAutoListenOn: "Enable Auto Listen (0-Token VAD)",
     ctxAutoListenOff: "Disable Auto Listen (Standby)",
-    ctxSilentOn: "Switch to Silent HUD",
-    ctxSilentOff: "Restore Smart Follow",
+    ctxSilentOn: "Mute Voice Replies (Text Only)",
+    ctxSilentOff: "Enable Voice Replies",
     ctxPrivacyOn: "Privacy Sleep",
     ctxPrivacyOff: "Unlock Privacy",
     ctxSettings: "Open Settings...",
     steeredLabel: (txt) => `↪ Steered: ${txt}`,
     abortedLabel: "⏹ Stopped by instruction",
     privacyLockedBody: "Right-click companion to unlock.",
-    silentEnabledBody: "Switched to Silent HUD mode.",
-    smartFollowBody: "Restored Smart Follow output.",
+    silentEnabledBody: "Voice replies muted (text projection only).",
+    smartFollowBody: "Voice replies enabled (say 'stop speaking' to mute).",
     privacyOnBody: "Privacy sleep enabled.",
     privacyOffBody: "Returned to Idle.",
     nativeAudioReadyBody: (secs) =>
@@ -960,14 +987,23 @@ const JA_JP: UiMessages = {
     startupStandby: "サイレント待機",
     startupAutoListen: "自動音声待機",
     wakeWordTitle: "自動待機時にウェイクワード必須",
-    wakeWordSub: "呼びかけ以外の周囲音をローカル破棄（起動後 30 秒間は連続会話可能）",
+    wakeWordSub: "呼びかけ以外の周囲音をローカル破棄（OS 標準 STT 推奨・起動後 30 秒間は連続会話可能）",
     wakeWordsLabel: "ウェイクワード（カンマ区切り）",
     wakeWordsPlaceholder: "HeyMoss, moss",
+    outputModeSub: "既定は静音；「音声モード」「静かに」などでいつでも声で切替可能",
+    replyVerbosityTitle: "応答スタイル",
+    replyVerbositySub: "簡潔は余計な確認質問なしで要点のみ；サイレント実行は操作完了時にポップアップ非表示",
+    verbosityConcise: "簡潔",
+    verbosityActionSilent: "サイレント実行",
+    verbosityDetailed: "詳細",
   },
   stage: {
     hardConfirmTitle: "外部送信・削除操作 · 必須確認",
     pinHint: "ピン留め（自動消去を停止）",
     followUpPlaceholder: "続けて入力、Enter で送信…",
+    readAloud: "読み上げる",
+    stopReading: "読み上げを停止",
+    scrollMoreHint: "↓ 下にスクロールして続きを表示",
   },
   mcp: {
     title: "MCP とスキル",
@@ -1045,16 +1081,16 @@ const JA_JP: UiMessages = {
     ctxClickToVoice: "クリックを音声対話へ",
     ctxAutoListenOn: "自動音声待機を有効化 (0-Token)",
     ctxAutoListenOff: "自動音声待機を停止 (サイレント待機)",
-    ctxSilentOn: "静音 HUD に切替",
-    ctxSilentOff: "スマート追従に戻す",
+    ctxSilentOn: "音声読み上げをオフ（テキストのみ）",
+    ctxSilentOff: "音声読み上げをオン",
     ctxPrivacyOn: "プライバシースリープ",
     ctxPrivacyOff: "プライバシー解除",
     ctxSettings: "設定を開く...",
     steeredLabel: (txt) => `↪ 軌道修正：${txt}`,
     abortedLabel: "⏹ 指示により中断",
     privacyLockedBody: "右クリックでいつでも解除できます。",
-    silentEnabledBody: "静音 HUD モードに切り替えました。",
-    smartFollowBody: "スマート追従に戻しました。",
+    silentEnabledBody: "音声読み上げをオフにしました。",
+    smartFollowBody: "音声読み上げをオンにしました。",
     privacyOnBody: "スリープ状態にしました。",
     privacyOffBody: "待機状態に戻りました。",
     nativeAudioReadyBody: (secs) =>

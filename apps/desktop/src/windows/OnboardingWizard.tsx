@@ -162,6 +162,7 @@ export function OnboardingWizard({
       next = {
         ...next,
         outputMode: "silent_hud",
+        replyVerbosity: "action_silent",
         micTriggerMode: "toggle",
         executionMode: "virtual_stage",
         costPolicy: createBudgetPolicyForPreset("eco"),
@@ -169,7 +170,8 @@ export function OnboardingWizard({
     } else if (persona === "balanced") {
       next = {
         ...next,
-        outputMode: "smart_follow",
+        outputMode: "silent_hud",
+        replyVerbosity: "concise",
         micTriggerMode: "continuous",
         executionMode: "auto",
         costPolicy: createBudgetPolicyForPreset("balanced"),
@@ -178,6 +180,7 @@ export function OnboardingWizard({
       next = {
         ...next,
         outputMode: "voice_first",
+        replyVerbosity: "concise",
         micTriggerMode: "continuous",
         executionMode: "auto",
         costPolicy: createBudgetPolicyForPreset("balanced"),

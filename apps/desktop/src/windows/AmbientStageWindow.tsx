@@ -15,9 +15,12 @@ import {
   CopyIcon,
   MicIcon,
   PinIcon,
+  VolumeOffIcon,
+  VolumeOnIcon,
 } from "../components/Icons";
 import { MarkdownRenderer } from "../components/MarkdownRenderer";
 import { useImeSafeEnter } from "../hooks/useImeSafeEnter";
+import { StreamingSpeechPlayer } from "../voice/voiceEngine";
 import {
   hideAmbientStage,
   isTauriRuntime,
@@ -61,20 +64,26 @@ function stripThinkingTags(raw: string): string {
 function normalizeVisualStyle(
   style: AmbientHudStyle,
   content?: string,
-  explicitSurfaceOpacity?: number,
+  _explicitSurfaceOpacity?: number,
 ): "pill" | "canvas_text" | "editorial" | "toast" {
   const txt = (content ?? "").trim();
+  const lineCount = txt ? txt.split("\n").length : 0;
   const isRichOrLong =
+    lineCount >= 3 ||
     txt.includes("\n") ||
     /^#{1,4}\s/m.test(txt) ||
     /^\s*[-*•\d]+[.)]?\s/m.test(txt) ||
     txt.includes("```") ||
-    txt.length > 110;
-  // Respect explicit transparent `surfaceOpacity` chosen autonomously by HeyMoss
+    txt.length > 100;
+  // Always promote rich or long content into the scrollable, interactive editorial sheet
+  // (while still honoring any custom `surfaceOpacity` for frameless transparent feel) so
+  // long replies are NEVER clipped inside a click-through canvas overlay.
   if (
     isRichOrLong &&
-    explicitSurfaceOpacity === undefined &&
-    (style === "canvas_text" || style === "subtitle" || style === "pill" || style === "toast")
+    (style === "canvas_text" ||
+      style === "subtitle" ||
+      style === "pill" ||
+      style === "toast")
   ) {
     return "editorial";
   }
@@ -119,6 +128,12 @@ export function AmbientStageWindow(): React.ReactElement {
   const [isStreaming, setIsStreaming] = useState(false);
   const [displayedContent, setDisplayedContent] = useState<string>("");
   const [remainingMs, setRemainingMs] = useState<number>(0);
+  const [isReadingAloud, setIsReadingAloud] = useState(false);
+  const [hasMoreScroll, setHasMoreScroll] = useState(false);
+
+  const stageTtsRef = useRef<StreamingSpeechPlayer | null>(null);
+  if (!stageTtsRef.current) stageTtsRef.current = new StreamingSpeechPlayer();
+  const editorialScrollRef = useRef<HTMLDivElement | null>(null);
 
   const deltaAccRef = useRef<string>("");
   const stagePresentedThisTurnRef = useRef<boolean>(false);
@@ -216,13 +231,35 @@ export function AmbientStageWindow(): React.ReactElement {
     }
   }, []);
 
+  const stopStageSpeech = useCallback(() => {
+    stageTtsRef.current?.stop();
+    setIsReadingAloud(false);
+  }, []);
+
+  const toggleReadAloud = useCallback(() => {
+    const player = stageTtsRef.current;
+    if (!player) return;
+    if (player.isSpeaking() || isReadingAloud) {
+      stopStageSpeech();
+      return;
+    }
+    const text = (displayedContent || presentation?.content || "").trim();
+    if (!text) return;
+    setIsReadingAloud(true);
+    player.setFinishHandler(() => setIsReadingAloud(false));
+    player.setErrorHandler(() => setIsReadingAloud(false));
+    player.speakImmediate(text, configRef.current.voiceEngine);
+  }, [displayedContent, isReadingAloud, presentation?.content, stopStageSpeech]);
+
   const dismissStage = useCallback(() => {
     clearFadeTimer();
     stopTypewriter();
+    stopStageSpeech();
     isStreamingRef.current = false;
     streamFinishedRef.current = true;
     streamUpgradedToEditorialRef.current = false;
     setIsStreaming(false);
+    setHasMoreScroll(false);
     setFadingOut(true);
     fadeTimerRef.current = window.setTimeout(() => {
       setPresentation(null);
@@ -238,7 +275,7 @@ export function AmbientStageWindow(): React.ReactElement {
       stageWindowShownRef.current = false;
       void hideAmbientStage();
     }, 220);
-  }, [clearFadeTimer, stopTypewriter]);
+  }, [clearFadeTimer, stopStageSpeech, stopTypewriter]);
 
   const handleApprovalDecision = useCallback(
     async (approved: boolean) => {
@@ -534,6 +571,9 @@ export function AmbientStageWindow(): React.ReactElement {
             }
           } else if (evt.type === "done") {
             streamFinishedRef.current = true;
+            if (evt.silentAck) {
+              return;
+            }
             if (isStreamingRef.current) {
               ensureTypewriterRunning();
             }
@@ -616,15 +656,17 @@ export function AmbientStageWindow(): React.ReactElement {
       alive = false;
       clearFadeTimer();
       stopTypewriter();
+      stageTtsRef.current?.stop();
       for (const cleanup of cleanups) cleanup();
     };
   }, [clearFadeTimer, dismissStage, ensureTypewriterRunning, stopTypewriter]);
 
-  // Smooth auto-dismiss countdown (pauses whenever streaming, hovered, pinned, typing, or inspecting)
+  // Smooth auto-dismiss countdown (pauses whenever streaming, reading aloud, hovered, pinned, typing, or inspecting)
   const freezePreviewTimer = Boolean(previewDemo);
   const pauseTimer =
     freezePreviewTimer ||
     isStreaming ||
+    isReadingAloud ||
     pinned ||
     hovered ||
     replyOpen ||
@@ -801,13 +843,23 @@ export function AmbientStageWindow(): React.ReactElement {
           : visualStyle === "canvas_text"
             ? Math.min(920, presentation?.maxWidthPx ?? 560)
             : 260;
+      const maxStageH = Math.max(
+        480,
+        Math.min(
+          920,
+          Math.round(
+            ((typeof window !== "undefined" ? window.screen?.availHeight : 900) ||
+              900) * 0.78,
+          ),
+        ),
+      );
       const desiredW = Math.max(
         preferredMinW,
         Math.min(1240, Math.ceil(naturalW) + padW),
       );
       const desiredH = Math.max(
         pendingApproval ? 280 : visualStyle === "editorial" ? 180 : 62,
-        Math.min(680, Math.ceil(naturalH) + padH),
+        Math.min(maxStageH, Math.ceil(naturalH) + padH),
       );
       return { desiredW, desiredH };
     };
@@ -881,6 +933,25 @@ export function AmbientStageWindow(): React.ReactElement {
     replyOpen,
     hovered,
   ]);
+
+  const syncScrollHint = useCallback(() => {
+    const node = editorialScrollRef.current;
+    if (!node) {
+      setHasMoreScroll(false);
+      return;
+    }
+    const overflow = node.scrollHeight - node.clientHeight - node.scrollTop;
+    setHasMoreScroll(overflow > 16);
+  }, []);
+
+  useEffect(() => {
+    if (visualStyle !== "editorial" || !presentation) {
+      setHasMoreScroll(false);
+      return;
+    }
+    const timer = window.setTimeout(syncScrollHint, 60);
+    return () => window.clearTimeout(timer);
+  }, [visualStyle, presentation, renderedText, syncScrollHint]);
 
   const sendFollowUp = useCallback(async () => {
     const text = followUpText.trim();
@@ -1072,6 +1143,18 @@ export function AmbientStageWindow(): React.ReactElement {
               </button>
               <button
                 type="button"
+                className={`spatial-micro-btn ${isReadingAloud ? "active" : ""}`}
+                onClick={toggleReadAloud}
+                title={isReadingAloud ? msg.stage.stopReading : msg.stage.readAloud}
+              >
+                {isReadingAloud ? (
+                  <VolumeOffIcon size={12} />
+                ) : (
+                  <VolumeOnIcon size={12} />
+                )}
+              </button>
+              <button
+                type="button"
                 className={`spatial-micro-btn ${pinned ? "active" : ""}`}
                 onClick={() => {
                   setPinned((wasPinned) => {
@@ -1167,38 +1250,47 @@ export function AmbientStageWindow(): React.ReactElement {
 
             {/* Mode C: Airy Translucent Reading Projection (Zero Header/Footer Chrome) */}
             {visualStyle === "editorial" && (
-              <div
-                className={`spatial-editorial-sheet ${isFramelessSurface ? "surface-frameless" : ""}`}
-              >
-                {presentation.title && (
-                  <div className="spatial-editorial-title">{presentation.title}</div>
-                )}
-                <MarkdownRenderer content={renderedText} />
-                {isStreaming && (
-                  <span className="spatial-stream-caret" aria-hidden="true" />
-                )}
-                {isErrorStage && (
-                  <div className="ambient-error-cta" style={{ padding: "10px 0 0" }}>
-                    <button
-                      type="button"
-                      className="ambient-cta-btn"
-                      onClick={() => void openSettingsTab("models")}
-                    >
-                      {msg.orb.fixOpenModels}
-                    </button>
-                  </div>
-                )}
-                {presentation.autoDismiss &&
-                  presentation.durationMs > 0 &&
-                  !isStreaming &&
-                  !pinned && (
-                    <div className="spatial-hairline-track editorial-track">
-                      <div
-                        className={`spatial-hairline-fill ${pauseTimer ? "paused" : ""}`}
-                        style={{ width: `${Math.round(progressRatio * 100)}%` }}
-                      />
+              <div className="spatial-editorial-frame">
+                <div
+                  ref={editorialScrollRef}
+                  onScroll={syncScrollHint}
+                  className={`spatial-editorial-sheet ${isFramelessSurface ? "surface-frameless" : ""}`}
+                >
+                  {presentation.title && (
+                    <div className="spatial-editorial-title">{presentation.title}</div>
+                  )}
+                  <MarkdownRenderer content={renderedText} />
+                  {isStreaming && (
+                    <span className="spatial-stream-caret" aria-hidden="true" />
+                  )}
+                  {isErrorStage && (
+                    <div className="ambient-error-cta" style={{ padding: "10px 0 0" }}>
+                      <button
+                        type="button"
+                        className="ambient-cta-btn"
+                        onClick={() => void openSettingsTab("models")}
+                      >
+                        {msg.orb.fixOpenModels}
+                      </button>
                     </div>
                   )}
+                  {presentation.autoDismiss &&
+                    presentation.durationMs > 0 &&
+                    !isStreaming &&
+                    !pinned && (
+                      <div className="spatial-hairline-track editorial-track">
+                        <div
+                          className={`spatial-hairline-fill ${pauseTimer ? "paused" : ""}`}
+                          style={{ width: `${Math.round(progressRatio * 100)}%` }}
+                        />
+                      </div>
+                    )}
+                </div>
+                {hasMoreScroll && (
+                  <div className="spatial-scroll-fade" aria-hidden="true">
+                    <span>{msg.stage.scrollMoreHint}</span>
+                  </div>
+                )}
               </div>
             )}
 

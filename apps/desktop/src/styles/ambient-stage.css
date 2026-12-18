@@ -257,6 +257,8 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  max-height: min(74vh, 760px);
+  overflow-y: auto;
 }
 
 .spatial-canvas-text.surface-frameless {
@@ -292,6 +294,12 @@
 }
 
 /* Mode C: Skydive Airy Frosted-Glass Reading Projection (Translucent, Zero Heavy Solid Box) */
+.spatial-editorial-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
 .spatial-editorial-sheet {
   position: relative;
   padding: 18px 22px 17px;
@@ -307,10 +315,48 @@
   text-shadow:
     0 1px 10px rgba(2, 6, 16, 0.78),
     0 0 2px rgba(2, 6, 16, 0.72);
-  overflow: hidden;
-  max-height: 580px;
+  overflow-x: hidden;
+  max-height: min(72vh, 760px);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.36) transparent;
   transition: background 180ms ease, border-color 180ms ease;
+}
+
+.spatial-editorial-sheet::-webkit-scrollbar {
+  width: 5px;
+}
+
+.spatial-editorial-sheet::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.spatial-editorial-sheet::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.32);
+  border-radius: 999px;
+}
+
+.spatial-scroll-fade {
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  height: 36px;
+  border-radius: 0 0 17px 17px;
+  background: linear-gradient(
+    to bottom,
+    rgba(8, 13, 22, 0) 0%,
+    rgba(8, 13, 22, 0.74) 100%
+  );
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 5px;
+  pointer-events: none;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: rgba(203, 213, 225, 0.88);
+  text-shadow: 0 1px 4px rgba(2, 6, 16, 0.85);
 }
 
 .spatial-content-anchor.chrome-revealed .spatial-editorial-sheet:not(.surface-frameless) {

@@ -2,12 +2,18 @@ import {
   isVoiceSessionEndPhrase,
   type ExecutionMode,
   type OutputMode,
+  type ReplyVerbosity,
 } from "@heymoss/shared";
 
 export type Tier0Action =
   | {
       kind: "set_output_mode";
       mode: OutputMode;
+      reply: string;
+    }
+  | {
+      kind: "set_reply_verbosity";
+      verbosity: ReplyVerbosity;
       reply: string;
     }
   | {
@@ -98,27 +104,103 @@ export class Tier0LocalRuleEngine {
       };
     }
 
-    if (/^(静音|开启静音|静音模式|别说话|mute|silent mode)$/i.test(text)) {
+    if (
+      /^(?:帮我|请|以后|现在)?(?:静音|开启静音|静音模式|别说话|别说话了|别念了|别读了|闭嘴|不要出声|别出声|关掉语音|关闭语音|关闭语音播报|关掉语音播报|关闭朗读|关掉朗读|停止朗读|停止播报|只出文字|只显示文字|文字回复(?:就好|就行)?|mute|silent\s*mode|stop\s+speaking|quiet\s*mode|text\s+only)[。！？!.,，~\s]*$/i.test(
+        text,
+      )
+    ) {
       return {
         ruleId: "tier0.output.silent",
-        actionLabel: "切换纯浮窗静音模式",
+        actionLabel: "关闭语音播报",
         action: {
           kind: "set_output_mode",
           mode: "silent_hud",
-          reply: "已切换至「纯浮窗静音模式」（Tier 0 本地秒级执行，0 Token）。",
+          reply: "✓ 已关闭语音播报",
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
     }
 
-    if (/^(取消静音|开启语音|恢复语音|语音模式|unmute|voice mode)$/i.test(text)) {
+    if (
+      /^(?:帮我|请|以后|现在)?(?:打开语音播报|开启语音播报|打开朗读|开启朗读|打开语音回复|开启语音回复|用语音回复我?|语音回答我?|以后用语音(?:回复|回答)?|说话给我听|开启语音模式|语音模式|开启语音|恢复语音|取消静音|voice\s*mode|enable\s+voice|turn\s+on\s+voice|speak\s+replies|unmute)[。！？!.,，~\s]*$/i.test(
+        text,
+      )
+    ) {
+      return {
+        ruleId: "tier0.output.voice_first",
+        actionLabel: "开启语音播报",
+        action: {
+          kind: "set_output_mode",
+          mode: "voice_first",
+          reply: "好的，语音播报已打开。",
+        },
+        latencyMs: Math.max(1, Math.round(performance.now() - started)),
+      };
+    }
+
+    if (
+      /^(?:帮我|请)?(?:智能语音跟随|语音时朗读|按提问方式播报|smart\s*follow)[。！？!.,，~\s]*$/i.test(
+        text,
+      )
+    ) {
       return {
         ruleId: "tier0.output.smart_follow",
-        actionLabel: "恢复智能跟随输出",
+        actionLabel: "语音提问时朗读",
         action: {
           kind: "set_output_mode",
           mode: "smart_follow",
-          reply: "已恢复「智能跟随输出模式」（Tier 0 本地执行，0 Token）。",
+          reply: "✓ 已切换为「语音提问时朗读」",
+        },
+        latencyMs: Math.max(1, Math.round(performance.now() - started)),
+      };
+    }
+
+    if (
+      /^(?:帮我|请|切到|切换|进入)?(?:静默执行|执行完不用回复|做完别弹窗|静默做事|action\s*silent)[。！？!.,，~\s]*$/i.test(
+        text,
+      )
+    ) {
+      return {
+        ruleId: "tier0.verbosity.action_silent",
+        actionLabel: "切换静默执行模式",
+        action: {
+          kind: "set_reply_verbosity",
+          verbosity: "action_silent",
+          reply: "✓ 已切换为「静默执行」（纯动作完成不弹窗）",
+        },
+        latencyMs: Math.max(1, Math.round(performance.now() - started)),
+      };
+    }
+
+    if (
+      /^(?:帮我|请|切到|切换|进入)?(?:极简回复|极简结果|精简回复|简洁模式|concise\s*mode)[。！？!.,，~\s]*$/i.test(
+        text,
+      )
+    ) {
+      return {
+        ruleId: "tier0.verbosity.concise",
+        actionLabel: "切换极简结果模式",
+        action: {
+          kind: "set_reply_verbosity",
+          verbosity: "concise",
+          reply: "✓ 已切换为「极简结果」",
+        },
+        latencyMs: Math.max(1, Math.round(performance.now() - started)),
+      };
+    }
+
+    if (
+      /^(?:帮我|请|切到|切换|进入)?(?:详细回复|详细模式|完整输出|detailed\s*mode)[。！？!.,，~\s]*$/i.test(
+        text,
+      )
+    ) {
+      return {
+        ruleId: "tier0.verbosity.detailed",
+        actionLabel: "切换详细输出模式",
+        action: {
+          kind: "set_reply_verbosity",
+          verbosity: "detailed",
+          reply: "✓ 已切换为「详细模式」",
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -131,7 +213,7 @@ export class Tier0LocalRuleEngine {
         action: {
           kind: "set_execution_mode",
           mode: "virtual_stage",
-          reply: "执行模式已切为「仅虚拟小窗口操控」（0 Token）。",
+          reply: "✓ 执行模式已切为「仅虚拟小窗」",
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -144,7 +226,7 @@ export class Tier0LocalRuleEngine {
         action: {
           kind: "set_execution_mode",
           mode: "host_native",
-          reply: "执行模式已切为「本机原生操控」（0 Token）。",
+          reply: "✓ 执行模式已切为「本机原生操控」",
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -157,7 +239,7 @@ export class Tier0LocalRuleEngine {
         action: {
           kind: "set_execution_mode",
           mode: "auto",
-          reply: "执行模式已切为「Agent 自动切换」（0 Token）。",
+          reply: "✓ 执行模式已切为「自动模式」",
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -170,7 +252,7 @@ export class Tier0LocalRuleEngine {
         actionLabel: "查询本地系统时间",
         action: {
           kind: "local_time",
-          reply: `当前本地时间：${nowStr}（Tier 0 本地响应，0 Token）。`,
+          reply: `当前时间：${nowStr}`,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -191,7 +273,7 @@ export class Tier0LocalRuleEngine {
           action: {
             kind: "open_app",
             appName: canonical,
-            reply: `正在为你启动 ${canonical}（Tier 0 本地直控，0 Token）。`,
+            reply: `✓ 已启动 ${canonical}`,
           },
           latencyMs: Math.max(1, Math.round(performance.now() - started)),
         };

@@ -51,6 +51,7 @@ pub struct NativeRecordingResult {
 ///   buffer (preserving the first syllable) and live streaming begins on demand.
 #[derive(Debug)]
 pub struct VadUtteranceGate {
+    gated: bool,
     armed_waiting_speech: bool,
     pre_roll_cap: usize,
     max_utterance_samples: usize,
@@ -67,6 +68,7 @@ impl VadUtteranceGate {
 
     pub fn with_limits(gated: bool, pre_roll_cap: usize, max_utterance_samples: usize) -> Self {
         Self {
+            gated,
             armed_waiting_speech: gated,
             pre_roll_cap,
             max_utterance_samples,
@@ -131,6 +133,10 @@ impl VadUtteranceGate {
             return slice.to_vec();
         }
         Vec::new()
+    }
+
+    pub fn is_gated(&self) -> bool {
+        self.gated
     }
 
     pub fn is_capturing(&self) -> bool {
@@ -303,25 +309,35 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
             AudioCommand::Stop { reply } => {
                 if let Some(mut capture) = active.take() {
                     drop(capture._stream);
-                    // Flush trailing <60ms PCM samples so the final syllable reaches streaming STT
-                    if let Some(ref mut feeder) = capture.live_feeder {
-                        if let (Some(ref tx), Ok(mut tail)) =
-                            (&feeder.tx, capture.live_batch.lock())
-                        {
-                            if !tail.is_empty() {
-                                let rem = std::mem::take(&mut *tail);
-                                let _ = tx.try_send(rem);
-                            }
-                        }
-                    }
-                    let live_transcript = capture.live_feeder.and_then(|f| f.finish());
-                    let (samples, voiced_ms) = capture
+                    let (samples, voiced_ms, was_gated) = capture
                         .gate
                         .lock()
-                        .map(|g| (g.samples().to_vec(), g.voiced_ms()))
-                        .unwrap_or_else(|_| (Vec::new(), 0));
+                        .map(|g| (g.samples().to_vec(), g.voiced_ms(), g.is_gated()))
+                        .unwrap_or_else(|_| (Vec::new(), 0, true));
+                    // Fast zero-stall rejection: in gated mode, brief clicks/coughs (<220ms voiced)
+                    // cancel the OS live recognizer immediately instead of waiting up to 1.2s for finish().
+                    let discard_short_noise = was_gated && (samples.is_empty() || voiced_ms < 220);
+                    let live_transcript = if discard_short_noise {
+                        if let Some(feeder) = capture.live_feeder {
+                            feeder.cancel();
+                        }
+                        None
+                    } else {
+                        // Flush trailing <60ms PCM samples so the final syllable reaches streaming STT
+                        if let Some(ref mut feeder) = capture.live_feeder {
+                            if let (Some(ref tx), Ok(mut tail)) =
+                                (&feeder.tx, capture.live_batch.lock())
+                            {
+                                if !tail.is_empty() {
+                                    let rem = std::mem::take(&mut *tail);
+                                    let _ = tx.try_send(rem);
+                                }
+                            }
+                        }
+                        capture.live_feeder.and_then(|f| f.finish())
+                    };
                     let duration_ms = ((samples.len() as u64) * 1000) / (TARGET_SAMPLE_RATE as u64);
-                    let wav_base64 = if samples.is_empty() {
+                    let wav_base64 = if samples.is_empty() || discard_short_noise {
                         String::new()
                     } else {
                         let wav_bytes = encode_wav_16khz_mono_i16(&samples);

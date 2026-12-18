@@ -304,6 +304,8 @@ export const ChatStreamEventSchema = z.discriminatedUnion("type", [
     reason: z.string(),
     providerUsed: LlmProviderIdSchema,
     modelUsed: z.string(),
+    /** True when the user's utterance explicitly asked to speak/read this reply aloud (one-shot TTS). */
+    forceSpeak: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("delta"),
@@ -374,6 +376,8 @@ export const ChatStreamEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("done"),
     turnId: z.string().min(1),
+    /** True when an action-only turn finished silently under `replyVerbosity = "action_silent"`. */
+    silentAck: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("error"),

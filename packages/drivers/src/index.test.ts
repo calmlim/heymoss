@@ -68,7 +68,16 @@ describe("@heymoss/drivers", () => {
 
   it("intercepts high-frequency commands at Tier 0 with 0 LLM tokens", () => {
     const tier0 = new Tier0LocalRuleEngine();
-    expect(tier0.match("静音")?.action.kind).toBe("set_output_mode");
+    expect(tier0.match("静音")?.ruleId).toBe("tier0.output.silent");
+    expect(tier0.match("别念了")?.ruleId).toBe("tier0.output.silent");
+    expect(tier0.match("关闭语音播报")?.ruleId).toBe("tier0.output.silent");
+    expect(tier0.match("打开语音播报")?.ruleId).toBe("tier0.output.voice_first");
+    expect(tier0.match("用语音回复我")?.ruleId).toBe("tier0.output.voice_first");
+    expect(tier0.match("静默执行")?.ruleId).toBe("tier0.verbosity.action_silent");
+    expect(tier0.match("极简回复")?.ruleId).toBe("tier0.verbosity.concise");
+    expect(tier0.match("详细模式")?.ruleId).toBe("tier0.verbosity.detailed");
+    // One-shot spoken questions must NOT be hijacked by persistent toggle rules
+    expect(tier0.match("用语音告诉我今天北京天气")).toBeNull();
     expect(tier0.match("切到虚拟小窗")?.action.kind).toBe("set_execution_mode");
     expect(tier0.match("先这样吧")?.action.kind).toBe("end_voice_session");
     expect(tier0.match("stop listening")?.ruleId).toBe("tier0.voice.end_session");

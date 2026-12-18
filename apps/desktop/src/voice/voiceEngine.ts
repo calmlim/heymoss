@@ -268,6 +268,16 @@ export class RealtimeMicCapture {
     return this.transcribing;
   }
 
+  /**
+   * Resets the ambient quiet-hide countdown when the user explicitly promotes a
+   * silently armed listener into a visible voice turn so the capsule still auto-hides
+   * cleanly if the user decides not to speak.
+   */
+  resetQuietHideTimer(): void {
+    this.idleNoSpeechMs = 0;
+    this.quietHideFired = false;
+  }
+
   async start(
     voiceConfig: VoiceEngineConfig,
     options: {
