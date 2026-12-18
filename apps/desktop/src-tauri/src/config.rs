@@ -24,6 +24,8 @@ pub struct ModelProfile {
     pub base_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub protocol: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -263,6 +265,7 @@ impl Default for HeyMossConfig {
                     model: "deepseek-flash".into(),
                     base_url: Some("https://api.deepseek.com/v1".into()),
                     protocol: None,
+                    thinking_level: Some("off".into()),
                 },
                 fast_brain_profile: None,
                 action_brain_profile: None,

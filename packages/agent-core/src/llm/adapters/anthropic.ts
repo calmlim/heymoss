@@ -1,9 +1,18 @@
 import type { LlmCompletionRequest, LlmStreamChunk } from "../types.js";
-import { parseSseStream, parseToolArgumentsJson, trimTrailingSlash } from "./common.js";
+import {
+  parseSseStream,
+  parseToolArgumentsJson,
+  trimTrailingSlash,
+} from "./common.js";
+import {
+  buildThinkingCandidates,
+  type ThinkingBodyPatch,
+} from "./thinking.js";
 
 export async function* streamAnthropic(
   req: LlmCompletionRequest,
   baseUrl: string,
+  thinkingPatch?: ThinkingBodyPatch | null,
 ): AsyncGenerator<LlmStreamChunk> {
   const cleanBase = trimTrailingSlash(baseUrl);
   const endpoint = cleanBase.endsWith("/v1")
@@ -82,6 +91,22 @@ export async function* streamAnthropic(
     stream: true,
     messages: nonSystem,
   };
+
+  const effectiveThinkingPatch =
+    thinkingPatch === undefined
+      ? (buildThinkingCandidates("anthropic", req, baseUrl)[0]?.patch ?? null)
+      : thinkingPatch;
+  if (effectiveThinkingPatch && "thinking" in effectiveThinkingPatch) {
+    payload["thinking"] = effectiveThinkingPatch["thinking"];
+    const budgetTokens = effectiveThinkingPatch["_anthropicBudgetTokens"];
+    if (typeof budgetTokens === "number" && budgetTokens > 0) {
+      payload["max_tokens"] = Math.max(
+        req.maxTokens ?? 2048,
+        budgetTokens + 1024,
+      );
+      delete payload["temperature"];
+    }
+  }
 
   if (req.tools && req.tools.length > 0) {
     payload["tools"] = req.tools.map((t, idx) => ({
@@ -172,7 +197,11 @@ export async function* streamAnthropic(
       const delta = evt["delta"] as
         | { type?: string; text?: string; partial_json?: string }
         | undefined;
-      if (typeof delta?.text === "string" && delta.text.length > 0) {
+      if (
+        delta?.type !== "thinking_delta" &&
+        typeof delta?.text === "string" &&
+        delta.text.length > 0
+      ) {
         yield { type: "delta", text: delta.text };
       } else if (
         delta?.type === "input_json_delta" &&

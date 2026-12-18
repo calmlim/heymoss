@@ -176,11 +176,21 @@ export function getProviderPreset(id: LlmProviderId): ProviderPreset {
   return found;
 }
 
+export const ThinkingLevelSchema = z.enum([
+  "auto",
+  "off",
+  "low",
+  "medium",
+  "high",
+]);
+export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
+
 export const ModelProfileSchema = z.object({
   providerId: LlmProviderIdSchema,
   model: z.string().trim().min(1),
   baseUrl: z.string().trim().url().optional(),
   protocol: LlmProtocolSchema.optional(),
+  thinkingLevel: ThinkingLevelSchema.optional(),
 });
 export type ModelProfile = z.infer<typeof ModelProfileSchema>;
 
@@ -209,6 +219,7 @@ export function createDefaultModelRoutingConfig(): ModelRoutingConfig {
       providerId: "deepseek",
       model: "deepseek-flash",
       baseUrl: "https://api.deepseek.com/v1",
+      thinkingLevel: "off",
     },
     decisionPlaneMode: "auto_fallback",
     decisionModel: "gemini-decision-2",

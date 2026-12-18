@@ -50,6 +50,8 @@ export const DE_DE: UiMessages = {
     budgetEco: "Sparsam",
     budgetBalanced: "Ausgewogen",
     budgetPerf: "Leistung",
+    thinkingLevel: "Denkstufe",
+    thinkingLevelSub: "Tiefes Nachdenken deaktivieren für schnellere Aktionen (automatischer Fallback bei Bedarf)",
   },
   execution: {
     title: "Steuerung & Tools",

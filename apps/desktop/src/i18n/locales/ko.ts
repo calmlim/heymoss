@@ -50,6 +50,8 @@ export const KO_KR: UiMessages = {
     budgetEco: "절약",
     budgetBalanced: "균형",
     budgetPerf: "고성능",
+    thinkingLevel: "사고 강도",
+    thinkingLevelSub: "깊은 추론을 끄면 응답과 제어 속도가 크게 빨라집니다 (미지원 시 자동 폴백)",
   },
   execution: {
     title: "제어 및 도구",

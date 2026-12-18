@@ -11,6 +11,7 @@ import {
   SecretStorageModeSchema,
   SentenceChunker,
   SidecarMessageSchema,
+  ThinkingLevelSchema,
   classifySteeringIntent,
   classifySystemNoticeKind,
   createDefaultConfig,
@@ -358,5 +359,38 @@ describe("@heymoss/shared schemas", () => {
     expect(isLikelySttHallucination("Thank you for watching!")).toBe(true);
     expect(isLikelySttHallucination("...")).toBe(true);
     expect(isLikelySttHallucination("帮我打开日历")).toBe(false);
+  });
+
+  it("validates optional thinkingLevel on ModelProfile with off default and backward compatibility", () => {
+    for (const lvl of ["auto", "off", "low", "medium", "high"] as const) {
+      expect(ThinkingLevelSchema.parse(lvl)).toBe(lvl);
+    }
+    expect(() => ThinkingLevelSchema.parse("turbo")).toThrow();
+
+    const cfg = createDefaultConfig();
+    expect(cfg.modelRouting.defaultProfile.thinkingLevel).toBe("off");
+    const withAuto = HeyMossConfigSchema.parse({
+      ...cfg,
+      modelRouting: {
+        ...cfg.modelRouting,
+        defaultProfile: {
+          ...cfg.modelRouting.defaultProfile,
+          thinkingLevel: "auto",
+        },
+      },
+    });
+    expect(withAuto.modelRouting.defaultProfile.thinkingLevel).toBe("auto");
+
+    // Legacy config without thinkingLevel remains valid
+    const legacyProfile = { ...cfg.modelRouting.defaultProfile };
+    delete legacyProfile.thinkingLevel;
+    const parsedLegacy = HeyMossConfigSchema.parse({
+      ...cfg,
+      modelRouting: {
+        ...cfg.modelRouting,
+        defaultProfile: legacyProfile,
+      },
+    });
+    expect(parsedLegacy.modelRouting.defaultProfile.thinkingLevel).toBeUndefined();
   });
 });

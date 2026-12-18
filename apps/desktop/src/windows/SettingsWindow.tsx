@@ -306,6 +306,9 @@ export function SettingsWindow(): React.ReactElement {
                 ? (latestConfigRef.current.modelRouting.defaultProfile
                     .protocol ?? "openai_compatible")
                 : undefined,
+            thinkingLevel:
+              latestConfigRef.current.modelRouting.defaultProfile
+                .thinkingLevel ?? "off",
           },
         },
       },

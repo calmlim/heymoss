@@ -1,5 +1,19 @@
 import type { LlmCompletionRequest, LlmMessage, LlmStreamChunk } from "../types.js";
-import { parseSseStream, parseToolArgumentsJson, trimTrailingSlash } from "./common.js";
+import {
+  parseSseStream,
+  parseToolArgumentsJson,
+  trimTrailingSlash,
+} from "./common.js";
+import {
+  buildThinkingCandidates,
+  type ThinkingBodyPatch,
+} from "./thinking.js";
+
+const resolvedResponsesEndpointCache = new Map<string, string>();
+
+export function clearResponsesEndpointCache(): void {
+  resolvedResponsesEndpointCache.clear();
+}
 
 function buildOpenAiMessages(messages: LlmMessage[]): unknown[] {
   return messages.map((msg) => {
@@ -43,6 +57,7 @@ function buildOpenAiMessages(messages: LlmMessage[]): unknown[] {
 export async function* streamOpenAiCompatible(
   req: LlmCompletionRequest,
   baseUrl: string,
+  thinkingPatch?: ThinkingBodyPatch | null,
 ): AsyncGenerator<LlmStreamChunk> {
   const endpoint = `${trimTrailingSlash(baseUrl)}/chat/completions`;
   const headers: Record<string, string> = {
@@ -77,6 +92,14 @@ export async function* streamOpenAiCompatible(
     req.profile.providerId !== "custom_openai"
   ) {
     body["stream_options"] = { include_usage: true };
+  }
+  const effectiveThinkingPatch =
+    thinkingPatch === undefined
+      ? (buildThinkingCandidates("openai_compatible", req, baseUrl)[0]?.patch ??
+        null)
+      : thinkingPatch;
+  if (effectiveThinkingPatch) {
+    Object.assign(body, effectiveThinkingPatch);
   }
 
   const res = await fetch(endpoint, {
@@ -197,12 +220,20 @@ export async function* streamOpenAiCompatible(
 export async function* streamOpenAiResponses(
   req: LlmCompletionRequest,
   baseUrl: string,
+  thinkingPatch?: ThinkingBodyPatch | null,
 ): AsyncGenerator<LlmStreamChunk> {
   const cleanBase = trimTrailingSlash(baseUrl);
-  const endpointsToTry = [`${cleanBase}/responses`];
+  const defaultEndpoints = [`${cleanBase}/responses`];
   if (!/\/v\d+$/.test(cleanBase)) {
-    endpointsToTry.push(`${cleanBase}/v1/responses`);
+    defaultEndpoints.push(`${cleanBase}/v1/responses`);
   }
+  const cachedEndpoint = resolvedResponsesEndpointCache.get(cleanBase);
+  const endpointsToTry = cachedEndpoint
+    ? [
+        cachedEndpoint,
+        ...defaultEndpoints.filter((ep) => ep !== cachedEndpoint),
+      ]
+    : defaultEndpoints;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
@@ -288,6 +319,14 @@ export async function* streamOpenAiResponses(
   if (req.maxTokens) {
     body["max_output_tokens"] = req.maxTokens;
   }
+  const effectiveThinkingPatch =
+    thinkingPatch === undefined
+      ? (buildThinkingCandidates("openai_responses", req, baseUrl)[0]?.patch ??
+        null)
+      : thinkingPatch;
+  if (effectiveThinkingPatch) {
+    Object.assign(body, effectiveThinkingPatch);
+  }
 
   let res: Response | null = null;
   let lastErrText = "";
@@ -300,11 +339,15 @@ export async function* streamOpenAiResponses(
       signal: req.signal,
     });
     if (attempt.ok) {
+      resolvedResponsesEndpointCache.set(cleanBase, candidate);
       res = attempt;
       break;
     }
     lastErrText = await attempt.text().catch(() => attempt.statusText);
     if (attempt.status === 404 && i + 1 < endpointsToTry.length) {
+      if (cachedEndpoint === candidate) {
+        resolvedResponsesEndpointCache.delete(cleanBase);
+      }
       continue;
     }
     throw new Error(

@@ -50,6 +50,8 @@ export const ZH_TW: UiMessages = {
     budgetEco: "省流",
     budgetBalanced: "均衡",
     budgetPerf: "高效能",
+    thinkingLevel: "思考等級",
+    thinkingLevelSub: "預設 off 關閉深度思考以加快回應；不支援時會自動相容降級",
   },
   execution: {
     title: "操控與擴充",

@@ -1,9 +1,14 @@
 import type { LlmCompletionRequest, LlmStreamChunk } from "../types.js";
 import { parseSseStream, trimTrailingSlash } from "./common.js";
+import {
+  buildThinkingCandidates,
+  type ThinkingBodyPatch,
+} from "./thinking.js";
 
 export async function* streamGemini(
   req: LlmCompletionRequest,
   baseUrl: string,
+  thinkingPatch?: ThinkingBodyPatch | null,
 ): AsyncGenerator<LlmStreamChunk> {
   const key = req.apiKey?.trim() ?? "";
   const query = key.length > 0 ? `alt=sse&key=${encodeURIComponent(key)}` : "alt=sse";
@@ -62,12 +67,21 @@ export async function* streamGemini(
     });
   }
 
+  const effectiveThinkingPatch =
+    thinkingPatch === undefined
+      ? (buildThinkingCandidates("gemini", req, baseUrl)[0]?.patch ?? null)
+      : thinkingPatch;
+  const generationConfig: Record<string, unknown> = {
+    temperature: req.temperature ?? 0.3,
+    ...(req.maxTokens ? { maxOutputTokens: req.maxTokens } : {}),
+  };
+  if (effectiveThinkingPatch) {
+    generationConfig["thinkingConfig"] = effectiveThinkingPatch;
+  }
+
   const body: Record<string, unknown> = {
     contents,
-    generationConfig: {
-      temperature: req.temperature ?? 0.3,
-      ...(req.maxTokens ? { maxOutputTokens: req.maxTokens } : {}),
-    },
+    generationConfig,
   };
 
   if (req.tools && req.tools.length > 0) {
@@ -118,6 +132,7 @@ export async function* streamGemini(
           content?: {
             parts?: Array<{
               text?: string;
+              thought?: boolean;
               functionCall?: {
                 name?: string;
                 args?: Record<string, unknown>;
@@ -130,7 +145,11 @@ export async function* streamGemini(
     for (let pi = 0; pi < parts.length; pi += 1) {
       const part = parts[pi];
       if (!part) continue;
-      if (typeof part.text === "string" && part.text.length > 0) {
+      if (
+        part.thought !== true &&
+        typeof part.text === "string" &&
+        part.text.length > 0
+      ) {
         yield { type: "delta", text: part.text };
       }
       if (part.functionCall?.name) {
@@ -180,6 +199,7 @@ export async function* streamGemini(
 export async function* streamGoogleInteractions(
   req: LlmCompletionRequest,
   baseUrl: string,
+  thinkingPatch?: ThinkingBodyPatch | null,
 ): AsyncGenerator<LlmStreamChunk> {
   const cleanBase = trimTrailingSlash(baseUrl);
   const endpoint = /\/v1(beta)?$/.test(cleanBase)
@@ -224,12 +244,22 @@ export async function* streamGoogleInteractions(
   if (systemText.length > 0) {
     body["system_instruction"] = systemText;
   }
-  if (typeof req.temperature === "number" || req.maxTokens) {
+  const effectiveThinkingPatch =
+    thinkingPatch === undefined
+      ? (buildThinkingCandidates("google_interactions", req, baseUrl)[0]
+          ?.patch ?? null)
+      : thinkingPatch;
+  if (
+    typeof req.temperature === "number" ||
+    req.maxTokens ||
+    effectiveThinkingPatch
+  ) {
     body["generation_config"] = {
       ...(typeof req.temperature === "number"
         ? { temperature: req.temperature }
         : {}),
       ...(req.maxTokens ? { max_output_tokens: req.maxTokens } : {}),
+      ...(effectiveThinkingPatch ?? {}),
     };
   }
 

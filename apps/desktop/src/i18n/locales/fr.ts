@@ -50,6 +50,8 @@ export const FR_FR: UiMessages = {
     budgetEco: "Éco",
     budgetBalanced: "Équilibré",
     budgetPerf: "Performance",
+    thinkingLevel: "Niveau de réflexion",
+    thinkingLevelSub: "Désactiver le raisonnement profond accélère l'exécution (repli auto si non supporté)",
   },
   execution: {
     title: "Contrôle et outils",

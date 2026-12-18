@@ -131,6 +131,8 @@ export interface UiMessages {
     budgetEco: string;
     budgetBalanced: string;
     budgetPerf: string;
+    thinkingLevel: string;
+    thinkingLevelSub: string;
   };
   execution: {
     title: string;

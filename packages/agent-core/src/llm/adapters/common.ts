@@ -1,3 +1,38 @@
+import type { ThinkingLevel } from "@heymoss/shared";
+import type { LlmCompletionRequest } from "../types.js";
+
+export type ActiveThinkingLevel = Exclude<ThinkingLevel, "auto">;
+
+export function resolveThinkingLevel(
+  req: LlmCompletionRequest,
+): ActiveThinkingLevel | null {
+  const level = req.profile.thinkingLevel ?? "off";
+  if (level === "auto") return null;
+  return level;
+}
+
+export function isUnsupportedThinkingParamError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const isClientRejection = /\((?:400|422)\)|\bHTTP\s*(?:400|422)\b/i.test(msg);
+  if (!isClientRejection) return false;
+  // Never steal image-rejection or tools-rejection errors handled by AutonomousAgentLoop
+  if (
+    /image_url|input_image|vision|multimodal|\btools\b|tool_choice|function[_ ]?call/i.test(
+      msg,
+    )
+  ) {
+    return false;
+  }
+  return (
+    /thinking|reasoning|enable_thinking|thinking_budget|thinking_level|thinkingconfig|budget_tokens|\beffort\b/i.test(
+      msg,
+    ) ||
+    /unknown\s+(?:parameter|field|property)|unrecognized\s+(?:request\s+)?(?:argument|parameter|field)|extra_forbidden|extra\s+inputs\s+are\s+not\s+permitted|additional\s+properties\s+are\s+not\s+allowed/i.test(
+      msg,
+    )
+  );
+}
+
 export function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, "");
 }

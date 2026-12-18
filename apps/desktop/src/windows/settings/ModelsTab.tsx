@@ -4,6 +4,7 @@ import {
   PROVIDER_PRESETS,
   type CostPreset,
   type LlmProtocol,
+  type ThinkingLevel,
 } from "@heymoss/shared";
 import { LockIcon } from "../../components/Icons";
 import type { ModelsTabProps } from "./types";
@@ -380,6 +381,50 @@ export function ModelsTab({
               )}
 
               <div className="control-list">
+                <div className="control-row" style={{ flexWrap: "wrap" }}>
+                  <div className="control-label-col">
+                    <span className="control-title">
+                      {msg.models.thinkingLevel}
+                    </span>
+                    <span className="control-sub">
+                      {msg.models.thinkingLevelSub}
+                    </span>
+                  </div>
+                  <div className="segmented-control">
+                    {(
+                      ["auto", "off", "low", "medium", "high"] as ThinkingLevel[]
+                    ).map((level) => {
+                      const activeLevel: ThinkingLevel =
+                        config.modelRouting.defaultProfile.thinkingLevel ??
+                        "off";
+                      return (
+                        <button
+                          key={level}
+                          type="button"
+                          className={`seg-btn mono ${activeLevel === level ? "active" : ""}`}
+                          onClick={() =>
+                            void persistConfig(
+                              {
+                                ...latestConfigRef.current,
+                                modelRouting: {
+                                  ...latestConfigRef.current.modelRouting,
+                                  defaultProfile: {
+                                    ...latestConfigRef.current.modelRouting
+                                      .defaultProfile,
+                                    thinkingLevel: level,
+                                  },
+                                },
+                              },
+                              `${msg.models.thinkingLevel}: ${level}`,
+                            )
+                          }
+                        >
+                          {level}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 <div className="control-row">
                   <div className="control-label-col">
                     <span className="control-title">

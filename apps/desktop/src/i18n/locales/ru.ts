@@ -50,6 +50,8 @@ export const RU_RU: UiMessages = {
     budgetEco: "Эконом",
     budgetBalanced: "Баланс",
     budgetPerf: "Максимум",
+    thinkingLevel: "Уровень размышления",
+    thinkingLevelSub: "Отключение глубокого рассуждения заметно ускоряет действия (автооткат при несовместимости)",
   },
   execution: {
     title: "Управление и инструменты",

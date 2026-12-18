@@ -5,9 +5,20 @@ import {
 } from "@heymoss/shared";
 import {
   extractModelIds,
+  isUnsupportedThinkingParamError,
+  resolveThinkingLevel,
   trimTrailingSlash,
 } from "./adapters/common.js";
 import {
+  buildThinkingCandidates,
+  clearThinkingVariantCache,
+  getCachedThinkingVariantIndex,
+  makeThinkingCacheKey,
+  setCachedThinkingVariantIndex,
+  type ThinkingBodyPatch,
+} from "./adapters/thinking.js";
+import {
+  clearResponsesEndpointCache,
   streamOpenAiCompatible,
   streamOpenAiResponses,
 } from "./adapters/openai.js";
@@ -25,8 +36,38 @@ import type {
 } from "./types.js";
 
 export * from "./types.js";
+export {
+  buildThinkingCandidates,
+  clearResponsesEndpointCache,
+  clearThinkingVariantCache,
+};
 
 export class UnifiedLlmClient {
+  private async *streamByProtocol(
+    req: LlmCompletionRequest,
+    protocol: LlmProtocol,
+    baseUrl: string,
+    thinkingPatch: ThinkingBodyPatch | null,
+  ): AsyncGenerator<LlmStreamChunk> {
+    switch (protocol) {
+      case "openai_compatible":
+        yield* streamOpenAiCompatible(req, baseUrl, thinkingPatch);
+        return;
+      case "openai_responses":
+        yield* streamOpenAiResponses(req, baseUrl, thinkingPatch);
+        return;
+      case "anthropic":
+        yield* streamAnthropic(req, baseUrl, thinkingPatch);
+        return;
+      case "google_interactions":
+        yield* streamGoogleInteractions(req, baseUrl, thinkingPatch);
+        return;
+      case "gemini":
+        yield* streamGemini(req, baseUrl, thinkingPatch);
+        return;
+    }
+  }
+
   async *streamCompletion(
     req: LlmCompletionRequest,
   ): AsyncGenerator<LlmStreamChunk> {
@@ -38,23 +79,93 @@ export class UnifiedLlmClient {
     }
 
     const protocol: LlmProtocol = req.profile.protocol ?? preset.protocol;
-    switch (protocol) {
-      case "openai_compatible":
-        yield* streamOpenAiCompatible(req, baseUrl);
-        return;
-      case "openai_responses":
-        yield* streamOpenAiResponses(req, baseUrl);
-        return;
-      case "anthropic":
-        yield* streamAnthropic(req, baseUrl);
-        return;
-      case "google_interactions":
-        yield* streamGoogleInteractions(req, baseUrl);
-        return;
-      case "gemini":
-        yield* streamGemini(req, baseUrl);
-        return;
+    const activeLevel = resolveThinkingLevel(req);
+    if (!activeLevel) {
+      yield* this.streamByProtocol(req, protocol, baseUrl, null);
+      return;
     }
+
+    const candidates = buildThinkingCandidates(protocol, req, baseUrl);
+    // Append a final `null` fallback variant (strips thinking params completely)
+    const variants: Array<ThinkingBodyPatch | null> = [
+      ...candidates.map((c) => c.patch),
+      null,
+    ];
+    const cacheKey = makeThinkingCacheKey(
+      protocol,
+      baseUrl,
+      req.profile.model,
+      activeLevel,
+    );
+    const cachedIdx = getCachedThinkingVariantIndex(cacheKey);
+    const order: number[] =
+      cachedIdx !== undefined && cachedIdx >= 0 && cachedIdx < variants.length
+        ? [
+            cachedIdx,
+            ...variants
+              .map((_, idx) => idx)
+              .filter((idx) => idx !== cachedIdx),
+          ]
+        : variants.map((_, idx) => idx);
+
+    let lastErr: unknown = null;
+    const rejectedKeySignatures = new Set<string>();
+    const keySigOf = (p: ThinkingBodyPatch | null): string =>
+      p
+        ? Object.keys(p)
+            .filter((k) => !k.startsWith("_"))
+            .sort()
+            .join(",")
+        : "";
+    const isUnknownFieldRejection = (err: unknown): boolean => {
+      const m = err instanceof Error ? err.message : String(err);
+      return (
+        !/\bminimal\b/i.test(m) &&
+        /unknown\s+(?:parameter|field|property)|unrecognized\s+(?:request\s+)?(?:argument|parameter|field)|extra_forbidden|extra\s+inputs\s+are\s+not\s+permitted|additional\s+properties\s+are\s+not\s+allowed/i.test(
+          m,
+        )
+      );
+    };
+
+    for (let attempt = 0; attempt < order.length; attempt += 1) {
+      const variantIdx = order[attempt]!;
+      const patch = variants[variantIdx] ?? null;
+      const sig = keySigOf(patch);
+      if (patch !== null && rejectedKeySignatures.has(sig)) {
+        continue;
+      }
+      let emittedOutput = false;
+      try {
+        for await (const chunk of this.streamByProtocol(
+          req,
+          protocol,
+          baseUrl,
+          patch,
+        )) {
+          if (chunk.type === "delta" || chunk.type === "tool_call") {
+            emittedOutput = true;
+          }
+          yield chunk;
+        }
+        setCachedThinkingVariantIndex(cacheKey, variantIdx);
+        return;
+      } catch (err) {
+        lastErr = err;
+        const canRetryWithNextVariant =
+          patch !== null &&
+          !emittedOutput &&
+          attempt + 1 < order.length &&
+          isUnsupportedThinkingParamError(err);
+        if (canRetryWithNextVariant) {
+          if (isUnknownFieldRejection(err)) {
+            rejectedKeySignatures.add(sig);
+          }
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastErr;
   }
 
   async completeText(

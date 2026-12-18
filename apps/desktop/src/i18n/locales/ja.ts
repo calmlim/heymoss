@@ -50,6 +50,8 @@ export const JA_JP: UiMessages = {
     budgetEco: "省エネ",
     budgetBalanced: "バランス",
     budgetPerf: "高性能",
+    thinkingLevel: "思考レベル",
+    thinkingLevelSub: "深い推論をオフにすると応答と操作が大幅に高速化されます（非対応時は自動フォールバック）",
   },
   execution: {
     title: "操作とツール",

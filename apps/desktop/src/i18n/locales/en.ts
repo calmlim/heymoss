@@ -50,6 +50,8 @@ export const EN_US: UiMessages = {
     budgetEco: "Eco",
     budgetBalanced: "Balanced",
     budgetPerf: "Performance",
+    thinkingLevel: "Thinking Effort",
+    thinkingLevelSub: "Turn off deep reasoning for faster tool execution (auto-fallback if unsupported)",
   },
   execution: {
     title: "Control & Tools",

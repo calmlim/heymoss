@@ -50,6 +50,8 @@ export const AR_SA: UiMessages = {
     budgetEco: "اقتصادي",
     budgetBalanced: "متوازن",
     budgetPerf: "عالي الأداء",
+    thinkingLevel: "مستوى التفكير",
+    thinkingLevelSub: "إيقاف التفكير العميق يسرّع الاستجابة وتنفيذ الأوامر (مع تراجع تلقائي عند عدم الدعم)",
   },
   execution: {
     title: "التحكم والأدوات",
