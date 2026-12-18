@@ -67,7 +67,20 @@ export type OrbClickAction = z.infer<typeof OrbClickActionSchema>;
 export const CostPresetSchema = z.enum(["eco", "balanced", "performance"]);
 export type CostPreset = z.infer<typeof CostPresetSchema>;
 
-export const AppLanguageSchema = z.enum(["auto", "zh-CN", "en-US", "ja-JP"]);
+export const AppLanguageSchema = z.enum([
+  "auto",
+  "en-US",
+  "zh-CN",
+  "zh-TW",
+  "ja-JP",
+  "ko-KR",
+  "es-ES",
+  "fr-FR",
+  "de-DE",
+  "pt-BR",
+  "ru-RU",
+  "ar-SA",
+]);
 export type AppLanguage = z.infer<typeof AppLanguageSchema>;
 
 export const DisplayNormalizedCoordSchema = z.object({
@@ -143,7 +156,7 @@ export type TokenBudgetPolicy = z.infer<typeof TokenBudgetPolicySchema>;
 
 export const HeyMossConfigSchema = z.object({
   onboardingCompleted: z.boolean().default(false),
-  language: AppLanguageSchema.default("auto"),
+  language: AppLanguageSchema.default("en-US"),
   outputMode: OutputModeSchema,
   replyVerbosity: ReplyVerbositySchema.default("concise"),
   executionMode: ExecutionModeSchema,
@@ -212,7 +225,7 @@ export function createBudgetPolicyForPreset(
 export function createDefaultConfig(): HeyMossConfig {
   return {
     onboardingCompleted: false,
-    language: "auto",
+    language: "en-US",
     outputMode: "silent_hud",
     replyVerbosity: "concise",
     executionMode: "auto",

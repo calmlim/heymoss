@@ -28,7 +28,7 @@ describe("@heymoss/shared schemas", () => {
     const cfg = createDefaultConfig();
     const parsed = HeyMossConfigSchema.parse(cfg);
     expect(parsed.micTriggerMode).toBe("continuous");
-    expect(parsed.language).toBe("auto");
+    expect(parsed.language).toBe("en-US");
     expect(parsed.executionMode).toBe("auto");
     expect(parsed.outputMode).toBe("silent_hud");
     expect(parsed.replyVerbosity).toBe("concise");

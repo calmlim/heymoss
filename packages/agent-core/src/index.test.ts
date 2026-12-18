@@ -347,7 +347,7 @@ describe("@heymoss/agent-core", () => {
     const t0Text = await t0Res.text();
     expect(t0Text).toContain('"type":"tier0_hit"');
     expect(t0Text).toContain('"ruleId":"tier0.system.time"');
-    expect(t0Text).toContain("当前时间：");
+    expect(t0Text).toContain("Local time:");
 
     // 2. Mutating tool suspends with approval_required and resumes after /v1/approvals/resolve
     const toolResPromise = fetch(

@@ -1,4 +1,5 @@
 import React from "react";
+import type { AppLanguage } from "@heymoss/shared";
 import { CompanionCanvas } from "../../components/CompanionCanvas";
 import { PRIMARY_COMPANION_FORMS, type AppearanceTabProps } from "./types";
 
@@ -40,7 +41,9 @@ export function AppearanceTab({
                       onClick={() =>
                         void persistConfig(
                           { ...latestConfigRef.current, orbThemeId: formId },
-                          locale === "zh-CN" ? meta.chineseName : meta.name,
+                          locale === "zh-CN" || locale === "zh-TW"
+                            ? meta.chineseName
+                            : meta.name,
                         )
                       }
                     >
@@ -52,10 +55,14 @@ export function AppearanceTab({
                         animateMode="hover"
                       />
                       <span className="companion-card-name">
-                        {locale === "zh-CN" ? meta.chineseName : meta.name}
+                        {locale === "zh-CN" || locale === "zh-TW"
+                          ? meta.chineseName
+                          : meta.name}
                       </span>
                       <span className="companion-card-sub">
-                        {locale === "zh-CN" ? meta.name : meta.badge}
+                        {locale === "zh-CN" || locale === "zh-TW"
+                          ? meta.name
+                          : meta.badge}
                       </span>
                     </button>
                   );
@@ -67,23 +74,26 @@ export function AppearanceTab({
               <div className="control-list">
                 <div className="control-row">
                   <span className="control-title">{msg.overview.language}</span>
-                  <div className="segmented-control">
+                  <select
+                    className="obs-select"
+                    value={config.language ?? "en-US"}
+                    onChange={(e) => {
+                      const nextLang = e.target.value as AppLanguage;
+                      const label =
+                        langOptions.find(([id]) => id === nextLang)?.[1] ??
+                        nextLang;
+                      void persistConfig(
+                        { ...latestConfigRef.current, language: nextLang },
+                        label,
+                      );
+                    }}
+                  >
                     {langOptions.map(([langId, label]) => (
-                      <button
-                        key={langId}
-                        type="button"
-                        className={`seg-btn ${(config.language ?? "auto") === langId ? "active" : ""}`}
-                        onClick={() =>
-                          void persistConfig(
-                            { ...latestConfigRef.current, language: langId },
-                            label,
-                          )
-                        }
-                      >
+                      <option key={langId} value={langId}>
                         {label}
-                      </button>
+                      </option>
                     ))}
-                  </div>
+                  </select>
                 </div>
 
                 <div className="control-row">

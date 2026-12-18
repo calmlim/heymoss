@@ -14,7 +14,11 @@ import type {
   ModelListResponse,
   SystemPermissionCheck,
 } from "../../bridge";
-import type { UiMessages } from "../../i18n";
+import {
+  SUPPORTED_LOCALES,
+  type ResolvedLocale,
+  type UiMessages,
+} from "../../i18n";
 
 export type SettingsTab =
   | "models"
@@ -30,16 +34,13 @@ export const PRIMARY_COMPANION_FORMS = [
   "minimal-halo",
 ] as const;
 
-export const STT_LANGUAGE_OPTIONS: Array<[string, string]> = [
-  ["zh-CN", "中文 (zh-CN)"],
-  ["en-US", "English (en-US)"],
-  ["ja-JP", "日本語 (ja-JP)"],
-];
+export const STT_LANGUAGE_OPTIONS: Array<[string, string]> =
+  SUPPORTED_LOCALES.map((loc) => [loc.code, `${loc.nativeLabel} (${loc.code})`]);
 
 export interface SettingsSharedProps {
   config: HeyMossConfig;
   latestConfigRef: React.MutableRefObject<HeyMossConfig>;
-  locale: "zh-CN" | "en-US" | "ja-JP";
+  locale: ResolvedLocale;
   msg: UiMessages;
   persistConfig: (next: HeyMossConfig, toast?: string) => Promise<void>;
   updateConfigDebounced: (next: HeyMossConfig, toast?: string) => void;

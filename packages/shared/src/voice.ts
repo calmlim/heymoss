@@ -43,7 +43,7 @@ export function createDefaultVoiceEngineConfig(): VoiceEngineConfig {
     sttMode: "system_browser",
     sttBaseUrl: "https://api.openai.com/v1",
     sttModel: "whisper-1",
-    sttLanguage: "zh-CN",
+    sttLanguage: "auto",
     ttsMode: "system_speech",
     ttsBaseUrl: "https://api.openai.com/v1",
     ttsModel: "tts-1",

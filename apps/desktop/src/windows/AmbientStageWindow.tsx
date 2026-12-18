@@ -36,7 +36,7 @@ import {
   subscribeAsync,
   triggerVoiceFromUi,
 } from "../bridge";
-import { getMessages } from "../i18n";
+import { applyDocumentLocale, getMessages } from "../i18n";
 
 interface PendingStageApproval {
   actionId: string;
@@ -105,6 +105,10 @@ export function AmbientStageWindow(): React.ReactElement {
   configRef.current = config;
 
   const msg = useMemo(() => getMessages(config.language), [config.language]);
+
+  useEffect(() => {
+    applyDocumentLocale(config.language);
+  }, [config.language]);
   const previewDemo = useMemo(() => resolvePreviewDemoScene(), []);
 
   const [presentation, setPresentation] = useState<AmbientStageDirective | null>(

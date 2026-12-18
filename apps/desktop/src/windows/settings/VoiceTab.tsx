@@ -203,34 +203,39 @@ export function VoiceTab({
                   </div>
                 </div>
 
-                <div className="control-row">
-                  <span className="control-title">
-                    {msg.execution.micTrigger}
-                  </span>
-                  <div className="segmented-control">
-                    {(
-                      [
-                        ["continuous", msg.execution.continuous],
-                        ["toggle", msg.execution.toggle],
-                        ["push_to_talk", msg.execution.ptt],
-                      ] as Array<[MicTriggerMode, string]>
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className={`seg-btn ${config.micTriggerMode === id ? "active" : ""}`}
-                        onClick={() =>
-                          void persistConfig(
-                            { ...latestConfigRef.current, micTriggerMode: id },
-                            label,
-                          )
-                        }
-                      >
-                        {label}
-                      </button>
-                    ))}
+                {startupMode === "standby" && (
+                  <div className="control-row">
+                    <span className="control-title">
+                      {msg.execution.micTrigger}
+                    </span>
+                    <div className="segmented-control">
+                      {(
+                        [
+                          ["continuous", msg.execution.continuous],
+                          ["toggle", msg.execution.toggle],
+                          ["push_to_talk", msg.execution.ptt],
+                        ] as Array<[MicTriggerMode, string]>
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className={`seg-btn ${config.micTriggerMode === id ? "active" : ""}`}
+                          onClick={() =>
+                            void persistConfig(
+                              {
+                                ...latestConfigRef.current,
+                                micTriggerMode: id,
+                              },
+                              label,
+                            )
+                          }
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div className="control-row">
                   <div className="control-label-col">
@@ -303,25 +308,30 @@ export function VoiceTab({
                   </div>
                 </div>
 
-                <div className="control-row">
-                  <span className="control-title">{msg.companion.bargeIn}</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={config.voiceEngine.enableBargeIn}
-                    className={`obs-switch ${config.voiceEngine.enableBargeIn ? "on" : ""}`}
-                    onClick={() =>
-                      void persistConfig({
-                        ...latestConfigRef.current,
-                        voiceEngine: {
-                          ...latestConfigRef.current.voiceEngine,
-                          enableBargeIn:
-                            !latestConfigRef.current.voiceEngine.enableBargeIn,
-                        },
-                      })
-                    }
-                  />
-                </div>
+                {config.outputMode !== "silent_hud" && (
+                  <div className="control-row">
+                    <span className="control-title">
+                      {msg.companion.bargeIn}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={config.voiceEngine.enableBargeIn}
+                      className={`obs-switch ${config.voiceEngine.enableBargeIn ? "on" : ""}`}
+                      onClick={() =>
+                        void persistConfig({
+                          ...latestConfigRef.current,
+                          voiceEngine: {
+                            ...latestConfigRef.current.voiceEngine,
+                            enableBargeIn:
+                              !latestConfigRef.current.voiceEngine
+                                .enableBargeIn,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
@@ -362,29 +372,36 @@ export function VoiceTab({
                   <span className="control-title">
                     {msg.companion.sttLanguage}
                   </span>
-                  <div className="segmented-control">
+                  <select
+                    className="obs-select"
+                    value={config.voiceEngine.sttLanguage || "auto"}
+                    onChange={(e) => {
+                      const langCode = e.target.value;
+                      const label =
+                        langCode === "auto"
+                          ? msg.companion.sttLanguageAuto
+                          : (STT_LANGUAGE_OPTIONS.find(
+                              ([code]) => code === langCode,
+                            )?.[1] ?? langCode);
+                      void persistConfig(
+                        {
+                          ...latestConfigRef.current,
+                          voiceEngine: {
+                            ...latestConfigRef.current.voiceEngine,
+                            sttLanguage: langCode,
+                          },
+                        },
+                        label,
+                      );
+                    }}
+                  >
+                    <option value="auto">{msg.companion.sttLanguageAuto}</option>
                     {STT_LANGUAGE_OPTIONS.map(([langCode, label]) => (
-                      <button
-                        key={langCode}
-                        type="button"
-                        className={`seg-btn ${(config.voiceEngine.sttLanguage || "zh-CN") === langCode ? "active" : ""}`}
-                        onClick={() =>
-                          void persistConfig(
-                            {
-                              ...latestConfigRef.current,
-                              voiceEngine: {
-                                ...latestConfigRef.current.voiceEngine,
-                                sttLanguage: langCode,
-                              },
-                            },
-                            label,
-                          )
-                        }
-                      >
+                      <option key={langCode} value={langCode}>
                         {label}
-                      </button>
+                      </option>
                     ))}
-                  </div>
+                  </select>
                 </div>
 
                 {config.voiceEngine.sttMode === "openai_compatible" && (

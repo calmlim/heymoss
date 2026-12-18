@@ -881,7 +881,7 @@ export async function startAuthenticatedSidecar(options: {
         config.costPolicy.enableLocalTier0Rules &&
         turn.attachments.length === 0
       ) {
-        const hit = tier0.match(turn.text);
+        const hit = tier0.match(turn.text, config.language);
         if (hit) {
           auditTimeline.record({
             turnId: turn.turnId,
@@ -906,6 +906,9 @@ export async function startAuthenticatedSidecar(options: {
             ruleId: hit.ruleId,
             actionLabel: hit.actionLabel,
             latencyMs: hit.latencyMs,
+            ...(hit.action.kind === "open_app"
+              ? { appName: hit.action.appName }
+              : {}),
           });
           if (!silentTier0) {
             writeSseEvent(res, {
@@ -1063,7 +1066,10 @@ export async function startAuthenticatedSidecar(options: {
         getProviderPreset(profile.providerId).requiresApiKey &&
         (!apiKey || apiKey.trim().length === 0)
       ) {
-        const sandboxMsg = `【0-Key 体验沙盒】已收到「${turn.text || "图片指令"}」（当前路由: ${routeDecision.target}）。点击悬浮球下方「设置」填入任意国内外模型 API Key 或切换本地免费 Ollama，即可激活完整流式对话！（提示：直接说“现在几点”“静音”“打开计算器”可在 0-Key 模式下零 Token 立即执行）`;
+        const isZh = config.language.toLowerCase().startsWith("zh");
+        const sandboxMsg = isZh
+          ? `【未配置模型密钥】已收到「${turn.text || "图片指令"}」。请打开「设置 → 模型」填入 API Key 或切换本地免费 Ollama 即可开始对话。`
+          : `[API Key Required] Received "${turn.text || "image prompt"}". Open Settings → Models to configure an API key or switch to local Ollama.`;
         writeSseEvent(res, {
           type: "stage_present",
           turnId: turn.turnId,

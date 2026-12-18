@@ -233,11 +233,9 @@ export function AutomationTab({
               )}
             </div>
 
-            <div className="obs-card">
-              <div className="control-title">{msg.mcp.skillsTitle}</div>
-              {skills.length === 0 ? (
-                <div className="hint-text">{msg.mcp.noSkills}</div>
-              ) : (
+            {skills.length > 0 && (
+              <div className="obs-card">
+                <div className="control-title">{msg.mcp.skillsTitle}</div>
                 <div className="audit-timeline">
                   {skills.map((sk) => (
                     <div key={sk.id} className="audit-line">
@@ -276,8 +274,8 @@ export function AutomationTab({
                     </div>
                   ))}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </section>
   );
 }

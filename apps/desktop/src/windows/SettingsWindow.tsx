@@ -19,7 +19,12 @@ import {
   SparkleOrbIcon,
   VoiceWaveIcon,
 } from "../components/Icons";
-import { getMessages, resolveLocale } from "../i18n";
+import {
+  SUPPORTED_LOCALES,
+  applyDocumentLocale,
+  getMessages,
+  resolveLocale,
+} from "../i18n";
 import { StreamingSpeechPlayer } from "../voice/voiceEngine";
 import { OnboardingWizard } from "./OnboardingWizard";
 import { AppearanceTab } from "./settings/AppearanceTab";
@@ -37,6 +42,7 @@ import {
   isTauriRuntime,
   listConfiguredProviders,
   listSkills,
+  listenConfigUpdated,
   listenSettingsTab,
   loadAppConfig,
   openPermissionSettings,
@@ -122,6 +128,10 @@ export function SettingsWindow(): React.ReactElement {
 
   const locale = resolveLocale(config.language);
   const msg = useMemo(() => getMessages(config.language), [config.language]);
+
+  useEffect(() => {
+    applyDocumentLocale(config.language);
+  }, [config.language]);
 
   const showToast = useCallback((text: string, durationMs = 2500) => {
     if (bannerTimerRef.current !== null) {
@@ -222,6 +232,12 @@ export function SettingsWindow(): React.ReactElement {
     const onWindowFocus = () => {
       void refreshPermissions();
     };
+    const unlistenCfg = subscribeAsync(() =>
+      listenConfigUpdated((updated) => {
+        latestConfigRef.current = updated;
+        setConfig(updated);
+      }),
+    );
     const unlistenTab = subscribeAsync(() =>
       listenSettingsTab((targetTab) => {
         setTab(mapExternalSettingsTab(targetTab));
@@ -230,6 +246,7 @@ export function SettingsWindow(): React.ReactElement {
     window.addEventListener("focus", onWindowFocus);
     return () => {
       window.removeEventListener("focus", onWindowFocus);
+      unlistenCfg();
       unlistenTab();
       if (bannerTimerRef.current !== null) {
         window.clearTimeout(bannerTimerRef.current);
@@ -477,9 +494,9 @@ export function SettingsWindow(): React.ReactElement {
 
   const langOptions: Array<[AppLanguage, string]> = [
     ["auto", msg.overview.langAuto],
-    ["zh-CN", "简体中文"],
-    ["en-US", "English"],
-    ["ja-JP", "日本語"],
+    ...SUPPORTED_LOCALES.map(
+      (loc) => [loc.code, loc.nativeLabel] as [AppLanguage, string],
+    ),
   ];
 
   return (

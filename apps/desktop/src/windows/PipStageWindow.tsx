@@ -5,7 +5,7 @@ import {
   type PipControlState,
   type PrunedDomSnapshot,
 } from "@heymoss/shared";
-import { getMessages } from "../i18n";
+import { applyDocumentLocale, getMessages } from "../i18n";
 import {
   hideDesktopWindow,
   listenConfigUpdated,
@@ -34,6 +34,10 @@ export function PipStageWindow(): React.ReactElement {
   const msg = useMemo(() => getMessages(config.language), [config.language]);
 
   useEffect(() => {
+    applyDocumentLocale(config.language);
+  }, [config.language]);
+
+  useEffect(() => {
     void loadAppConfig().then(setConfig).catch(() => {});
     const unlistenCfg = subscribeAsync(() => listenConfigUpdated(setConfig));
     const unlistenFrame = subscribeAsync(() =>
@@ -59,19 +63,19 @@ export function PipStageWindow(): React.ReactElement {
   const handleStartOrNavigate = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const target = urlInput.trim() || "https://example.com";
-    setStatusMsg(`正在加载 ${target}...`);
+    setStatusMsg(msg.pip.loadingUrl(target));
     try {
       if (pipState === "closed") {
         const res = await pipStart(target);
         if (res.error) {
-          setStatusMsg(`启动失败: ${res.error}`);
+          setStatusMsg(msg.pip.startFailed(res.error));
         } else {
           setPipState("agent_running");
-          setStatusMsg("虚拟小窗运行中（持久化 AI 专属身份，不干扰主屏鼠标）");
+          setStatusMsg(msg.pip.runningDesc);
         }
       } else {
         await pipNavigate(target);
-        setStatusMsg(`已导航至 ${target}`);
+        setStatusMsg(msg.pip.navigatedTo(target));
       }
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : String(err));
@@ -83,11 +87,7 @@ export function PipStageWindow(): React.ReactElement {
     const next = !isTakeover;
     await pipSetTakeover(next);
     setPipState(next ? "user_takeover" : "agent_running");
-    setStatusMsg(
-      next
-        ? "人工接管已开启：直接点击下方画面或敲键盘完成扫码登录 / 验证码，完成后点击「交回 Agent」"
-        : "已交回 Agent 继续后台自动执行",
-    );
+    setStatusMsg(next ? msg.pip.takeoverOn : msg.pip.takeoverOff);
   };
 
   const handleViewportClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -134,9 +134,7 @@ export function PipStageWindow(): React.ReactElement {
       if (snap) {
         setSnapshot(snap);
         setShowSnapshot(true);
-        setStatusMsg(
-          `DOM 剪枝完成：${snap.nodes.length} 个交互节点（约 ${snap.estimatedTokens} Token）`,
-        );
+        setStatusMsg(msg.pip.domPruned(snap.nodes.length, snap.estimatedTokens));
       }
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : String(err));
@@ -148,15 +146,15 @@ export function PipStageWindow(): React.ReactElement {
     const host = currentUrl.replace(/^https?:\/\//, "").split("/")[0] ?? "web";
     await saveSkill({
       id: `skill-${Date.now()}`,
-      name: `快速打开 ${host}`,
-      triggerPhrases: [`打开 ${host}`, `查 ${host}`],
-      description: `在画中画虚拟小窗确定性打开 ${currentUrl}`,
+      name: `Open ${host}`,
+      triggerPhrases: [`open ${host}`, `打开 ${host}`],
+      description: `Open ${currentUrl} in Virtual Browser`,
       steps: [{ kind: "browser_navigate", url: currentUrl }],
       createdAt: Date.now(),
       updatedAt: Date.now(),
       replayCount: 0,
     });
-    setStatusMsg(`已沉淀为 0-Token 高频技能「快速打开 ${host}」`);
+    setStatusMsg(msg.pip.savedSkill(host));
   };
 
   return (

@@ -15,7 +15,7 @@ import {
 } from "@heymoss/shared";
 import { StopSquareIcon } from "../components/Icons";
 import type { LiveVoiceAudioSample } from "../components/LiveVoiceWaveform";
-import { getMessages, resolveLocale } from "../i18n";
+import { applyDocumentLocale, getMessages } from "../i18n";
 import {
   getRuntimeBootstrap,
   hideDesktopWindow,
@@ -64,7 +64,6 @@ export function OrbWindow(): React.ReactElement {
     [],
   );
   const registry = useMemo(() => createDefaultOrbRegistry(), []);
-  const themes = useMemo(() => registry.list(), [registry]);
   const micRef = useRef<RealtimeMicCapture | null>(null);
   const ttsRef = useRef<StreamingSpeechPlayer | null>(null);
 
@@ -127,10 +126,13 @@ export function OrbWindow(): React.ReactElement {
     null,
   );
 
-  const locale = resolveLocale(config.language);
   const msg = useMemo(() => getMessages(config.language), [config.language]);
   const msgRef = useRef(msg);
   msgRef.current = msg;
+
+  useEffect(() => {
+    applyDocumentLocale(config.language);
+  }, [config.language]);
 
   const orbHostRef = useRef<HTMLDivElement | null>(null);
   const themeInstanceRef = useRef<ReturnType<typeof registry.create> | null>(
@@ -555,6 +557,7 @@ export function OrbWindow(): React.ReactElement {
         {
           autoStopOnSilence: autoStop,
           gated: source !== "hotkey_hold",
+          uiLanguage: cfg.language,
           idleTimeoutMs: isAmbientAutoListen
             ? 0
             : enterContinuous
@@ -604,7 +607,11 @@ export function OrbWindow(): React.ReactElement {
               wakeCompanion();
             }
             setAmbientQuietArmed(false);
-            if (interim.includes("识别中") || interim.includes("转写中")) {
+            const rt = msgRef.current.voiceRuntime;
+            if (
+              interim === rt.recognizing ||
+              interim === rt.transcribingCloud
+            ) {
               playMicStopCue(curCfg.outputMode === "silent_hud");
             }
             setLiveSpeechText(interim);
@@ -1130,9 +1137,10 @@ export function OrbWindow(): React.ReactElement {
             } else if (evt.ruleId === "tier0.exec.auto") {
               void saveAppConfig({ ...cfg, executionMode: "auto" });
             } else if (evt.ruleId === "tier0.app.open") {
-              const appName = evt.actionLabel
-                .replace(/^启动本地应用\s*/, "")
-                .trim();
+              const appName = (
+                evt.appName ||
+                evt.actionLabel.replace(/^(?:open_app:|启动本地应用\s*)/, "")
+              ).trim();
               if (appName) void launchLocalApp(appName);
             } else if (evt.ruleId === "tier0.voice.end_session") {
               endLiveVoiceSession();
@@ -1529,16 +1537,6 @@ export function OrbWindow(): React.ReactElement {
     void toggleCommandBar();
   };
 
-  const toggleClickActionPref = async () => {
-    const nextAction =
-      config.orbClickAction === "voice" ? "command_bar" : "voice";
-    const updated = await saveAppConfig({
-      ...config,
-      orbClickAction: nextAction,
-    });
-    setConfig(updated);
-  };
-
   const toggleAutoListenPref = async () => {
     const nextMode: StartupListeningMode =
       config.voiceEngine.startupMode === "auto_listen"
@@ -1624,12 +1622,6 @@ export function OrbWindow(): React.ReactElement {
         autoDismissMs: 2600,
       });
     }
-  };
-
-  const handleSelectSkin = async (skinId: string) => {
-    setContextMenu(null);
-    const updated = await saveAppConfig({ ...config, orbThemeId: skinId });
-    setConfig(updated);
   };
 
   const handleNoticeCta = useCallback(
@@ -1871,12 +1863,8 @@ export function OrbWindow(): React.ReactElement {
         <OrbContextMenu
           config={config}
           orbState={orbState}
-          themes={themes}
-          locale={locale}
           msg={msg}
           onClose={() => setContextMenu(null)}
-          onSelectSkin={(id) => void handleSelectSkin(id)}
-          onToggleClickAction={() => void toggleClickActionPref()}
           onToggleAutoListen={() => void toggleAutoListenPref()}
           onToggleSilentMode={() => void toggleSilentMode()}
           onTogglePrivacyLock={togglePrivacyLock}

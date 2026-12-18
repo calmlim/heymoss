@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::audio::{self, NativeRecordingResult};
+use crate::config::resolve_effective_stt_language;
 use crate::platform::traits::DesktopPlatform;
 use crate::security;
 use crate::security::secret_store::SecretStorageMode;
@@ -63,10 +64,10 @@ pub(crate) async fn start_native_mic(
             (
                 c.voice_engine.vad_energy_threshold as f32,
                 c.voice_engine.stt_mode == "system_browser",
-                c.voice_engine.stt_language.clone(),
+                resolve_effective_stt_language(&c),
             )
         })
-        .unwrap_or((0.035, true, "zh-CN".into()));
+        .unwrap_or((0.035, true, "en-US".into()));
 
     let use_gated = gated.unwrap_or(true);
     let platform = state.platform.clone();
@@ -129,13 +130,14 @@ pub(crate) async fn transcribe_voice(
     let cfg = state.config.read().map_err(|e| e.to_string())?.clone();
 
     // Zero-config OS-native speech recognition (macOS Speech.framework / Windows System.Speech)
+    let effective_stt_lang = resolve_effective_stt_language(&cfg);
     if cfg.voice_engine.stt_mode == "system_browser" {
         use base64::Engine as _;
         let wav_bytes = base64::engine::general_purpose::STANDARD
             .decode(audio_base64.trim())
             .map_err(|e| format!("Invalid WAV base64 payload: {e}"))?;
         let platform = state.platform.clone();
-        let lang = cfg.voice_engine.stt_language.clone();
+        let lang = effective_stt_lang.clone();
         let res =
             tokio::task::spawn_blocking(move || platform.transcribe_wav_native(&wav_bytes, &lang))
                 .await
@@ -147,6 +149,9 @@ pub(crate) async fn transcribe_voice(
             engine: Some(res.engine),
         });
     }
+
+    let mut effective_voice_cfg = cfg.voice_engine.clone();
+    effective_voice_cfg.stt_language = effective_stt_lang;
 
     let secret_mode = SecretStorageMode::from_config_str(&cfg.secret_storage_mode);
     let api_key = load_voice_key_or_default(
@@ -168,7 +173,7 @@ pub(crate) async fn transcribe_voice(
         .json(&serde_json::json!({
             "audioBase64": audio_base64,
             "mimeType": mime_type,
-            "voiceConfig": cfg.voice_engine,
+            "voiceConfig": effective_voice_cfg,
             "apiKey": api_key,
         }))
         .send()

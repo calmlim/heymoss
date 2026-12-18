@@ -69,6 +69,10 @@ describe("@heymoss/drivers", () => {
   it("intercepts high-frequency commands at Tier 0 with 0 LLM tokens", () => {
     const tier0 = new Tier0LocalRuleEngine();
     expect(tier0.match("静音")?.ruleId).toBe("tier0.output.silent");
+    expect(tier0.match("mute", "en-US")?.action.reply).toContain("muted");
+    expect(tier0.match("mute", "ru-RU")?.action.reply).toContain("отключены");
+    expect(tier0.match("mute", "ar-SA")?.action.reply).toContain("كتم");
+    expect(tier0.match("别念了", "zh-CN")?.action.reply).toContain("已关闭");
     expect(tier0.match("别念了")?.ruleId).toBe("tier0.output.silent");
     expect(tier0.match("关闭语音播报")?.ruleId).toBe("tier0.output.silent");
     expect(tier0.match("打开语音播报")?.ruleId).toBe("tier0.output.voice_first");

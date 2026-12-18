@@ -327,6 +327,7 @@ export const ChatStreamEventSchema = z.discriminatedUnion("type", [
     ruleId: z.string().min(1),
     actionLabel: z.string(),
     latencyMs: z.number().nonnegative(),
+    appName: z.string().optional(),
   }),
   z.object({
     type: z.literal("tool_call"),

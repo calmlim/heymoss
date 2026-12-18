@@ -82,23 +82,224 @@ const APP_ALIASES: Record<string, string> = {
 const NON_LOCAL_APP_TARGET_PATTERN =
   /(https?:\/\/|www\.|\.[a-z]{2,6}(\/|$)|网页|网站|网址|链接|新闻|页面|看看|查一下|搜索|然后|并且|并|再|新建|创建|添加|写|输[入出]|记[一录下]|发[送个条给]|按|点击|保存|复制|粘贴|删除|里|中的|文件|目录|\/)/i;
 
+interface Tier0Copy {
+  endSession: string;
+  silentOn: string;
+  voiceOn: string;
+  smartFollow: string;
+  verbSilent: string;
+  verbConcise: string;
+  verbDetailed: string;
+  execVirtual: string;
+  execHost: string;
+  execAuto: string;
+  timePrefix: string;
+  launched: (app: string) => string;
+}
+
+const TIER0_COPY: Record<string, Tier0Copy> = {
+  "en-US": {
+    endSession: "Standing by. Call me anytime.",
+    silentOn: "✓ Voice replies muted",
+    voiceOn: "Voice replies are now enabled.",
+    smartFollow: "✓ Speak on voice input enabled",
+    verbSilent: "✓ Switched to Action Silent",
+    verbConcise: "✓ Switched to Concise",
+    verbDetailed: "✓ Switched to Detailed",
+    execVirtual: "✓ Execution: Virtual PiP",
+    execHost: "✓ Execution: Host Native",
+    execAuto: "✓ Execution: Auto",
+    timePrefix: "Local time: ",
+    launched: (app) => `✓ Launched ${app}`,
+  },
+  "zh-CN": {
+    endSession: "好的，先退回待机，随时叫我。",
+    silentOn: "✓ 已关闭语音播报",
+    voiceOn: "好的，语音播报已打开。",
+    smartFollow: "✓ 已切换为「语音提问时朗读」",
+    verbSilent: "✓ 已切换为「静默执行」",
+    verbConcise: "✓ 已切换为「极简结果」",
+    verbDetailed: "✓ 已切换为「详细模式」",
+    execVirtual: "✓ 执行模式已切为「仅虚拟小窗」",
+    execHost: "✓ 执行模式已切为「本机原生操控」",
+    execAuto: "✓ 执行模式已切为「自动模式」",
+    timePrefix: "当前时间：",
+    launched: (app) => `✓ 已启动 ${app}`,
+  },
+  "zh-TW": {
+    endSession: "好的，先回到待機，隨時叫我。",
+    silentOn: "✓ 已關閉語音播報",
+    voiceOn: "好的，語音播報已開啟。",
+    smartFollow: "✓ 已切換為「語音提問時朗讀」",
+    verbSilent: "✓ 已切換為「靜默執行」",
+    verbConcise: "✓ 已切換為「極簡結果」",
+    verbDetailed: "✓ 已切換為「詳細模式」",
+    execVirtual: "✓ 執行模式已切為「僅虛擬視窗」",
+    execHost: "✓ 執行模式已切為「本機原生操控」",
+    execAuto: "✓ 執行模式已切為「自動模式」",
+    timePrefix: "目前時間：",
+    launched: (app) => `✓ 已啟動 ${app}`,
+  },
+  "ja-JP": {
+    endSession: "待機に戻ります。いつでもどうぞ。",
+    silentOn: "✓ 音声読み上げをオフにしました",
+    voiceOn: "音声読み上げをオンにしました。",
+    smartFollow: "✓ 音声入力時のみ読み上げに設定",
+    verbSilent: "✓ サイレント実行に切替",
+    verbConcise: "✓ 簡潔モードに切替",
+    verbDetailed: "✓ 詳細モードに切替",
+    execVirtual: "✓ 実行モード：仮想 PiP",
+    execHost: "✓ 実行モード：ローカルのみ",
+    execAuto: "✓ 実行モード：自動",
+    timePrefix: "現在時刻：",
+    launched: (app) => `✓ ${app} を起動しました`,
+  },
+  "ko-KR": {
+    endSession: "대기 상태로 돌아갑니다.",
+    silentOn: "✓ 음성 안내를 껐습니다",
+    voiceOn: "음성 안내를 켰습니다.",
+    smartFollow: "✓ 음성 입력 시에만 읽기",
+    verbSilent: "✓ 무음 실행 모드로 전환",
+    verbConcise: "✓ 간결 모드로 전환",
+    verbDetailed: "✓ 상세 모드로 전환",
+    execVirtual: "✓ 실행 모드: 가상 PiP",
+    execHost: "✓ 실행 모드: 로컬 전용",
+    execAuto: "✓ 실행 모드: 자동",
+    timePrefix: "현재 시각: ",
+    launched: (app) => `✓ ${app} 실행됨`,
+  },
+  "es-ES": {
+    endSession: "En espera. Llámame cuando quieras.",
+    silentOn: "✓ Respuestas de voz silenciadas",
+    voiceOn: "Respuestas de voz activadas.",
+    smartFollow: "✓ Hablar solo tras entrada de voz",
+    verbSilent: "✓ Modo acción silenciosa",
+    verbConcise: "✓ Modo conciso",
+    verbDetailed: "✓ Modo detallado",
+    execVirtual: "✓ Ejecución: PiP virtual",
+    execHost: "✓ Ejecución: Nativo",
+    execAuto: "✓ Ejecución: Automático",
+    timePrefix: "Hora local: ",
+    launched: (app) => `✓ ${app} iniciado`,
+  },
+  "fr-FR": {
+    endSession: "En veille. Appelez-moi quand vous voulez.",
+    silentOn: "✓ Réponses vocales coupées",
+    voiceOn: "Les réponses vocales sont activées.",
+    smartFollow: "✓ Lecture vocale sur commande vocale",
+    verbSilent: "✓ Mode exécution silencieuse",
+    verbConcise: "✓ Mode concis",
+    verbDetailed: "✓ Mode détaillé",
+    execVirtual: "✓ Exécution : PiP virtuel",
+    execHost: "✓ Exécution : Natif",
+    execAuto: "✓ Exécution : Automatique",
+    timePrefix: "Heure locale : ",
+    launched: (app) => `✓ ${app} lancé`,
+  },
+  "de-DE": {
+    endSession: "Im Standby. Sag einfach Bescheid.",
+    silentOn: "✓ Sprachausgabe stummgeschaltet",
+    voiceOn: "Sprachausgabe ist jetzt aktiviert.",
+    smartFollow: "✓ Nur bei Spracheingabe vorlesen",
+    verbSilent: "✓ Modus: Stille Ausführung",
+    verbConcise: "✓ Modus: Kompakt",
+    verbDetailed: "✓ Modus: Ausführlich",
+    execVirtual: "✓ Ausführung: Virtuelles PiP",
+    execHost: "✓ Ausführung: Lokal",
+    execAuto: "✓ Ausführung: Automatisch",
+    timePrefix: "Ortszeit: ",
+    launched: (app) => `✓ ${app} gestartet`,
+  },
+  "pt-BR": {
+    endSession: "Em espera. Chame quando precisar.",
+    silentOn: "✓ Respostas por voz silenciadas",
+    voiceOn: "Respostas por voz ativadas.",
+    smartFollow: "✓ Falar apenas após entrada de voz",
+    verbSilent: "✓ Modo ação silenciosa",
+    verbConcise: "✓ Modo conciso",
+    verbDetailed: "✓ Modo detalhado",
+    execVirtual: "✓ Execução: PiP virtual",
+    execHost: "✓ Execução: Nativo",
+    execAuto: "✓ Execução: Automático",
+    timePrefix: "Hora local: ",
+    launched: (app) => `✓ ${app} iniciado`,
+  },
+  "ru-RU": {
+    endSession: "В режиме ожидания. Позовите, когда понадоблюсь.",
+    silentOn: "✓ Голосовые ответы отключены",
+    voiceOn: "Голосовые ответы включены.",
+    smartFollow: "✓ Озвучивать только голосовой ввод",
+    verbSilent: "✓ Режим: Тихое выполнение",
+    verbConcise: "✓ Режим: Краткий",
+    verbDetailed: "✓ Режим: Подробный",
+    execVirtual: "✓ Выполнение: Виртуальный PiP",
+    execHost: "✓ Выполнение: Локально",
+    execAuto: "✓ Выполнение: Авто",
+    timePrefix: "Местное время: ",
+    launched: (app) => `✓ Запущено: ${app}`,
+  },
+  "ar-SA": {
+    endSession: "في وضع الاستعداد. نادني في أي وقت.",
+    silentOn: "✓ تم كتم الردود الصوتية",
+    voiceOn: "تم تفعيل الردود الصوتية.",
+    smartFollow: "✓ القراءة عند الإدخال الصوتي فقط",
+    verbSilent: "✓ وضع التنفيذ الصامت",
+    verbConcise: "✓ الوضع المختصر",
+    verbDetailed: "✓ الوضع المفصّل",
+    execVirtual: "✓ التنفيذ: نافذة افتراضية",
+    execHost: "✓ التنفيذ: محلي فقط",
+    execAuto: "✓ التنفيذ: تلقائي",
+    timePrefix: "الوقت المحلي: ",
+    launched: (app) => `✓ تم تشغيل ${app}`,
+  },
+};
+
+function pickTier0Copy(language?: string, rawText = ""): Tier0Copy {
+  const lang = (language ?? "").trim();
+  if (lang && lang !== "auto" && TIER0_COPY[lang]) {
+    return TIER0_COPY[lang]!;
+  }
+  const lower = lang.toLowerCase();
+  if (lower.startsWith("zh-tw") || lower.startsWith("zh-hk") || lower.startsWith("zh-hant")) {
+    return TIER0_COPY["zh-TW"]!;
+  }
+  if (lower.startsWith("zh")) return TIER0_COPY["zh-CN"]!;
+  if (lower.startsWith("ja")) return TIER0_COPY["ja-JP"]!;
+  if (lower.startsWith("ko")) return TIER0_COPY["ko-KR"]!;
+  if (lower.startsWith("es")) return TIER0_COPY["es-ES"]!;
+  if (lower.startsWith("fr")) return TIER0_COPY["fr-FR"]!;
+  if (lower.startsWith("de")) return TIER0_COPY["de-DE"]!;
+  if (lower.startsWith("pt")) return TIER0_COPY["pt-BR"]!;
+  if (lower.startsWith("ru")) return TIER0_COPY["ru-RU"]!;
+  if (lower.startsWith("ar")) return TIER0_COPY["ar-SA"]!;
+  if (!lang && /[\u4e00-\u9fff]/.test(rawText)) return TIER0_COPY["zh-CN"]!;
+  return TIER0_COPY["en-US"]!;
+}
+
 /**
  * Tier 0 deterministic local intent engine (0 LLM tokens, < 20ms latency).
  * Intercepts high-frequency control commands before spending any LLM quota.
  */
 export class Tier0LocalRuleEngine {
-  match(rawText: string): Tier0Match | null {
+  match(rawText: string, language?: string): Tier0Match | null {
     const started = performance.now();
     const text = rawText.trim();
     if (!text || text.length > 48) return null;
+    const copy = pickTier0Copy(language, text);
+    const localeTag =
+      language && language !== "auto" && TIER0_COPY[language]
+        ? language
+        : /[\u4e00-\u9fff]/.test(text)
+          ? "zh-CN"
+          : "en-US";
 
     if (isVoiceSessionEndPhrase(text)) {
       return {
         ruleId: "tier0.voice.end_session",
-        actionLabel: "结束实时语音对话",
+        actionLabel: "end_voice_session",
         action: {
           kind: "end_voice_session",
-          reply: "好的，先退回待机，随时叫我。",
+          reply: copy.endSession,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -111,11 +312,11 @@ export class Tier0LocalRuleEngine {
     ) {
       return {
         ruleId: "tier0.output.silent",
-        actionLabel: "关闭语音播报",
+        actionLabel: "output:silent_hud",
         action: {
           kind: "set_output_mode",
           mode: "silent_hud",
-          reply: "✓ 已关闭语音播报",
+          reply: copy.silentOn,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -128,11 +329,11 @@ export class Tier0LocalRuleEngine {
     ) {
       return {
         ruleId: "tier0.output.voice_first",
-        actionLabel: "开启语音播报",
+        actionLabel: "output:voice_first",
         action: {
           kind: "set_output_mode",
           mode: "voice_first",
-          reply: "好的，语音播报已打开。",
+          reply: copy.voiceOn,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -145,11 +346,11 @@ export class Tier0LocalRuleEngine {
     ) {
       return {
         ruleId: "tier0.output.smart_follow",
-        actionLabel: "语音提问时朗读",
+        actionLabel: "output:smart_follow",
         action: {
           kind: "set_output_mode",
           mode: "smart_follow",
-          reply: "✓ 已切换为「语音提问时朗读」",
+          reply: copy.smartFollow,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -162,11 +363,11 @@ export class Tier0LocalRuleEngine {
     ) {
       return {
         ruleId: "tier0.verbosity.action_silent",
-        actionLabel: "切换静默执行模式",
+        actionLabel: "verbosity:action_silent",
         action: {
           kind: "set_reply_verbosity",
           verbosity: "action_silent",
-          reply: "✓ 已切换为「静默执行」（纯动作完成不弹窗）",
+          reply: copy.verbSilent,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -179,11 +380,11 @@ export class Tier0LocalRuleEngine {
     ) {
       return {
         ruleId: "tier0.verbosity.concise",
-        actionLabel: "切换极简结果模式",
+        actionLabel: "verbosity:concise",
         action: {
           kind: "set_reply_verbosity",
           verbosity: "concise",
-          reply: "✓ 已切换为「极简结果」",
+          reply: copy.verbConcise,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -196,11 +397,11 @@ export class Tier0LocalRuleEngine {
     ) {
       return {
         ruleId: "tier0.verbosity.detailed",
-        actionLabel: "切换详细输出模式",
+        actionLabel: "verbosity:detailed",
         action: {
           kind: "set_reply_verbosity",
           verbosity: "detailed",
-          reply: "✓ 已切换为「详细模式」",
+          reply: copy.verbDetailed,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -209,11 +410,11 @@ export class Tier0LocalRuleEngine {
     if (/^(切到|切换|进入)?(虚拟小窗|虚拟浏览器|小窗模式|virtual mode)$/i.test(text)) {
       return {
         ruleId: "tier0.exec.virtual",
-        actionLabel: "切换虚拟小窗操控模式",
+        actionLabel: "exec:virtual_stage",
         action: {
           kind: "set_execution_mode",
           mode: "virtual_stage",
-          reply: "✓ 执行模式已切为「仅虚拟小窗」",
+          reply: copy.execVirtual,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -222,11 +423,11 @@ export class Tier0LocalRuleEngine {
     if (/^(切到|切换|进入)?(本机操控|本机模式|本机原生|host mode)$/i.test(text)) {
       return {
         ruleId: "tier0.exec.host",
-        actionLabel: "切换本机原生操控模式",
+        actionLabel: "exec:host_native",
         action: {
           kind: "set_execution_mode",
           mode: "host_native",
-          reply: "✓ 执行模式已切为「本机原生操控」",
+          reply: copy.execHost,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -235,24 +436,24 @@ export class Tier0LocalRuleEngine {
     if (/^(切到|切换|进入)?(自动模式|自动切换|auto mode)$/i.test(text)) {
       return {
         ruleId: "tier0.exec.auto",
-        actionLabel: "切换 Agent 自动模式",
+        actionLabel: "exec:auto",
         action: {
           kind: "set_execution_mode",
           mode: "auto",
-          reply: "✓ 执行模式已切为「自动模式」",
+          reply: copy.execAuto,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
     }
 
     if (/^(现在几点|几点了|当前时间|what time is it)$/i.test(text)) {
-      const nowStr = new Date().toLocaleString("zh-CN", { hour12: false });
+      const nowStr = new Date().toLocaleString(localeTag, { hour12: false });
       return {
         ruleId: "tier0.system.time",
-        actionLabel: "查询本地系统时间",
+        actionLabel: "system:time",
         action: {
           kind: "local_time",
-          reply: `当前时间：${nowStr}`,
+          reply: `${copy.timePrefix}${nowStr}`,
         },
         latencyMs: Math.max(1, Math.round(performance.now() - started)),
       };
@@ -269,11 +470,11 @@ export class Tier0LocalRuleEngine {
       if (canonical.length > 0 && canonical.length <= 32) {
         return {
           ruleId: "tier0.app.open",
-          actionLabel: `启动本地应用 ${canonical}`,
+          actionLabel: `open_app:${canonical}`,
           action: {
             kind: "open_app",
             appName: canonical,
-            reply: `✓ 已启动 ${canonical}`,
+            reply: copy.launched(canonical),
           },
           latencyMs: Math.max(1, Math.round(performance.now() - started)),
         };

@@ -86,7 +86,7 @@ impl Default for VoiceEngineConfig {
             stt_mode: "system_browser".into(),
             stt_base_url: Some("https://api.openai.com/v1".into()),
             stt_model: "whisper-1".into(),
-            stt_language: "zh-CN".into(),
+            stt_language: "auto".into(),
             tts_mode: "system_speech".into(),
             tts_base_url: Some("https://api.openai.com/v1".into()),
             tts_model: "tts-1".into(),
@@ -162,7 +162,19 @@ fn default_voice_capsule_placement() -> String {
 }
 
 fn default_language() -> String {
-    "auto".into()
+    "en-US".into()
+}
+
+pub fn resolve_effective_stt_language(cfg: &HeyMossConfig) -> String {
+    let raw = cfg.voice_engine.stt_language.trim();
+    if !raw.is_empty() && !raw.eq_ignore_ascii_case("auto") {
+        return raw.to_string();
+    }
+    let ui = cfg.language.trim();
+    if !ui.is_empty() && !ui.eq_ignore_ascii_case("auto") {
+        return ui.to_string();
+    }
+    "en-US".into()
 }
 
 fn default_reply_verbosity() -> String {
@@ -220,7 +232,7 @@ impl Default for HeyMossConfig {
     fn default() -> Self {
         Self {
             onboarding_completed: false,
-            language: "auto".into(),
+            language: default_language(),
             output_mode: "silent_hud".into(),
             reply_verbosity: default_reply_verbosity(),
             execution_mode: "auto".into(),
@@ -310,6 +322,7 @@ mod tests {
         let path = dir.join("config.json");
         let default_cfg = HeyMossConfig::default();
         assert_eq!(default_cfg.orb_theme_id, "mist-wisp");
+        assert_eq!(default_cfg.language, "en-US");
         assert_eq!(default_cfg.output_mode, "silent_hud");
         assert_eq!(default_cfg.reply_verbosity, "concise");
         assert!(default_cfg.companion_behavior.eye_tracking);

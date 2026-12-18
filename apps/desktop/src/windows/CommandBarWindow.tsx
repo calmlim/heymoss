@@ -9,7 +9,7 @@ import {
 } from "@heymoss/shared";
 import { ArrowUpIcon, BrandWispMark, MicIcon } from "../components/Icons";
 import { useImeSafeEnter } from "../hooks/useImeSafeEnter";
-import { getMessages } from "../i18n";
+import { applyDocumentLocale, getMessages } from "../i18n";
 import {
   getActiveTargetApp,
   hideDesktopWindow,
@@ -69,6 +69,10 @@ export function CommandBarWindow(): React.ReactElement {
   const lastWindowHRef = useRef<number>(0);
 
   const msg = useMemo(() => getMessages(config.language), [config.language]);
+
+  useEffect(() => {
+    applyDocumentLocale(config.language);
+  }, [config.language]);
   const isAgentBusy =
     agentOrbState === "thinking" ||
     agentOrbState === "acting" ||

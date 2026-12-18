@@ -29,7 +29,7 @@ use security::kill_switch::KillSwitch;
 use security::secret_store::SecretStorageMode;
 use security::session_token::generate_session_token;
 use sidecar::SidecarManager;
-use tray::setup_system_tray;
+use tray::{refresh_tray_and_window_titles, resolve_tray_labels, setup_system_tray};
 use window_layout::{
     dispatch_action_overlay, hide_action_overlay, hide_ambient_stage_window,
     toggle_window_visibility, OrbWindowLayoutState,
@@ -176,11 +176,16 @@ fn save_config(
     state: State<'_, AppRuntimeState>,
     new_config: HeyMossConfig,
 ) -> Result<HeyMossConfig, String> {
-    let prev_mode = state
+    let (prev_mode, prev_lang) = state
         .config
         .read()
-        .map(|g| SecretStorageMode::from_config_str(&g.secret_storage_mode))
-        .unwrap_or(SecretStorageMode::LocalEncrypted);
+        .map(|g| {
+            (
+                SecretStorageMode::from_config_str(&g.secret_storage_mode),
+                g.language.clone(),
+            )
+        })
+        .unwrap_or((SecretStorageMode::LocalEncrypted, "en-US".into()));
     let next_mode = SecretStorageMode::from_config_str(&new_config.secret_storage_mode);
 
     let path = config_file_path()?;
@@ -192,6 +197,9 @@ fn save_config(
     if prev_mode != next_mode {
         let _ =
             security::secret_store::migrate_storage_mode(&*state.platform, prev_mode, next_mode);
+    }
+    if prev_lang != new_config.language {
+        refresh_tray_and_window_titles(&app, &new_config.language);
     }
     if !new_config.show_action_overlay {
         hide_action_overlay(&app, &state.overlay_hide_gen);
@@ -211,11 +219,14 @@ async fn trigger_emergency_stop(
     hide_action_overlay(&app, &state.overlay_hide_gen);
     hide_ambient_stage_window(&app);
     state.sidecar.emergency_stop().await;
+    let lang = state
+        .config
+        .read()
+        .map(|c| c.language.clone())
+        .unwrap_or_else(|_| "en-US".into());
+    let stop_notice = resolve_tray_labels(&lang).emergency_stop_notice;
     let _ = app.emit("heymoss://orb-state", "idle");
-    let _ = app.emit(
-        "heymoss://hud-notice",
-        "已触发硬件级急停（Kill Switch），所有操控与在途流式任务已熔断。",
-    );
+    let _ = app.emit("heymoss://hud-notice", stop_notice);
     Ok(state.kill_switch.is_locked())
 }
 
@@ -505,6 +516,7 @@ pub fn run() {
             if let Err(err) = setup_system_tray(app, tray_style, &tray_lang) {
                 tracing::warn!("Failed to initialize system tray: {err}");
             }
+            refresh_tray_and_window_titles(app.handle(), &tray_lang);
 
             // Register standard OS-safe global shortcuts (never WH_KEYBOARD_LL)
             if let Some(sc) = cmd_bar_shortcut {
@@ -698,9 +710,18 @@ mod perception_tests {
         assert_eq!(color.width(), 64);
         assert_eq!(color.height(), 64);
 
+        assert_eq!(resolve_tray_labels("auto").quit, "Quit HeyMoss");
         assert_eq!(resolve_tray_labels("en-US").quit, "Quit HeyMoss");
-        assert_eq!(resolve_tray_labels("ja-JP").quit, "HeyMoss を終了");
         assert_eq!(resolve_tray_labels("zh-CN").quit, "退出 HeyMoss");
+        assert_eq!(resolve_tray_labels("zh-TW").quit, "退出 HeyMoss");
+        assert_eq!(resolve_tray_labels("ja-JP").quit, "HeyMoss を終了");
+        assert_eq!(resolve_tray_labels("ko-KR").quit, "HeyMoss 종료");
+        assert_eq!(resolve_tray_labels("es-ES").quit, "Salir de HeyMoss");
+        assert_eq!(resolve_tray_labels("fr-FR").quit, "Quitter HeyMoss");
+        assert_eq!(resolve_tray_labels("de-DE").quit, "HeyMoss beenden");
+        assert_eq!(resolve_tray_labels("pt-BR").quit, "Sair do HeyMoss");
+        assert_eq!(resolve_tray_labels("ru-RU").quit, "Выйти из HeyMoss");
+        assert_eq!(resolve_tray_labels("ar-SA").quit, "إنهاء HeyMoss");
     }
 
     #[test]

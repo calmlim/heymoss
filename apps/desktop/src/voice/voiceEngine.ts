@@ -13,6 +13,21 @@ import {
   synthesizeVoice,
   transcribeVoice,
 } from "../bridge";
+import { getMessages, resolveEffectiveSttLanguage } from "../i18n";
+
+function inferSpeechLang(text: string, configuredLang?: string): string {
+  const raw = (configuredLang ?? "").trim();
+  if (raw && raw.toLowerCase() !== "auto") return raw;
+  if (/[\u3040-\u30ff]/.test(text)) return "ja-JP";
+  if (/[\uac00-\ud7af]/.test(text)) return "ko-KR";
+  if (/[\u0600-\u06ff]/.test(text)) return "ar-SA";
+  if (/[\u0400-\u04ff]/.test(text)) return "ru-RU";
+  if (/[\u4e00-\u9fff]/.test(text)) return "zh-CN";
+  if (typeof document !== "undefined" && document.documentElement.lang) {
+    return document.documentElement.lang;
+  }
+  return "en-US";
+}
 
 export interface AudioSpectrumSample {
   amplitude: number;
@@ -176,7 +191,7 @@ export class StreamingSpeechPlayer {
         resolve();
       };
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = voiceConfig.sttLanguage || "zh-CN";
+      utter.lang = inferSpeechLang(text, voiceConfig.sttLanguage);
       utter.rate = voiceConfig.ttsSpeed;
       utter.onend = done;
       utter.onerror = done;
@@ -246,6 +261,7 @@ export class RealtimeMicCapture {
   private latestInterimText = "";
   private lastInterimChangeTs = 0;
   private activeVoiceConfig: VoiceEngineConfig | null = null;
+  private activeUiLanguage: string | undefined = undefined;
   private activeCallbacks: MicSessionCallbacks | null = null;
 
   private active = false;
@@ -283,6 +299,7 @@ export class RealtimeMicCapture {
     options: {
       autoStopOnSilence: boolean;
       gated?: boolean;
+      uiLanguage?: string;
       idleTimeoutMs?: number;
       quietHideAfterMs?: number;
     },
@@ -295,6 +312,7 @@ export class RealtimeMicCapture {
     this.active = true;
     this.transcribing = false;
     this.activeVoiceConfig = voiceConfig;
+    this.activeUiLanguage = options.uiLanguage;
     this.activeCallbacks = callbacks;
     this.voiceHoldMs = 0;
     this.silenceMs = 0;
@@ -354,15 +372,14 @@ export class RealtimeMicCapture {
 
     // Path B: Browser preview fallback (standard Web Audio API)
     this.nativeMode = false;
+    const rtMsg = getMessages(this.activeUiLanguage).voiceRuntime;
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices ||
       typeof navigator.mediaDevices.getUserMedia !== "function"
     ) {
       this.active = false;
-      callbacks.onError?.(
-        "当前浏览器环境不支持直接采集麦克风，请使用 HTTPS / localhost 或桌面客户端运行。",
-      );
+      callbacks.onError?.(rtMsg.browserMicUnsupported);
       return;
     }
 
@@ -387,7 +404,9 @@ export class RealtimeMicCapture {
     } catch (err) {
       this.active = false;
       callbacks.onError?.(
-        `无法访问麦克风，请检查麦克风权限: ${err instanceof Error ? err.message : String(err)}`,
+        rtMsg.micAccessFailed(
+          err instanceof Error ? err.message : String(err),
+        ),
       );
       return;
     }
@@ -396,7 +415,10 @@ export class RealtimeMicCapture {
       const rec = createWebSpeechRecognition();
       if (rec) {
         this.recognition = rec;
-        rec.lang = voiceConfig.sttLanguage || "zh-CN";
+        rec.lang = resolveEffectiveSttLanguage(
+          voiceConfig.sttLanguage,
+          this.activeUiLanguage,
+        );
         rec.continuous = !options.autoStopOnSilence;
         rec.interimResults = true;
         let finalAccum = "";
@@ -417,7 +439,7 @@ export class RealtimeMicCapture {
         };
         rec.onerror = (evt) => {
           if (evt.error && evt.error !== "aborted" && evt.error !== "no-speech") {
-            callbacks.onError?.(`系统语音识别错误: ${evt.error}`);
+            callbacks.onError?.(rtMsg.systemSttError(evt.error));
           }
         };
         rec.onend = () => {
@@ -682,8 +704,9 @@ export class RealtimeMicCapture {
             callbacks?.onInfo?.("");
             return;
           }
+          const rtMsg = getMessages(this.activeUiLanguage).voiceRuntime;
           callbacks?.onInterimTranscript?.(
-            isNativeSystem ? "识别中…" : "云端转写中…",
+            isNativeSystem ? rtMsg.recognizing : rtMsg.transcribingCloud,
           );
           const result = await transcribeVoice(rec.wavBase64, rec.mimeType);
           if (myGen !== this.sessionGen) return;
