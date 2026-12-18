@@ -311,6 +311,32 @@ impl DesktopPlatform for MacOsPlatform {
     fn preferred_tray_icon_style(&self) -> TrayIconStyle {
         TrayIconStyle::MonochromeTemplate
     }
+
+    fn system_locale(&self) -> String {
+        if let Ok(out) = Command::new("defaults")
+            .args(["read", "-g", "AppleLanguages"])
+            .output()
+        {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                for line in text.lines() {
+                    let trimmed = line.trim().trim_matches(|c| c == '"' || c == ',' || c == '(' || c == ')');
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    let lower = trimmed.to_ascii_lowercase();
+                    if lower.starts_with("zh-hant") || lower.starts_with("zh-tw") || lower.starts_with("zh-hk") {
+                        return "zh-TW".into();
+                    }
+                    if lower.starts_with("zh") {
+                        return "zh-CN".into();
+                    }
+                    return trimmed.to_string();
+                }
+            }
+        }
+        "en-US".into()
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]

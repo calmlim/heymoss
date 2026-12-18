@@ -418,14 +418,19 @@
   background-repeat: no-repeat;
   background-position: right 9px center;
   color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 12px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
   outline: none;
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
-  min-width: 260px;
+  min-width: 240px;
   transition: border-color 0.14s ease;
+}
+
+[dir="rtl"] .obs-select {
+  padding: 7px 11px 7px 28px;
+  background-position: left 9px center;
 }
 
 .obs-select:hover {

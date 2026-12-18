@@ -35,20 +35,21 @@ export function VoiceTab({
 }: VoiceTabProps): React.ReactElement {
   const startupMode: StartupListeningMode =
     config.voiceEngine.startupMode ?? "standby";
-  const requireWakeWord = Boolean(config.voiceEngine.requireWakeWord);
+  const requireWakeWord = config.voiceEngine.requireWakeWord !== false;
   const wakeWordsValue = (
     config.voiceEngine.wakeWords?.length
       ? config.voiceEngine.wakeWords
       : [...DEFAULT_WAKE_WORDS]
-  ).join(", ");
+  ).join("; ");
   const [wakeWordsDraft, setWakeWordsDraft] = useState(wakeWordsValue);
   useEffect(() => {
     setWakeWordsDraft(wakeWordsValue);
   }, [wakeWordsValue]);
 
   const commitWakeWords = async (raw: string) => {
+    // Split multiple wake phrases by semicolon or newline so commas inside "Hey, moss" stay intact
     const parsed = raw
-      .split(/[,，、\n]+/)
+      .split(/[;；\n]+/)
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
     const nextWords = parsed.length > 0 ? parsed : [...DEFAULT_WAKE_WORDS];
@@ -120,54 +121,52 @@ export function VoiceTab({
                   </div>
                 </div>
 
-                {startupMode === "auto_listen" && (
-                  <>
-                    <div className="control-row">
-                      <div className="control-label-col">
-                        <span className="control-title">
-                          {msg.companion.wakeWordTitle}
-                        </span>
-                        <span className="control-sub">
-                          {msg.companion.wakeWordSub}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={requireWakeWord}
-                        className={`obs-switch ${requireWakeWord ? "on" : ""}`}
-                        onClick={() =>
-                          void persistConfig({
-                            ...latestConfigRef.current,
-                            voiceEngine: {
-                              ...latestConfigRef.current.voiceEngine,
-                              requireWakeWord:
-                                !latestConfigRef.current.voiceEngine
-                                  .requireWakeWord,
-                            },
-                          })
-                        }
+                <div className="control-row">
+                  <div className="control-label-col">
+                    <span className="control-title">
+                      {msg.companion.wakeWordTitle}
+                    </span>
+                    <span className="control-sub">
+                      {msg.companion.wakeWordSub}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={requireWakeWord}
+                    className={`obs-switch ${requireWakeWord ? "on" : ""}`}
+                    onClick={() =>
+                      void persistConfig({
+                        ...latestConfigRef.current,
+                        voiceEngine: {
+                          ...latestConfigRef.current.voiceEngine,
+                          requireWakeWord:
+                            !(
+                              latestConfigRef.current.voiceEngine
+                                .requireWakeWord !== false
+                            ),
+                        },
+                      })
+                    }
+                  />
+                </div>
+
+                {requireWakeWord && (
+                  <div className="voice-engine-drawer">
+                    <div className="field-row">
+                      <label className="field-label">
+                        {msg.companion.wakeWordsLabel}
+                      </label>
+                      <input
+                        className="obs-input"
+                        value={wakeWordsDraft}
+                        onChange={(e) => setWakeWordsDraft(e.target.value)}
+                        onBlur={() => void commitWakeWords(wakeWordsDraft)}
+                        {...wakeWordsImeProps}
+                        placeholder={msg.companion.wakeWordsPlaceholder}
                       />
                     </div>
-
-                    {requireWakeWord && (
-                      <div className="voice-engine-drawer">
-                        <div className="field-row">
-                          <label className="field-label">
-                            {msg.companion.wakeWordsLabel}
-                          </label>
-                          <input
-                            className="obs-input"
-                            value={wakeWordsDraft}
-                            onChange={(e) => setWakeWordsDraft(e.target.value)}
-                            onBlur={() => void commitWakeWords(wakeWordsDraft)}
-                            {...wakeWordsImeProps}
-                            placeholder={msg.companion.wakeWordsPlaceholder}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </>
+                  </div>
                 )}
 
                 <div className="control-row">

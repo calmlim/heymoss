@@ -3,6 +3,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
+use crate::config::resolve_effective_ui_language;
 use crate::platform::traits::TrayIconStyle;
 use crate::window_layout::{hide_action_overlay, hide_ambient_stage_window, toggle_window_visibility};
 use crate::AppRuntimeState;
@@ -304,7 +305,9 @@ pub(crate) fn setup_system_tray(
                         .read()
                         .map(|c| c.language.clone())
                         .unwrap_or_else(|_| "en-US".into());
-                    let stop_notice = resolve_tray_labels(&lang).emergency_stop_notice;
+                    let effective_lang =
+                        resolve_effective_ui_language(&lang, &state.platform.system_locale());
+                    let stop_notice = resolve_tray_labels(&effective_lang).emergency_stop_notice;
                     let _ = handle.emit("heymoss://orb-state", "idle");
                     let _ = handle.emit("heymoss://hud-notice", stop_notice);
                 });

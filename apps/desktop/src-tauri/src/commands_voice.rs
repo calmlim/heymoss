@@ -57,6 +57,7 @@ pub(crate) async fn start_native_mic(
     state: State<'_, AppRuntimeState>,
     gated: Option<bool>,
 ) -> Result<(), String> {
+    let os_locale = state.platform.system_locale();
     let (threshold, use_system_stt, stt_lang) = state
         .config
         .read()
@@ -64,7 +65,7 @@ pub(crate) async fn start_native_mic(
             (
                 c.voice_engine.vad_energy_threshold as f32,
                 c.voice_engine.stt_mode == "system_browser",
-                resolve_effective_stt_language(&c),
+                resolve_effective_stt_language(&c, &os_locale),
             )
         })
         .unwrap_or((0.035, true, "en-US".into()));
@@ -130,7 +131,8 @@ pub(crate) async fn transcribe_voice(
     let cfg = state.config.read().map_err(|e| e.to_string())?.clone();
 
     // Zero-config OS-native speech recognition (macOS Speech.framework / Windows System.Speech)
-    let effective_stt_lang = resolve_effective_stt_language(&cfg);
+    let os_locale = state.platform.system_locale();
+    let effective_stt_lang = resolve_effective_stt_language(&cfg, &os_locale);
     if cfg.voice_engine.stt_mode == "system_browser" {
         use base64::Engine as _;
         let wav_bytes = base64::engine::general_purpose::STANDARD

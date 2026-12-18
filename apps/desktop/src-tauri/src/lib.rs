@@ -20,7 +20,8 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use audio::NativeAudioEngine;
 use config::{
-    config_file_path, load_config_from_path, save_config_to_path, HeyMossConfig, ModelProfile,
+    config_file_path, load_config_from_path, resolve_effective_ui_language, save_config_to_path,
+    HeyMossConfig, ModelProfile,
 };
 use host_bridge::{spawn_host_bridge, HostBridgeContext, TakeoverGuard};
 use perception::{capture_external_focus_now, resolve_active_target_info, ActiveTargetAppInfo};
@@ -199,7 +200,9 @@ fn save_config(
             security::secret_store::migrate_storage_mode(&*state.platform, prev_mode, next_mode);
     }
     if prev_lang != new_config.language {
-        refresh_tray_and_window_titles(&app, &new_config.language);
+        let os_locale = state.platform.system_locale();
+        let effective_lang = resolve_effective_ui_language(&new_config.language, &os_locale);
+        refresh_tray_and_window_titles(&app, &effective_lang);
     }
     if !new_config.show_action_overlay {
         hide_action_overlay(&app, &state.overlay_hide_gen);
@@ -224,7 +227,8 @@ async fn trigger_emergency_stop(
         .read()
         .map(|c| c.language.clone())
         .unwrap_or_else(|_| "en-US".into());
-    let stop_notice = resolve_tray_labels(&lang).emergency_stop_notice;
+    let effective_lang = resolve_effective_ui_language(&lang, &state.platform.system_locale());
+    let stop_notice = resolve_tray_labels(&effective_lang).emergency_stop_notice;
     let _ = app.emit("heymoss://orb-state", "idle");
     let _ = app.emit("heymoss://hud-notice", stop_notice);
     Ok(state.kill_switch.is_locked())
@@ -425,7 +429,7 @@ pub fn run() {
 
     let platform = platform::create_desktop_platform();
     let tray_style = platform.preferred_tray_icon_style();
-    let tray_lang = initial_cfg.language.clone();
+    let tray_lang = resolve_effective_ui_language(&initial_cfg.language, &platform.system_locale());
     let kill_switch = Arc::new(KillSwitch::new());
     let shared_config = Arc::new(RwLock::new(initial_cfg));
     let takeover = Arc::new(TakeoverGuard::new());
@@ -746,10 +750,13 @@ mod perception_tests {
             compute_orb_compact_dims(180, false)
         );
 
-        // Capsule stays lightweight while context menu reserves full room so zero items clip
+        // Capsule stays lightweight while streamlined 6-item context menu reserves clean room
         assert_eq!(resolve_overlay_extra_height("none"), 0.0);
         assert!(resolve_overlay_extra_height("capsule") < 80.0);
-        assert!(resolve_overlay_extra_height("menu") >= 360.0);
+        assert!(resolve_overlay_extra_height("menu") >= 220.0);
+        assert_eq!(resolve_effective_ui_language("auto", "zh-CN"), "zh-CN");
+        assert_eq!(resolve_effective_ui_language("auto", "ru-RU"), "ru-RU");
+        assert_eq!(resolve_effective_ui_language("en-US", "zh-CN"), "en-US");
     }
 
     #[test]

@@ -43,8 +43,8 @@ describe("@heymoss/shared schemas", () => {
     expect(parsed.voiceEngine.sttMode).toBe("system_browser");
     expect(parsed.voiceEngine.ttsMode).toBe("system_speech");
     expect(parsed.voiceEngine.startupMode).toBe("standby");
-    expect(parsed.voiceEngine.requireWakeWord).toBe(false);
-    expect(parsed.voiceEngine.wakeWords.length).toBeGreaterThanOrEqual(3);
+    expect(parsed.voiceEngine.requireWakeWord).toBe(true);
+    expect(parsed.voiceEngine.wakeWords).toEqual(["Hey, moss"]);
     expect(parsed.secretStorageMode).toBe("local_encrypted");
     expect(SecretStorageModeSchema.parse("local_encrypted")).toBe("local_encrypted");
     expect(SecretStorageModeSchema.parse("system_keychain")).toBe("system_keychain");
@@ -272,25 +272,88 @@ describe("@heymoss/shared schemas", () => {
       "missing_api_key",
     );
 
-    // Wake-word matching & STT hallucination filtering
-    expect(matchWakeWordCommand("小墨，帮我查今天天气", ["HeyMoss", "小墨"])).toEqual({
+    // Wake-word matching (exact + strong phonetic / accent / cross-language tolerance) & STT hallucination filtering
+    const defaultWake = ["Hey, moss"];
+    expect(matchWakeWordCommand("Hey, moss, what is the weather?", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "what is the weather?",
+    });
+    expect(matchWakeWordCommand("HeyMoss", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "",
+    });
+    // English accent & STT misrecognition tolerance ("Hey boss", "Hey moth", "Hey mars", "Hi mos", "A moss")
+    expect(matchWakeWordCommand("Hey boss open Chrome", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "open Chrome",
+    });
+    expect(matchWakeWordCommand("Hey moth, 查一下今天天气", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "查一下今天天气",
+    });
+    expect(matchWakeWordCommand("Hi mars!", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "",
+    });
+    expect(matchWakeWordCommand("A moss check my mail", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "check my mail",
+    });
+    // Cross-language STT phonetic transliteration tolerance (Chinese / Japanese / Korean / Russian)
+    expect(matchWakeWordCommand("嘿莫斯帮我打开备忘录", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "帮我打开备忘录",
+    });
+    expect(matchWakeWordCommand("黑墨斯，总结一下新闻", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "总结一下新闻",
+    });
+    expect(matchWakeWordCommand("嘿，moss 播放音乐", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "播放音乐",
+    });
+    expect(matchWakeWordCommand("ヘイモス、天気を教えて", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "天気を教えて",
+    });
+    expect(matchWakeWordCommand("헤이 모스 메모장 열어줘", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "메모장 열어줘",
+    });
+    expect(matchWakeWordCommand("Хей мосс, открой браузер", defaultWake)).toEqual({
+      matched: true,
+      wakeWord: "Hey, moss",
+      remainder: "открой браузер",
+    });
+    // Custom wake words + Levenshtein <= 1 fuzzy tolerance
+    expect(matchWakeWordCommand("Hey Jarivs open notes", ["Hey, Jarvis"])).toEqual({
+      matched: true,
+      wakeWord: "Hey, Jarvis",
+      remainder: "open notes",
+    });
+    expect(matchWakeWordCommand("小墨，帮我查今天天气", ["Hey, moss", "小墨"])).toEqual({
       matched: true,
       wakeWord: "小墨",
       remainder: "帮我查今天天气",
     });
-    expect(matchWakeWordCommand("Hey Moss", ["HeyMoss", "小墨"])).toEqual({
-      matched: true,
-      wakeWord: "HeyMoss",
-      remainder: "",
-    });
-    expect(matchWakeWordCommand("你好小墨打开备忘录", ["HeyMoss", "小墨"])).toEqual({
-      matched: true,
-      wakeWord: "小墨",
-      remainder: "打开备忘录",
-    });
-    expect(matchWakeWordCommand("今天天气真不错", ["HeyMoss", "小墨"]).matched).toBe(
-      false,
-    );
+    // Strict false-positive guards (unrelated speech must NEVER wake)
+    expect(matchWakeWordCommand("The boss is coming to the meeting", defaultWake).matched).toBe(false);
+    expect(matchWakeWordCommand("Most people prefer dark mode", defaultWake).matched).toBe(false);
+    expect(matchWakeWordCommand("Hey mosquito go away", defaultWake).matched).toBe(false);
+    expect(matchWakeWordCommand("今天天气真不错", defaultWake).matched).toBe(false);
+    expect(matchWakeWordCommand("黑猫警长很好看", defaultWake).matched).toBe(false);
+
     expect(isLikelySttHallucination("谢谢观看。")).toBe(true);
     expect(isLikelySttHallucination("Thank you for watching!")).toBe(true);
     expect(isLikelySttHallucination("...")).toBe(true);

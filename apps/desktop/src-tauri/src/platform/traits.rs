@@ -524,4 +524,28 @@ pub trait DesktopPlatform:
     fn preferred_tray_icon_style(&self) -> TrayIconStyle {
         TrayIconStyle::FullColor
     }
+
+    /// Returns the active OS user locale normalized to a BCP-47 tag (e.g. `en-US`, `zh-CN`, `ja-JP`).
+    fn system_locale(&self) -> String {
+        for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+            if let Ok(val) = std::env::var(key) {
+                let cleaned = val
+                    .split('.')
+                    .next()
+                    .unwrap_or("")
+                    .split('@')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .replace('_', "-");
+                if !cleaned.is_empty()
+                    && !cleaned.eq_ignore_ascii_case("c")
+                    && !cleaned.eq_ignore_ascii_case("posix")
+                {
+                    return cleaned;
+                }
+            }
+        }
+        "en-US".into()
+    }
 }

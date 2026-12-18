@@ -46,13 +46,7 @@ fn default_startup_mode() -> String {
 }
 
 fn default_wake_words() -> Vec<String> {
-    vec![
-        "HeyMoss".into(),
-        "小墨".into(),
-        "黑墨".into(),
-        "墨斯".into(),
-        "moss".into(),
-    ]
+    vec!["Hey, moss".into()]
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,7 +68,7 @@ pub struct VoiceEngineConfig {
     pub enable_barge_in: bool,
     #[serde(default = "default_startup_mode")]
     pub startup_mode: String,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub require_wake_word: bool,
     #[serde(default = "default_wake_words")]
     pub wake_words: Vec<String>,
@@ -96,7 +90,7 @@ impl Default for VoiceEngineConfig {
             vad_energy_threshold: 0.035,
             enable_barge_in: true,
             startup_mode: default_startup_mode(),
-            require_wake_word: false,
+            require_wake_word: true,
             wake_words: default_wake_words(),
         }
     }
@@ -165,16 +159,24 @@ fn default_language() -> String {
     "en-US".into()
 }
 
-pub fn resolve_effective_stt_language(cfg: &HeyMossConfig) -> String {
+pub fn resolve_effective_ui_language(pref: &str, os_locale: &str) -> String {
+    let trimmed = pref.trim();
+    if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
+        return trimmed.to_string();
+    }
+    let os = os_locale.trim();
+    if !os.is_empty() && !os.eq_ignore_ascii_case("auto") {
+        return os.to_string();
+    }
+    "en-US".into()
+}
+
+pub fn resolve_effective_stt_language(cfg: &HeyMossConfig, os_locale: &str) -> String {
     let raw = cfg.voice_engine.stt_language.trim();
     if !raw.is_empty() && !raw.eq_ignore_ascii_case("auto") {
         return raw.to_string();
     }
-    let ui = cfg.language.trim();
-    if !ui.is_empty() && !ui.eq_ignore_ascii_case("auto") {
-        return ui.to_string();
-    }
-    "en-US".into()
+    resolve_effective_ui_language(&cfg.language, os_locale)
 }
 
 fn default_reply_verbosity() -> String {

@@ -9,13 +9,7 @@ export type TtsMode = z.infer<typeof TtsModeSchema>;
 export const StartupListeningModeSchema = z.enum(["standby", "auto_listen"]);
 export type StartupListeningMode = z.infer<typeof StartupListeningModeSchema>;
 
-export const DEFAULT_WAKE_WORDS: readonly string[] = [
-  "HeyMoss",
-  "小墨",
-  "黑墨",
-  "墨斯",
-  "moss",
-];
+export const DEFAULT_WAKE_WORDS: readonly string[] = ["Hey, moss"];
 
 export const VoiceEngineConfigSchema = z.object({
   sttMode: SttModeSchema,
@@ -31,7 +25,7 @@ export const VoiceEngineConfigSchema = z.object({
   vadEnergyThreshold: z.number().min(0.005).max(0.5),
   enableBargeIn: z.boolean(),
   startupMode: StartupListeningModeSchema.default("standby"),
-  requireWakeWord: z.boolean().default(false),
+  requireWakeWord: z.boolean().default(true),
   wakeWords: z
     .array(z.string().min(1))
     .default(() => [...DEFAULT_WAKE_WORDS]),
@@ -53,7 +47,7 @@ export function createDefaultVoiceEngineConfig(): VoiceEngineConfig {
     vadEnergyThreshold: 0.035,
     enableBargeIn: true,
     startupMode: "standby",
-    requireWakeWord: false,
+    requireWakeWord: true,
     wakeWords: [...DEFAULT_WAKE_WORDS],
   };
 }
@@ -208,16 +202,105 @@ export interface WakeWordMatchResult {
 }
 
 const GREETING_LEAD_RE = /^(?:(?:你好|嗨|喂|哈喽|请问|麻烦|hey|hi|hello|ok|okay)[\s,，。、!！]*)/i;
-const LEADING_SEP_RE = /^[\s,，。、:：;；!！?？~\-]+/;
+const LEADING_SEP_RE = /^[\s,，。、:：;；!！?？~\-\.]+/;
 
 function escapeRegExpLiteral(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function levenshteinDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const dp: number[][] = Array.from({ length: m + 1 }, () =>
+    new Array<number>(n + 1).fill(0),
+  );
+  for (let i = 0; i <= m; i++) dp[i]![0] = i;
+  for (let j = 0; j <= n; j++) dp[0]![j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+      let val = Math.min(
+        dp[i - 1]![j]! + 1,
+        dp[i]![j - 1]! + 1,
+        dp[i - 1]![j - 1]! + cost,
+      );
+      // Damerau transposition (e.g. "Jarvis" <-> "Jarivs") counts as distance 1
+      if (
+        i > 1 &&
+        j > 1 &&
+        a.charCodeAt(i - 1) === b.charCodeAt(j - 2) &&
+        a.charCodeAt(i - 2) === b.charCodeAt(j - 1)
+      ) {
+        val = Math.min(val, dp[i - 2]![j - 2]! + 1);
+      }
+      dp[i]![j] = val;
+    }
+  }
+  return dp[m]![n]!;
+}
+
+// Phonetic & cross-language STT tolerance patterns specifically activated when
+// the user's wake word list includes "Hey, moss" / "HeyMoss".
+const HEY_PREFIX_LATIN_SET = new Set([
+  "hey",
+  "hi",
+  "hay",
+  "hei",
+  "he",
+  "ay",
+  "a",
+  "eh",
+  "ey",
+  "ok",
+  "okay",
+]);
+
+const MOSS_PHONETIC_LATIN_SET = new Set([
+  "moss",
+  "mos",
+  "mose",
+  "moth",
+  "mars",
+  "mass",
+  "most",
+  "boss",
+  "mouse",
+  "morse",
+  "morris",
+  "marse",
+  "mosh",
+  "mus",
+  "math",
+  "ms",
+  "ma's",
+  "moss's",
+  "mossy",
+]);
+
+const HEY_MOSS_PHONETIC_PREFIX_RE =
+  /^(?:(?:hey|hi|hay|hei|he|ay|eh|ey|ok|okay|嘿|黑|嗨|诶|欸|哎|唉)[\s,，。、!！\-\.]*(?:moss|mos|mose|moth|mars|mass|most|boss|mouse|morse|morris|mosh|莫斯|墨斯|摩斯|默斯|马斯|毛斯|猫斯|帽斯|末斯|模斯|磨斯|莫思|墨思|莫丝|墨丝|莫|墨|摩)|(?:黑墨斯|嘿墨斯|黑莫斯|嘿莫斯|黑摩斯|嘿摩斯|黑默斯|嘿默斯|黑马斯|嘿马斯|黑毛斯|嘿毛斯|黑猫斯|嘿猫斯|黑帽斯|嘿帽斯|黑末斯|嘿末斯|黑莫|嘿莫|黑墨|嘿墨|黑摩|嘿摩|嗨墨斯|嗨莫斯|诶莫斯|诶墨斯|哎莫斯|哎墨斯|嘿猫|嘿帽)|(?:ヘイ[\s・･,，\-]*(?:モス|モース|ボス|マス))|(?:헤이[\s,，\-]*(?:모스|보스|머스))|(?:(?:хей|хэй|эй)[\s,，\-]*(?:мосс|мос|босс)))/i;
+
+function isHeyMossWakePhrase(word: string): boolean {
+  const compact = word.toLowerCase().replace(/[\s,，。、!！\-_'’\.]+/g, "");
+  return compact === "heymoss" || compact === "moss";
+}
+
+function splitWakeTokens(word: string): string[] {
+  return word
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .split(/[\s,，。、!！\-_]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 /**
- * Checks whether an utterance begins with one of the configured wake words
- * (allowing optional short greetings and flexible spacing like "Hey Moss" for "HeyMoss"),
- * and strips the wake phrase so one-shot commands ("小墨，查一下天气") execute immediately.
+ * Checks whether an utterance begins with one of the configured wake words,
+ * with strong phonetic / accent / cross-language STT error tolerance
+ * (e.g. "Hey, moss" reliably matches "Hey boss", "Hey moth", "Hey mars", "嘿莫斯",
+ * "黑墨斯", "ヘイモス", "헤이 모스", "хей мосс", plus Levenshtein <= 1 fuzzy matching)
+ * while strictly avoiding false triggers on unrelated standalone words like "the boss".
  */
 export function matchWakeWordCommand(
   rawText: string,
@@ -231,21 +314,26 @@ export function matchWakeWordCommand(
     .filter((w) => w.length > 0)
     .sort((a, b) => b.length - a.length);
 
-  // Strip an optional brief greeting prefix before checking wake words at utterance start
   const withoutGreeting = trimmed.replace(GREETING_LEAD_RE, "");
 
+  // Layer 1: Punctuation/whitespace/case-insensitive exact match
   for (const rawWord of candidates) {
-    // Allow optional whitespace/punctuation between camelCase/word boundaries (e.g., "HeyMoss" -> "Hey\s*Moss")
-    const splitParts = rawWord
-      .replace(/([a-z])([A-Z])/g, "$1 $2")
-      .split(/[\s\-_]+/)
-      .filter(Boolean)
-      .map(escapeRegExpLiteral);
+    const splitParts = splitWakeTokens(rawWord).map(escapeRegExpLiteral);
     if (splitParts.length === 0) continue;
-    const flexiblePattern = splitParts.join("[\\s,，\\-]*");
-    const prefixRe = new RegExp(`^${flexiblePattern}(?=$|[\\s,，。、:：;；!！?？~\\-\\u4e00-\\u9fff])`, "i");
+    const flexiblePattern = splitParts.join("[\\s,，。、!！\\-\\.]*");
+    const prefixRe = new RegExp(
+      `^${flexiblePattern}(?=$|[\\s,，。、:：;；!！?？~\\-\\.\\u4e00-\\u9fff\\u3040-\\u30ff\\uac00-\\ud7af])`,
+      "i",
+    );
 
-    for (const candidateText of [trimmed, withoutGreeting]) {
+    // Only strip extra leading greeting if the wake word itself doesn't already start with one
+    const firstTokenLower = splitWakeTokens(rawWord)[0]?.toLowerCase() ?? "";
+    const startsWithGreeting = HEY_PREFIX_LATIN_SET.has(firstTokenLower);
+    const textsToCheck = startsWithGreeting
+      ? [trimmed]
+      : [trimmed, withoutGreeting];
+
+    for (const candidateText of textsToCheck) {
       const m = candidateText.match(prefixRe);
       if (m) {
         const remainder = candidateText
@@ -257,6 +345,89 @@ export function matchWakeWordCommand(
           wakeWord: rawWord,
           remainder,
         };
+      }
+    }
+  }
+
+  // Layer 2: Dedicated phonetic & cross-language STT tolerance for "Hey, moss" / "HeyMoss"
+  const heyMossEntry = candidates.find(isHeyMossWakePhrase);
+  if (heyMossEntry) {
+    const phoneticHit = trimmed.match(HEY_MOSS_PHONETIC_PREFIX_RE);
+    if (phoneticHit) {
+      const matchedEnd = phoneticHit[0].length;
+      const nextChar = trimmed[matchedEnd] ?? "";
+      // Prevent matching inside a longer Latin word (e.g. "hey mosquito")
+      const latinBoundaryOk = !/[a-zA-Z]/.test(nextChar);
+      if (latinBoundaryOk) {
+        const remainder = trimmed
+          .slice(matchedEnd)
+          .replace(LEADING_SEP_RE, "")
+          .trim();
+        return {
+          matched: true,
+          wakeWord: heyMossEntry,
+          remainder,
+        };
+      }
+    }
+
+    // Two-word Latin phonetic + edit-distance <= 1 tolerance: e.g. "hey moss" -> "hi mos", "hey moss'", "a moss"
+    const twoWordMatch = trimmed.match(
+      /^([a-zA-Z]+)[\s,，。、!！\-\.]+([a-zA-Z']+)(?=$|[\s,，。、:：;；!！?？~\-\.\u4e00-\u9fff])/,
+    );
+    if (twoWordMatch) {
+      const w1 = twoWordMatch[1]!.toLowerCase();
+      const w2 = twoWordMatch[2]!.toLowerCase().replace(/'s$/, "");
+      if (
+        HEY_PREFIX_LATIN_SET.has(w1) &&
+        (MOSS_PHONETIC_LATIN_SET.has(w2) ||
+          (w2.length >= 3 &&
+            w2.length <= 5 &&
+            w2[0] === "m" &&
+            levenshteinDistance(w2, "moss") <= 1))
+      ) {
+        const remainder = trimmed
+          .slice(twoWordMatch[0].length)
+          .replace(LEADING_SEP_RE, "")
+          .trim();
+        return {
+          matched: true,
+          wakeWord: heyMossEntry,
+          remainder,
+        };
+      }
+    }
+  }
+
+  // Layer 3: Generic fuzzy Levenshtein <= 1 tolerance for custom Latin wake phrases (e.g. "Hey, Jarvis")
+  const twoWordGeneric = trimmed.match(
+    /^([a-zA-Z]+)[\s,，。、!！\-\.]+([a-zA-Z]+)(?=$|[\s,，。、:：;；!！?？~\-\.\u4e00-\u9fff])/,
+  );
+  if (twoWordGeneric) {
+    const u1 = twoWordGeneric[1]!.toLowerCase();
+    const u2 = twoWordGeneric[2]!.toLowerCase();
+    for (const rawWord of candidates) {
+      const tokens = splitWakeTokens(rawWord).map((t) => t.toLowerCase());
+      if (tokens.length === 2 && /^[a-z]+$/.test(tokens[0]!) && /^[a-z]+$/.test(tokens[1]!)) {
+        const t1 = tokens[0]!;
+        const t2 = tokens[1]!;
+        const firstOk =
+          u1 === t1 ||
+          (HEY_PREFIX_LATIN_SET.has(t1) && HEY_PREFIX_LATIN_SET.has(u1)) ||
+          (t1.length >= 4 && levenshteinDistance(u1, t1) <= 1);
+        const secondOk =
+          t2.length >= 4 && levenshteinDistance(u2, t2) <= 1;
+        if (firstOk && secondOk) {
+          const remainder = trimmed
+            .slice(twoWordGeneric[0].length)
+            .replace(LEADING_SEP_RE, "")
+            .trim();
+          return {
+            matched: true,
+            wakeWord: rawWord,
+            remainder,
+          };
+        }
       }
     }
   }
