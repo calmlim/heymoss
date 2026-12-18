@@ -19,6 +19,10 @@ pub enum PlatformError {
 
 pub type PlatformResult<T> = Result<T, PlatformError>;
 
+fn default_display_scale_factor() -> f64 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayBoundsInfo {
@@ -28,6 +32,12 @@ pub struct DisplayBoundsInfo {
     pub width: f64,
     pub height: f64,
     pub is_main: bool,
+    #[serde(default = "default_display_scale_factor")]
+    pub scale_factor: f64,
+    /// Exact physical pixel rectangle `(x, y, width, height)` when the OS virtual
+    /// desktop uses physical coordinates (e.g. Windows Per-Monitor DPI v2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub physical_bounds: Option<(i32, i32, u32, u32)>,
 }
 
 /// Pure multi-monitor geometry helper: picks the display with the largest

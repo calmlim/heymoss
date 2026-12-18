@@ -190,6 +190,8 @@ impl AccessibilityProvider for MacOsPlatform {
                     width: b.size.width.max(1.0),
                     height: b.size.height.max(1.0),
                     is_main: true,
+                    scale_factor: 1.0,
+                    physical_bounds: None,
                 }
             });
         let disp_w = target_display.width.max(1.0);

@@ -1,4 +1,6 @@
 #[cfg(target_os = "windows")]
+mod accessibility;
+#[cfg(target_os = "windows")]
 mod capture;
 #[allow(dead_code)]
 mod helpers;
@@ -19,6 +21,11 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 #[cfg(target_os = "windows")]
 use std::process::{Child, ChildStdin, Command, Stdio};
+
+#[cfg(target_os = "windows")]
+pub fn configure_hidden_tokio_command(cmd: &mut tokio::process::Command) {
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -43,9 +50,10 @@ use super::traits::{
 };
 #[cfg(target_os = "windows")]
 use helpers::{
-    compute_scaled_capture_dimensions, encode_powershell_utf16le_base64, f32_pcm_to_i16_le_bytes,
-    parse_live_speech_line, parse_win_capture_payload, WinSpeechStreamEvent,
-    WinSpeechTranscriptAccumulator,
+    compute_scaled_capture_dimensions, compute_scaled_thumbnail_dimensions,
+    encode_powershell_utf16le_base64, f32_pcm_to_i16_le_bytes, parse_live_speech_line,
+    parse_win_capture_payload, parse_win_uia_payload, win32_physical_rect_to_display_bounds,
+    WinSpeechStreamEvent, WinSpeechTranscriptAccumulator,
 };
 
 #[cfg(target_os = "windows")]
@@ -63,6 +71,7 @@ mod native_win32 {
     pub const SM_CXSCREEN: i32 = 0;
     pub const SM_CYSCREEN: i32 = 1;
     pub const MONITORINFOF_PRIMARY: u32 = 0x0000_0001;
+    pub const MDT_EFFECTIVE_DPI: i32 = 0;
 
     pub const INPUT_MOUSE: u32 = 0;
     pub const INPUT_KEYBOARD: u32 = 1;
@@ -164,9 +173,20 @@ mod native_win32 {
         pub fn GetMonitorInfoW(h_monitor: Hmonitor, lpmi: *mut MonitorInfo) -> Bool;
         pub fn GetWindowRect(hwnd: Hwnd, lp_rect: *mut Rect) -> Bool;
         pub fn GetSystemMetrics(n_index: i32) -> i32;
+        pub fn GetDpiForSystem() -> u32;
         pub fn SetCursorPos(x: i32, y: i32) -> Bool;
         pub fn GetCursorPos(lp_point: *mut Point) -> Bool;
         pub fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
+    }
+
+    #[link(name = "shcore")]
+    extern "system" {
+        pub fn GetDpiForMonitor(
+            h_monitor: Hmonitor,
+            dpi_type: i32,
+            dpi_x: *mut u32,
+            dpi_y: *mut u32,
+        ) -> i32;
     }
 
     #[link(name = "crypt32")]
@@ -448,6 +468,7 @@ fn check_windows_mic_permission() -> bool {
             "/v",
             "Value",
         ])
+        .creation_flags(CREATE_NO_WINDOW)
         .output();
     if let Ok(out) = output {
         if out.status.success() {
@@ -524,13 +545,55 @@ impl PermissionManager for WindowsPlatform {
 }
 
 #[cfg(target_os = "windows")]
+#[derive(Debug, Clone)]
+pub(super) struct Win32DisplayGeometry {
+    pub display_id: String,
+    pub phys_x: i32,
+    pub phys_y: i32,
+    pub phys_w: i32,
+    pub phys_h: i32,
+    pub dpi_x: u32,
+    pub is_main: bool,
+}
+
+#[cfg(target_os = "windows")]
+impl Win32DisplayGeometry {
+    pub fn to_display_bounds_info(&self) -> DisplayBoundsInfo {
+        win32_physical_rect_to_display_bounds(
+            self.display_id.clone(),
+            (self.phys_x, self.phys_y, self.phys_w, self.phys_h),
+            self.dpi_x,
+            self.is_main,
+        )
+    }
+
+    pub fn to_physical_bounds_for_matching(&self) -> DisplayBoundsInfo {
+        DisplayBoundsInfo {
+            display_id: self.display_id.clone(),
+            origin_x: f64::from(self.phys_x),
+            origin_y: f64::from(self.phys_y),
+            width: f64::from(self.phys_w.max(1)),
+            height: f64::from(self.phys_h.max(1)),
+            is_main: self.is_main,
+            scale_factor: 1.0,
+            physical_bounds: Some((
+                self.phys_x,
+                self.phys_y,
+                self.phys_w.max(1) as u32,
+                self.phys_h.max(1) as u32,
+            )),
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
 unsafe extern "system" fn enum_monitors_cb(
     h_monitor: native_win32::Hmonitor,
     _hdc: native_win32::Hdc,
     _rect: *mut native_win32::Rect,
     lparam: native_win32::Lparam,
 ) -> native_win32::Bool {
-    let out = &mut *(lparam as *mut Vec<DisplayBoundsInfo>);
+    let out = &mut *(lparam as *mut Vec<Win32DisplayGeometry>);
     let mut info = native_win32::MonitorInfo {
         cb_size: size_of::<native_win32::MonitorInfo>() as u32,
         rc_monitor: native_win32::Rect::default(),
@@ -540,16 +603,35 @@ unsafe extern "system" fn enum_monitors_cb(
     if native_win32::GetMonitorInfoW(h_monitor, &mut info as *mut native_win32::MonitorInfo) != 0 {
         let is_main = (info.dw_flags & native_win32::MONITORINFOF_PRIMARY) != 0;
         let idx = out.len() + 1;
-        out.push(DisplayBoundsInfo {
+        let mut dpi_x: u32 = 0;
+        let mut dpi_y: u32 = 0;
+        let hr = native_win32::GetDpiForMonitor(
+            h_monitor,
+            native_win32::MDT_EFFECTIVE_DPI,
+            &mut dpi_x as *mut u32,
+            &mut dpi_y as *mut u32,
+        );
+        let effective_dpi = if hr == 0 && dpi_x > 0 {
+            dpi_x
+        } else {
+            let sys = native_win32::GetDpiForSystem();
+            if sys > 0 {
+                sys
+            } else {
+                96
+            }
+        };
+        out.push(Win32DisplayGeometry {
             display_id: if is_main {
                 "main".into()
             } else {
                 format!("display:{idx}")
             },
-            origin_x: f64::from(info.rc_monitor.left),
-            origin_y: f64::from(info.rc_monitor.top),
-            width: f64::from((info.rc_monitor.right - info.rc_monitor.left).max(1)),
-            height: f64::from((info.rc_monitor.bottom - info.rc_monitor.top).max(1)),
+            phys_x: info.rc_monitor.left,
+            phys_y: info.rc_monitor.top,
+            phys_w: (info.rc_monitor.right - info.rc_monitor.left).max(1),
+            phys_h: (info.rc_monitor.bottom - info.rc_monitor.top).max(1),
+            dpi_x: effective_dpi,
             is_main,
         });
     }
@@ -557,25 +639,27 @@ unsafe extern "system" fn enum_monitors_cb(
 }
 
 #[cfg(target_os = "windows")]
-fn win32_list_displays() -> Vec<DisplayBoundsInfo> {
-    let mut out: Vec<DisplayBoundsInfo> = Vec::new();
+pub(super) fn win32_list_display_geoms() -> Vec<Win32DisplayGeometry> {
+    let mut out: Vec<Win32DisplayGeometry> = Vec::new();
     unsafe {
         native_win32::EnumDisplayMonitors(
             std::ptr::null_mut(),
             std::ptr::null(),
             enum_monitors_cb,
-            (&mut out as *mut Vec<DisplayBoundsInfo>) as native_win32::Lparam,
+            (&mut out as *mut Vec<Win32DisplayGeometry>) as native_win32::Lparam,
         );
     }
     if out.is_empty() {
-        let w = unsafe { native_win32::GetSystemMetrics(native_win32::SM_CXSCREEN) }.max(1) as f64;
-        let h = unsafe { native_win32::GetSystemMetrics(native_win32::SM_CYSCREEN) }.max(1) as f64;
-        out.push(DisplayBoundsInfo {
+        let w = unsafe { native_win32::GetSystemMetrics(native_win32::SM_CXSCREEN) }.max(1);
+        let h = unsafe { native_win32::GetSystemMetrics(native_win32::SM_CYSCREEN) }.max(1);
+        let sys_dpi = unsafe { native_win32::GetDpiForSystem() };
+        out.push(Win32DisplayGeometry {
             display_id: "main".into(),
-            origin_x: 0.0,
-            origin_y: 0.0,
-            width: w,
-            height: h,
+            phys_x: 0,
+            phys_y: 0,
+            phys_w: w,
+            phys_h: h,
+            dpi_x: if sys_dpi > 0 { sys_dpi } else { 96 },
             is_main: true,
         });
     }
@@ -583,8 +667,16 @@ fn win32_list_displays() -> Vec<DisplayBoundsInfo> {
 }
 
 #[cfg(target_os = "windows")]
-fn win32_resolve_display(display_id: &str) -> DisplayBoundsInfo {
-    let displays = win32_list_displays();
+fn win32_list_displays() -> Vec<DisplayBoundsInfo> {
+    win32_list_display_geoms()
+        .into_iter()
+        .map(|g| g.to_display_bounds_info())
+        .collect()
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn win32_resolve_display_geom(display_id: &str) -> Win32DisplayGeometry {
+    let displays = win32_list_display_geoms();
     let trimmed = display_id.trim();
     if trimmed.is_empty() || trimmed == "main" {
         return displays
@@ -599,23 +691,6 @@ fn win32_resolve_display(display_id: &str) -> DisplayBoundsInfo {
         .cloned()
         .or_else(|| displays.iter().find(|d| d.is_main).cloned())
         .unwrap_or_else(|| displays[0].clone())
-}
-
-#[cfg(target_os = "windows")]
-impl AccessibilityProvider for WindowsPlatform {
-    fn get_window_ui_tree(
-        &self,
-        target: &ExternalWindowRef,
-        _max_depth: u8,
-    ) -> PlatformResult<UiTreeSnapshot> {
-        let display_id = self.resolve_display_for_target(Some(target));
-        Ok(UiTreeSnapshot {
-            target_app: target.app_name.clone(),
-            nodes: Vec::new(),
-            web_text_excerpt: String::new(),
-            display_id,
-        })
-    }
 }
 
 #[cfg(target_os = "windows")]
@@ -660,9 +735,13 @@ impl InputController for WindowsPlatform {
     ) -> PlatformResult<()> {
         use native_win32::*;
         coord.validate()?;
-        let disp = win32_resolve_display(&coord.display_id);
-        let (x, y) =
-            coord.to_logical_pixels(disp.origin_x, disp.origin_y, disp.width, disp.height)?;
+        let disp = win32_resolve_display_geom(&coord.display_id);
+        let (x, y) = coord.to_logical_pixels(
+            f64::from(disp.phys_x),
+            f64::from(disp.phys_y),
+            f64::from(disp.phys_w),
+            f64::from(disp.phys_h),
+        )?;
 
         glide_cursor_windows(self, (x, y))?;
         thread::sleep(Duration::from_millis(14));
@@ -760,7 +839,7 @@ impl InputController for WindowsPlatform {
                 continue;
             }
             let mut buf = [0u16; 2];
-            for &unit in ch.encode_utf16(&mut buf) {
+            for unit in ch.encode_utf16(&mut buf).iter().copied() {
                 inputs.push(Input {
                     r#type: INPUT_KEYBOARD,
                     u: InputUnion {
@@ -880,9 +959,13 @@ impl InputController for WindowsPlatform {
         use native_win32::*;
         if let Some(c) = coord {
             c.validate()?;
-            let disp = win32_resolve_display(&c.display_id);
-            let (x, y) =
-                c.to_logical_pixels(disp.origin_x, disp.origin_y, disp.width, disp.height)?;
+            let disp = win32_resolve_display_geom(&c.display_id);
+            let (x, y) = c.to_logical_pixels(
+                f64::from(disp.phys_x),
+                f64::from(disp.phys_y),
+                f64::from(disp.phys_w),
+                f64::from(disp.phys_h),
+            )?;
             glide_cursor_windows(self, (x, y))?;
             thread::sleep(Duration::from_millis(12));
         }
@@ -1132,7 +1215,7 @@ impl ApplicationLauncher for WindowsPlatform {
                 }
             }
         }
-        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        out.sort_by_key(|a| a.name.to_lowercase());
         out.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
         Ok(out)
     }
@@ -1308,5 +1391,82 @@ impl DesktopPlatform for WindowsPlatform {
             }
         }
         "en-US".into()
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod win_live_tests {
+    use super::*;
+
+    #[test]
+    fn windows_dpapi_vault_round_trips_and_rejects_tampering() {
+        let plat = WindowsPlatform::new();
+        let secret = br#"{"openai":"sk-test-win-dpapi-123456"}"#;
+        let cipher = plat
+            .protect_secret_bytes(secret)
+            .expect("DPAPI protect should succeed");
+        assert_ne!(cipher, secret);
+        assert_eq!(&cipher[..8], WIN_VAULT_MAGIC);
+
+        let plain = plat
+            .unprotect_secret_bytes(&cipher)
+            .expect("DPAPI unprotect should succeed");
+        assert_eq!(plain, secret);
+
+        let mut tampered = cipher.clone();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0xFF;
+        assert!(plat.unprotect_secret_bytes(&tampered).is_err());
+    }
+
+    #[test]
+    fn windows_list_displays_preserves_consistent_logical_and_physical_bounds() {
+        let plat = WindowsPlatform::new();
+        let displays = plat.list_displays();
+        assert!(!displays.is_empty());
+        assert!(displays.iter().any(|d| d.is_main));
+        for d in displays {
+            assert!(d.scale_factor >= 0.5 && d.scale_factor <= 4.0);
+            let (px, py, pw, ph) = d
+                .physical_bounds
+                .expect("Windows displays must expose exact physical_bounds");
+            assert!(pw > 0 && ph > 0);
+            assert!((d.width * d.scale_factor - f64::from(pw)).abs() <= 1.5);
+            assert!((d.height * d.scale_factor - f64::from(ph)).abs() <= 1.5);
+            assert!((d.origin_x * d.scale_factor - f64::from(px)).abs() <= 1.5);
+            assert!((d.origin_y * d.scale_factor - f64::from(py)).abs() <= 1.5);
+        }
+    }
+
+    #[test]
+    fn windows_uia_tree_inspection_and_backdrop_sampling_succeed_cleanly() {
+        let plat = WindowsPlatform::new();
+        let tone = plat.sample_region_backdrop_tone((0.25, 0.36, 0.75, 0.64));
+        assert!(matches!(
+            tone,
+            crate::platform::traits::BackdropTone::Light
+                | crate::platform::traits::BackdropTone::Dark
+                | crate::platform::traits::BackdropTone::Mixed
+        ));
+
+        let visible = plat
+            .list_visible_windows(8)
+            .expect("list_visible_windows should succeed");
+        if let Some(first) = visible.first() {
+            let target = ExternalWindowRef {
+                app_id: first.app_id.clone(),
+                app_name: first.app_name.clone(),
+                window_title: first.window_title.clone(),
+                pid: first.pid.unwrap_or(0),
+            };
+            let tree = plat
+                .get_window_ui_tree(&target, 8)
+                .expect("Windows UIA get_window_ui_tree should not fail");
+            assert!(!tree.display_id.is_empty());
+            for node in &tree.nodes {
+                assert!((0.0..=1.0).contains(&node.bounds.nx));
+                assert!((0.0..=1.0).contains(&node.bounds.ny));
+            }
+        }
     }
 }

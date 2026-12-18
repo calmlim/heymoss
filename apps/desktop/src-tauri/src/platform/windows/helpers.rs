@@ -1,6 +1,9 @@
 use base64::Engine as _;
 
-use super::super::traits::{CapturedScreenFrame, PlatformError, PlatformResult};
+use super::super::traits::{
+    CapturedScreenFrame, DisplayBoundsInfo, DisplayNormalizedCoord, PlatformError, PlatformResult,
+    UiTreeNode, UiTreeSnapshot,
+};
 
 /// Encodes a PowerShell script as UTF-16LE Base64 for `-EncodedCommand`, completely
 /// bypassing Windows `CreateProcessW` / PowerShell quote stripping and encoding issues.
@@ -12,11 +15,31 @@ pub fn encode_powershell_utf16le_base64(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(utf16_bytes)
 }
 
-/// Computes aspect-ratio-preserving target dimensions bounded by `max_dimension_px`.
+/// Computes aspect-ratio-preserving target dimensions bounded by `max_dimension_px`
+/// for full/LLM screen snapshots (`[256, 2048]`).
 pub fn compute_scaled_capture_dimensions(width: u32, height: u32, max_dimension_px: u32) -> (u32, u32) {
+    compute_scaled_dimensions_with_min(width, height, max_dimension_px, 256)
+}
+
+/// Computes aspect-ratio-preserving thumbnail dimensions (`[32, 2048]`), used for
+/// tiny 0-token backdrop luminance sampling without upscaling to 256px.
+pub fn compute_scaled_thumbnail_dimensions(
+    width: u32,
+    height: u32,
+    max_dimension_px: u32,
+) -> (u32, u32) {
+    compute_scaled_dimensions_with_min(width, height, max_dimension_px, 32)
+}
+
+fn compute_scaled_dimensions_with_min(
+    width: u32,
+    height: u32,
+    max_dimension_px: u32,
+    min_cap: u32,
+) -> (u32, u32) {
     let w = width.max(1);
     let h = height.max(1);
-    let cap = max_dimension_px.clamp(256, 2048);
+    let cap = max_dimension_px.clamp(min_cap, 2048);
     let longest = w.max(h);
     if longest <= cap {
         return (w, h);
@@ -25,6 +48,35 @@ pub fn compute_scaled_capture_dimensions(width: u32, height: u32, max_dimension_
     let out_w = ((f64::from(w) * scale).round() as u32).max(1);
     let out_h = ((f64::from(h) * scale).round() as u32).max(1);
     (out_w, out_h)
+}
+
+/// Converts a Win32 Per-Monitor DPI physical pixel rectangle into a logical
+/// `DisplayBoundsInfo` while preserving the exact `physical_bounds` and `scale_factor`
+/// so Tauri overlay/stage windows never suffer mixed-DPI over-scaling or drift.
+pub fn win32_physical_rect_to_display_bounds(
+    display_id: String,
+    phys_rect: (i32, i32, i32, i32),
+    dpi_x: u32,
+    is_main: bool,
+) -> DisplayBoundsInfo {
+    let (phys_x, phys_y, phys_w, phys_h) = phys_rect;
+    let safe_w = phys_w.max(1);
+    let safe_h = phys_h.max(1);
+    let scale_factor = if dpi_x == 0 {
+        1.0
+    } else {
+        (f64::from(dpi_x) / 96.0).clamp(0.5, 4.0)
+    };
+    DisplayBoundsInfo {
+        display_id,
+        origin_x: f64::from(phys_x) / scale_factor,
+        origin_y: f64::from(phys_y) / scale_factor,
+        width: f64::from(safe_w) / scale_factor,
+        height: f64::from(safe_h) / scale_factor,
+        is_main,
+        scale_factor,
+        physical_bounds: Some((phys_x, phys_y, safe_w as u32, safe_h as u32)),
+    }
 }
 
 /// Converts normalized f32 PCM samples (`[-1.0, 1.0]`) into 16-bit little-endian signed PCM bytes.
@@ -147,6 +199,80 @@ pub fn parse_win_capture_payload(
     })
 }
 
+#[derive(serde::Deserialize)]
+struct WinUiaRawNode {
+    #[serde(default)]
+    role: String,
+    #[serde(default)]
+    label: String,
+    nx: f64,
+    ny: f64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WinUiaJsonPayload {
+    #[serde(default)]
+    nodes: Vec<WinUiaRawNode>,
+    #[serde(default)]
+    web_text_excerpt: String,
+}
+
+/// Parses and sanitizes the pruned UI Automation JSON payload returned by the Windows
+/// accessibility inspector, clamping normalized coordinates to `[0.0, 1.0]` and capping
+/// node count & excerpt length to prevent LLM context bloat.
+pub fn parse_win_uia_payload(
+    stdout: &str,
+    target_app: String,
+    display_id: String,
+) -> PlatformResult<UiTreeSnapshot> {
+    let trimmed = stdout.trim();
+    if trimmed.is_empty() || trimmed == "null" {
+        return Ok(UiTreeSnapshot {
+            target_app,
+            nodes: Vec::new(),
+            web_text_excerpt: String::new(),
+            display_id,
+        });
+    }
+    let parsed: WinUiaJsonPayload = serde_json::from_str(trimmed).map_err(|e| {
+        PlatformError::Internal(format!("Invalid Windows UI Automation payload: {e}"))
+    })?;
+
+    let mut nodes = Vec::with_capacity(parsed.nodes.len().min(120));
+    for (idx, raw) in parsed.nodes.into_iter().enumerate() {
+        if nodes.len() >= 120 {
+            break;
+        }
+        if !raw.nx.is_finite() || !raw.ny.is_finite() {
+            continue;
+        }
+        let label = raw.label.trim();
+        let role = raw.role.trim();
+        if label.is_empty() || role.is_empty() {
+            continue;
+        }
+        nodes.push(UiTreeNode {
+            id: format!("uia-{}", idx + 1),
+            role: role.chars().take(40).collect(),
+            label: label.chars().take(120).collect(),
+            bounds: DisplayNormalizedCoord {
+                display_id: display_id.clone(),
+                nx: raw.nx.clamp(0.0, 1.0),
+                ny: raw.ny.clamp(0.0, 1.0),
+            },
+        });
+    }
+
+    let excerpt: String = parsed.web_text_excerpt.trim().chars().take(4200).collect();
+    Ok(UiTreeSnapshot {
+        target_app,
+        nodes,
+        web_text_excerpt: excerpt,
+        display_id,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,5 +357,61 @@ mod tests {
             .collect();
         let decoded = String::from_utf16(&units).expect("valid utf-16le");
         assert_eq!(decoded, script);
+    }
+
+    #[test]
+    fn converts_win32_high_dpi_physical_rect_to_logical_bounds_with_exact_physical_rect() {
+        let primary =
+            win32_physical_rect_to_display_bounds("main".into(), (0, 0, 3840, 2160), 144, true);
+        assert!((primary.scale_factor - 1.5).abs() < 1e-6);
+        assert!((primary.width - 2560.0).abs() < 1e-6);
+        assert!((primary.height - 1440.0).abs() < 1e-6);
+        assert_eq!(primary.physical_bounds, Some((0, 0, 3840, 2160)));
+
+        let secondary = win32_physical_rect_to_display_bounds(
+            "display:2".into(),
+            (3840, 0, 3840, 2160),
+            144,
+            false,
+        );
+        assert!((secondary.origin_x - 2560.0).abs() < 1e-6);
+        assert_eq!(secondary.physical_bounds, Some((3840, 0, 3840, 2160)));
+
+        // Zero DPI safely falls back to 1.0
+        let fallback =
+            win32_physical_rect_to_display_bounds("main".into(), (0, 0, 1920, 1080), 0, true);
+        assert!((fallback.scale_factor - 1.0).abs() < 1e-6);
+        assert!((fallback.width - 1920.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scales_tiny_backdrop_thumbnail_without_256px_floor() {
+        assert_eq!(compute_scaled_thumbnail_dimensions(3840, 2160, 96), (96, 54));
+        assert_eq!(compute_scaled_thumbnail_dimensions(1080, 1920, 96), (54, 96));
+    }
+
+    #[test]
+    fn parses_and_sanitizes_windows_uia_payload() {
+        let json = r#"{
+            "nodes": [
+                {"role": "Button", "label": "Submit", "nx": 0.5, "ny": 0.25},
+                {"role": "Edit", "label": "   ", "nx": 0.2, "ny": 0.2},
+                {"role": "Link", "label": "Clamped", "nx": 1.2, "ny": -0.1}
+            ],
+            "webTextExcerpt": "  Welcome to HeyMoss  "
+        }"#;
+        let snap = parse_win_uia_payload(json, "Edge".into(), "display:2".into())
+            .expect("valid uia json");
+        assert_eq!(snap.target_app, "Edge");
+        assert_eq!(snap.display_id, "display:2");
+        assert_eq!(snap.nodes.len(), 2);
+        assert_eq!(snap.nodes[0].role, "Button");
+        assert_eq!(snap.nodes[0].label, "Submit");
+        assert_eq!(snap.nodes[1].bounds.nx, 1.0);
+        assert_eq!(snap.nodes[1].bounds.ny, 0.0);
+        assert_eq!(snap.web_text_excerpt, "Welcome to HeyMoss");
+
+        let empty = parse_win_uia_payload("", "Edge".into(), "main".into()).expect("empty ok");
+        assert!(empty.nodes.is_empty());
     }
 }

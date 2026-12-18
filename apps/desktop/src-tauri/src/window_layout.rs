@@ -1,10 +1,14 @@
 use serde::Deserialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, Size, State};
+use tauri::{
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
+    Position, Size, State,
+};
 
 use crate::host_bridge::{next_overlay_id, now_unix_ms, ActionOverlayEvent};
 use crate::perception::resolve_active_target_info;
+use crate::platform::traits::DisplayBoundsInfo;
 use crate::AppRuntimeState;
 
 pub(crate) const ORB_CAPSULE_EXTRA_H: f64 = 52.0;
@@ -66,66 +70,92 @@ impl Default for OrbWindowLayoutState {
     }
 }
 
-fn resolve_platform_display_bounds(
+fn resolve_platform_display_info(
     app: &AppHandle,
     win: &tauri::WebviewWindow,
     display_id: Option<&str>,
-) -> Option<(f64, f64, f64, f64)> {
+) -> Option<DisplayBoundsInfo> {
     let state = app.state::<AppRuntimeState>();
     let target_id = display_id.map(str::trim).filter(|s| !s.is_empty());
     if let Some(did) = target_id {
         if let Some(b) = state.platform.get_display_bounds(did) {
-            return Some((b.origin_x, b.origin_y, b.width, b.height));
+            return Some(b);
         }
     }
     if let Some(b) = state.platform.get_display_bounds("main") {
-        return Some((b.origin_x, b.origin_y, b.width, b.height));
+        return Some(b);
     }
     if let Ok(Some(mon)) = win.primary_monitor() {
         let sf = mon.scale_factor().max(0.5);
-        return Some((
-            mon.position().x as f64 / sf,
-            mon.position().y as f64 / sf,
-            mon.size().width as f64 / sf,
-            mon.size().height as f64 / sf,
-        ));
+        return Some(DisplayBoundsInfo {
+            display_id: "main".into(),
+            origin_x: mon.position().x as f64 / sf,
+            origin_y: mon.position().y as f64 / sf,
+            width: mon.size().width as f64 / sf,
+            height: mon.size().height as f64 / sf,
+            is_main: true,
+            scale_factor: sf,
+            physical_bounds: None,
+        });
     }
     None
 }
 
-fn resolve_stage_monitor_bounds(
-    app: &AppHandle,
-    win: &tauri::WebviewWindow,
-) -> (f64, f64, f64, f64) {
+fn resolve_stage_monitor_info(app: &AppHandle, win: &tauri::WebviewWindow) -> DisplayBoundsInfo {
     let state = app.state::<AppRuntimeState>();
     let displays = state.platform.list_displays();
 
-    // Match the monitor currently hosting the floating Orb using logical size first
-    // (immune to macOS mixed-DPI physical-origin scaling differences between Retina 2x
-    // built-in panels and 1x external displays), then fall back to main display.
+    // Match the monitor currently hosting the floating Orb.
+    // - When OS displays carry exact physical rects (Windows Per-Monitor DPI), match
+    //   directly against Tauri's physical monitor rect so twin identical monitors are
+    //   distinguished accurately by origin as well as size.
+    // - Otherwise (macOS logical-point displays), match logical dimensions first to
+    //   stay immune to mixed-DPI physical-origin scaling differences.
     if !displays.is_empty() {
         if let Some(orb_mon) = app
             .get_webview_window("orb")
             .and_then(|orb| orb.current_monitor().ok().flatten())
         {
+            let mp = orb_mon.position();
+            let ms = orb_mon.size();
+            if displays.iter().any(|d| d.physical_bounds.is_some()) {
+                if let Some(matched) = displays.iter().min_by(|a, b| {
+                    let score = |d: &DisplayBoundsInfo| -> f64 {
+                        if let Some((px, py, pw, ph)) = d.physical_bounds {
+                            (px as f64 - mp.x as f64).abs()
+                                + (py as f64 - mp.y as f64).abs()
+                                + (pw as f64 - ms.width as f64).abs()
+                                + (ph as f64 - ms.height as f64).abs()
+                        } else {
+                            f64::MAX
+                        }
+                    };
+                    score(a)
+                        .partial_cmp(&score(b))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                }) {
+                    return matched.clone();
+                }
+            }
             let sf = orb_mon.scale_factor().max(0.5);
-            let target_w = orb_mon.size().width as f64 / sf;
-            let target_h = orb_mon.size().height as f64 / sf;
+            let target_w = ms.width as f64 / sf;
+            let target_h = ms.height as f64 / sf;
+            let target_x = mp.x as f64 / sf;
+            let target_y = mp.y as f64 / sf;
             if let Some(matched) = displays.iter().min_by(|a, b| {
-                let da = (a.width - target_w).abs() + (a.height - target_h).abs();
-                let db = (b.width - target_w).abs() + (b.height - target_h).abs();
+                let da = (a.width - target_w).abs()
+                    + (a.height - target_h).abs()
+                    + 0.25 * ((a.origin_x - target_x).abs() + (a.origin_y - target_y).abs());
+                let db = (b.width - target_w).abs()
+                    + (b.height - target_h).abs()
+                    + 0.25 * ((b.origin_x - target_x).abs() + (b.origin_y - target_y).abs());
                 da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
             }) {
-                return (
-                    matched.origin_x,
-                    matched.origin_y,
-                    matched.width,
-                    matched.height,
-                );
+                return matched.clone();
             }
         }
         if let Some(main) = displays.iter().find(|d| d.is_main).or(displays.first()) {
-            return (main.origin_x, main.origin_y, main.width, main.height);
+            return main.clone();
         }
     }
 
@@ -133,14 +163,60 @@ fn resolve_stage_monitor_bounds(
         let sf = mon.scale_factor().max(0.5);
         let p = mon.position();
         let s = mon.size();
-        return (
-            p.x as f64 / sf,
-            p.y as f64 / sf,
-            s.width as f64 / sf,
-            s.height as f64 / sf,
-        );
+        return DisplayBoundsInfo {
+            display_id: "main".into(),
+            origin_x: p.x as f64 / sf,
+            origin_y: p.y as f64 / sf,
+            width: s.width as f64 / sf,
+            height: s.height as f64 / sf,
+            is_main: true,
+            scale_factor: sf,
+            physical_bounds: None,
+        };
     }
-    (0.0, 0.0, 1440.0, 900.0)
+    DisplayBoundsInfo {
+        display_id: "main".into(),
+        origin_x: 0.0,
+        origin_y: 0.0,
+        width: 1440.0,
+        height: 900.0,
+        is_main: true,
+        scale_factor: 1.0,
+        physical_bounds: None,
+    }
+}
+
+fn apply_window_rect_on_display(
+    win: &tauri::WebviewWindow,
+    disp: &DisplayBoundsInfo,
+    logical_subrect: Option<(f64, f64, f64, f64)>,
+) {
+    if let Some((px, py, pw, ph)) = disp.physical_bounds {
+        if let Some((rel_logical_x, rel_logical_y, logical_w, logical_h)) = logical_subrect {
+            let sf = disp.scale_factor.clamp(0.5, 4.0);
+            let phys_x = px + (rel_logical_x * sf).round() as i32;
+            let phys_y = py + (rel_logical_y * sf).round() as i32;
+            let phys_w = (logical_w * sf).round().max(1.0) as u32;
+            let phys_h = (logical_h * sf).round().max(1.0) as u32;
+            let _ = win.set_position(Position::Physical(PhysicalPosition::new(phys_x, phys_y)));
+            let _ = win.set_size(Size::Physical(PhysicalSize::new(phys_w, phys_h)));
+        } else {
+            let _ = win.set_position(Position::Physical(PhysicalPosition::new(px, py)));
+            let _ = win.set_size(Size::Physical(PhysicalSize::new(pw.max(1), ph.max(1))));
+        }
+    } else if let Some((rel_logical_x, rel_logical_y, logical_w, logical_h)) = logical_subrect {
+        let _ = win.set_size(Size::Logical(LogicalSize::new(logical_w, logical_h)));
+        let _ = win.set_position(Position::Logical(LogicalPosition::new(
+            disp.origin_x + rel_logical_x,
+            disp.origin_y + rel_logical_y,
+        )));
+    } else {
+        let _ = win.set_position(Position::Logical(LogicalPosition::new(
+            disp.origin_x,
+            disp.origin_y,
+        )));
+        let _ = win.set_size(Size::Logical(LogicalSize::new(disp.width, disp.height)));
+    }
 }
 
 pub(crate) fn dispatch_action_overlay(app: &AppHandle, hide_gen: &Arc<AtomicU64>, event: ActionOverlayEvent) {
@@ -162,13 +238,13 @@ pub(crate) fn dispatch_action_overlay(app: &AppHandle, hide_gen: &Arc<AtomicU64>
         let Some(win) = app_main.get_webview_window("action-overlay") else {
             return;
         };
-        // Align strictly to the target display's native OS logical bounds (CGDisplayBounds /
-        // Win32 MonitorInfo) so mixed-DPI multi-monitor setups map (nx, ny) 1:1 with zero drift.
-        if let Some((ox, oy, w, h)) =
-            resolve_platform_display_bounds(&app_main, &win, evt_for_main.display_id.as_deref())
+        // Align strictly to the target display's native OS bounds (CGDisplayBounds logical points
+        // on macOS, exact Win32 physical pixel bounds on Windows) so mixed-DPI multi-monitor
+        // setups map (nx, ny) 1:1 with zero drift.
+        if let Some(disp) =
+            resolve_platform_display_info(&app_main, &win, evt_for_main.display_id.as_deref())
         {
-            let _ = win.set_position(Position::Logical(LogicalPosition::new(ox, oy)));
-            let _ = win.set_size(Size::Logical(LogicalSize::new(w, h)));
+            apply_window_rect_on_display(&win, &disp, None);
         }
         let _ = win.set_focusable(false);
         let _ = win.set_ignore_cursor_events(true);
@@ -261,7 +337,8 @@ pub(crate) fn show_ambient_stage_window(
         if only_if_visible && !win.is_visible().unwrap_or(false) {
             return;
         }
-        let (mon_x, mon_y, mon_w, mon_h) = resolve_stage_monitor_bounds(&app_main, &win);
+        let disp = resolve_stage_monitor_info(&app_main, &win);
+        let (mon_w, mon_h) = (disp.width, disp.height);
 
         let is_full_canvas = placement.position == "full_canvas";
         // Hard safety invariant: a full-screen transparent overlay MUST ALWAYS be
@@ -272,8 +349,8 @@ pub(crate) fn show_ambient_stage_window(
             placement.click_through
         };
 
-        let (stage_w, stage_h, target_x, target_y) = if is_full_canvas {
-            (mon_w, mon_h, mon_x, mon_y)
+        let (stage_w, stage_h, rel_x, rel_y) = if is_full_canvas {
+            (mon_w, mon_h, 0.0, 0.0)
         } else {
             let max_w = (mon_w - 48.0).max(360.0);
             let max_h = (mon_h - 96.0).max(200.0);
@@ -290,21 +367,21 @@ pub(crate) fn show_ambient_stage_window(
             let pad_bottom = 52.0;
 
             let (tx, ty) = match placement.position.as_str() {
-                "top" => (mon_x + (mon_w - w) / 2.0, mon_y + pad_top),
-                "bottom" => (mon_x + (mon_w - w) / 2.0, mon_y + mon_h - h - pad_bottom),
-                "top_left" => (mon_x + pad_x, mon_y + pad_top),
-                "top_right" => (mon_x + mon_w - w - pad_x, mon_y + pad_top),
-                "bottom_left" => (mon_x + pad_x, mon_y + mon_h - h - pad_bottom),
-                "bottom_right" => (mon_x + mon_w - w - pad_x, mon_y + mon_h - h - pad_bottom),
+                "top" => ((mon_w - w) / 2.0, pad_top),
+                "bottom" => ((mon_w - w) / 2.0, mon_h - h - pad_bottom),
+                "top_left" => (pad_x, pad_top),
+                "top_right" => (mon_w - w - pad_x, pad_top),
+                "bottom_left" => (pad_x, mon_h - h - pad_bottom),
+                "bottom_right" => (mon_w - w - pad_x, mon_h - h - pad_bottom),
                 "custom" => {
                     let nx = placement.nx.unwrap_or(0.5).clamp(0.05, 0.95);
                     let ny = placement.ny.unwrap_or(0.5).clamp(0.05, 0.95);
-                    (mon_x + mon_w * nx - w / 2.0, mon_y + mon_h * ny - h / 2.0)
+                    (mon_w * nx - w / 2.0, mon_h * ny - h / 2.0)
                 }
-                _ => (mon_x + (mon_w - w) / 2.0, mon_y + (mon_h - h) / 2.0),
+                _ => ((mon_w - w) / 2.0, (mon_h - h) / 2.0),
             };
-            let clamped_x = tx.clamp(mon_x + 16.0, (mon_x + mon_w - w - 16.0).max(mon_x + 16.0));
-            let clamped_y = ty.clamp(mon_y + 36.0, (mon_y + mon_h - h - 24.0).max(mon_y + 36.0));
+            let clamped_x = tx.clamp(16.0, (mon_w - w - 16.0).max(16.0));
+            let clamped_y = ty.clamp(36.0, (mon_h - h - 24.0).max(36.0));
             (w, h, clamped_x, clamped_y)
         };
 
@@ -312,8 +389,12 @@ pub(crate) fn show_ambient_stage_window(
         let _ = win.set_always_on_top(placement.always_on_top || is_full_canvas);
         let _ = win.set_ignore_cursor_events(effective_click_through);
         let _ = win.set_focusable(!effective_click_through);
-        let _ = win.set_size(Size::Logical(LogicalSize::new(stage_w, stage_h)));
-        let _ = win.set_position(Position::Logical(LogicalPosition::new(target_x, target_y)));
+        let subrect = if is_full_canvas {
+            None
+        } else {
+            Some((rel_x, rel_y, stage_w, stage_h))
+        };
+        apply_window_rect_on_display(&win, &disp, subrect);
         let _ = win.set_visible_on_all_workspaces(placement.always_on_top || is_full_canvas);
         if !only_if_visible {
             let _ = win.show();

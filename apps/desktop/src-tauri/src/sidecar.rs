@@ -70,6 +70,7 @@ impl SidecarManager {
         })?;
 
         let mut cmd = Command::new("node");
+        crate::platform::configure_background_tokio_command(&mut cmd);
         cmd.arg(&entry)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

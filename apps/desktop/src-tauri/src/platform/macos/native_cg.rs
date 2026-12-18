@@ -405,6 +405,8 @@ pub fn list_active_displays() -> Vec<(u32, usize, super::DisplayBoundsInfo)> {
                 width: b.size.width.max(1.0),
                 height: b.size.height.max(1.0),
                 is_main: true,
+                scale_factor: 1.0,
+                physical_bounds: None,
             },
         )];
     }
@@ -426,6 +428,8 @@ pub fn list_active_displays() -> Vec<(u32, usize, super::DisplayBoundsInfo)> {
                 width: b.size.width.max(1.0),
                 height: b.size.height.max(1.0),
                 is_main,
+                scale_factor: 1.0,
+                physical_bounds: None,
             },
         ));
     }

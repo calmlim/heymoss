@@ -1,3 +1,5 @@
+use base64::Engine as _;
+
 use super::*;
 
 impl ScreenPerceptionProvider for WindowsPlatform {
@@ -21,7 +23,10 @@ impl ScreenPerceptionProvider for WindowsPlatform {
     }
 
     fn resolve_display_for_target(&self, target: Option<&ExternalWindowRef>) -> String {
-        let displays = win32_list_displays();
+        let phys_displays: Vec<DisplayBoundsInfo> = win32_list_display_geoms()
+            .into_iter()
+            .map(|g| g.to_physical_bounds_for_matching())
+            .collect();
         let mut hwnd = std::ptr::null_mut();
         if let Some(t) = target {
             let mut state = FocusSearchState {
@@ -46,7 +51,7 @@ impl ScreenPerceptionProvider for WindowsPlatform {
                 != 0
             {
                 if let Some(hit) = select_display_for_rect(
-                    &displays,
+                    &phys_displays,
                     f64::from(rect.left),
                     f64::from(rect.top),
                     f64::from((rect.right - rect.left).max(1)),
@@ -73,9 +78,9 @@ impl ScreenPerceptionProvider for WindowsPlatform {
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| self.resolve_display_for_target(None));
-        let disp = win32_resolve_display(&target_did);
-        let src_w = disp.width.round().max(1.0) as u32;
-        let src_h = disp.height.round().max(1.0) as u32;
+        let disp = win32_resolve_display_geom(&target_did);
+        let src_w = disp.phys_w.max(1) as u32;
+        let src_h = disp.phys_h.max(1) as u32;
         let (dst_w, dst_h) = compute_scaled_capture_dimensions(src_w, src_h, max_dimension_px);
 
         let script = r#"
@@ -143,8 +148,8 @@ $target.Dispose()
                 "-EncodedCommand",
                 &encoded,
             ])
-            .env("HEYMOSS_CAP_X", (disp.origin_x.round() as i32).to_string())
-            .env("HEYMOSS_CAP_Y", (disp.origin_y.round() as i32).to_string())
+            .env("HEYMOSS_CAP_X", disp.phys_x.to_string())
+            .env("HEYMOSS_CAP_Y", disp.phys_y.to_string())
             .env("HEYMOSS_CAP_SW", src_w.to_string())
             .env("HEYMOSS_CAP_SH", src_h.to_string())
             .env("HEYMOSS_CAP_DW", dst_w.to_string())
@@ -171,14 +176,27 @@ $target.Dispose()
     ) -> crate::platform::traits::BackdropTone {
         use crate::platform::traits::{classify_png_backdrop_tone, BackdropTone};
         let target_did = self.resolve_display_for_target(None);
-        let disp = win32_resolve_display(&target_did);
-        let src_w = disp.width.round().max(1.0) as u32;
-        let src_h = disp.height.round().max(1.0) as u32;
-        let (dst_w, dst_h) = compute_scaled_capture_dimensions(src_w, src_h, 96);
+        let disp = win32_resolve_display_geom(&target_did);
+        let src_w = disp.phys_w.max(1) as u32;
+        let src_h = disp.phys_h.max(1) as u32;
+        let (dst_w, dst_h) = compute_scaled_thumbnail_dimensions(src_w, src_h, 96);
 
         let script = r#"
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class HeyMossDpiBackdrop {
+    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    public static void Enable() {
+        try { if (SetProcessDpiAwarenessContext((IntPtr)(-4))) return; } catch {}
+        try { SetProcessDPIAware(); } catch {}
+    }
+}
+'@
+[HeyMossDpiBackdrop]::Enable()
 $ox = [int]$env:HEYMOSS_CAP_X
 $oy = [int]$env:HEYMOSS_CAP_Y
 $sw = [Math]::Max(1, [int]$env:HEYMOSS_CAP_SW)
@@ -212,8 +230,8 @@ $ms.Dispose()
                 "-EncodedCommand",
                 &encoded,
             ])
-            .env("HEYMOSS_CAP_X", (disp.origin_x.round() as i32).to_string())
-            .env("HEYMOSS_CAP_Y", (disp.origin_y.round() as i32).to_string())
+            .env("HEYMOSS_CAP_X", disp.phys_x.to_string())
+            .env("HEYMOSS_CAP_Y", disp.phys_y.to_string())
             .env("HEYMOSS_CAP_SW", src_w.to_string())
             .env("HEYMOSS_CAP_SH", src_h.to_string())
             .env("HEYMOSS_CAP_DW", dst_w.to_string())
@@ -248,7 +266,7 @@ $ms.Dispose()
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| self.resolve_display_for_target(None));
-        let disp = win32_resolve_display(&target_did);
+        let disp = win32_resolve_display_geom(&target_did);
 
         let script = r#"
 $ErrorActionPreference = 'Stop'
@@ -278,6 +296,8 @@ $g.CopyFromScreen((New-Object System.Drawing.Point($ox, $oy)), [System.Drawing.P
 $tmp = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "heymoss-win-ocr-" + [guid]::NewGuid().ToString("N") + ".png")
 $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
 $g.Dispose(); $bmp.Dispose()
+$stream = $null
+$sbmp = $null
 try {
   Add-Type -AssemblyName System.Runtime.WindowsRuntime
   $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
@@ -291,6 +311,9 @@ try {
   $dec = AwaitOp ([Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
   $sbmp = AwaitOp ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
   $ocr = [Windows.Media.Ocr.OcrEngine, Windows.Media.Ocr, ContentType=WindowsRuntime]::TryCreateFromUserProfileLanguages()
+  if ($null -eq $ocr) {
+    throw 'NO_WINDOWS_OCR_LANGUAGE_PACK'
+  }
   $res = AwaitOp ($ocr.RecognizeAsync($sbmp)) ([Windows.Media.Ocr.OcrResult])
   $items = @()
   foreach ($line in $res.Lines) {
@@ -304,6 +327,8 @@ try {
   }
   [Console]::Out.Write(($items | Select-Object -First 140 | ConvertTo-Json -Compress))
 } finally {
+  if ($sbmp) { try { $sbmp.Dispose() } catch {} }
+  if ($stream) { try { $stream.Dispose() } catch {} }
   Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
 }
 "#;
@@ -320,16 +345,10 @@ try {
                 "-EncodedCommand",
                 &encoded,
             ])
-            .env("HEYMOSS_OCR_X", (disp.origin_x.round() as i32).to_string())
-            .env("HEYMOSS_OCR_Y", (disp.origin_y.round() as i32).to_string())
-            .env(
-                "HEYMOSS_OCR_W",
-                (disp.width.round().max(1.0) as i32).to_string(),
-            )
-            .env(
-                "HEYMOSS_OCR_H",
-                (disp.height.round().max(1.0) as i32).to_string(),
-            )
+            .env("HEYMOSS_OCR_X", disp.phys_x.to_string())
+            .env("HEYMOSS_OCR_Y", disp.phys_y.to_string())
+            .env("HEYMOSS_OCR_W", disp.phys_w.max(1).to_string())
+            .env("HEYMOSS_OCR_H", disp.phys_h.max(1).to_string())
             .creation_flags(CREATE_NO_WINDOW)
             .output()
             .map_err(|e| PlatformError::Internal(format!("Windows OCR invocation failed: {e}")))?;

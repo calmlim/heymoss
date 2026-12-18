@@ -6,6 +6,17 @@ pub mod windows;
 use std::sync::Arc;
 use traits::DesktopPlatform;
 
+pub fn configure_background_tokio_command(cmd: &mut tokio::process::Command) {
+    #[cfg(target_os = "windows")]
+    {
+        windows::configure_hidden_tokio_command(cmd);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = cmd;
+    }
+}
+
 pub fn create_desktop_platform() -> Arc<dyn DesktopPlatform> {
     #[cfg(target_os = "macos")]
     {

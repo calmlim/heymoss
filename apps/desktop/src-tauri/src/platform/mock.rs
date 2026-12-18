@@ -195,6 +195,8 @@ impl ScreenPerceptionProvider for MockPlatform {
                 width: 1920.0,
                 height: 1080.0,
                 is_main: true,
+                scale_factor: 1.0,
+                physical_bounds: None,
             },
             DisplayBoundsInfo {
                 display_id: "display:2".into(),
@@ -203,6 +205,8 @@ impl ScreenPerceptionProvider for MockPlatform {
                 width: 2560.0,
                 height: 1440.0,
                 is_main: false,
+                scale_factor: 1.0,
+                physical_bounds: None,
             },
         ]
     }

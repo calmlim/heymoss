@@ -1791,6 +1791,8 @@ mod tests {
                 width: 1920.0,
                 height: 1080.0,
                 is_main: false,
+                scale_factor: 1.0,
+                physical_bounds: None,
             },
             DisplayBoundsInfo {
                 display_id: "main".into(),
@@ -1799,6 +1801,8 @@ mod tests {
                 width: 1512.0,
                 height: 982.0,
                 is_main: true,
+                scale_factor: 1.0,
+                physical_bounds: None,
             },
             DisplayBoundsInfo {
                 display_id: "display:right".into(),
@@ -1807,6 +1811,8 @@ mod tests {
                 width: 2560.0,
                 height: 1440.0,
                 is_main: false,
+                scale_factor: 1.0,
+                physical_bounds: None,
             },
         ];
 
