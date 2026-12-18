@@ -33,22 +33,23 @@
 ## 核心亮点
 
 ### 1. 无底框 3D 表情灵体（`< 1% CPU`）
-- **平时零边框打扰**：纯灵体直接悬浮在桌面，仅在鼠标悬停时浮现极简 5 图标微胶囊 Dock；单击开关语音、拖拽带弹性惯性移动、双击呼出指令窗、右键一键切换形态 / 静音 / 隐私休眠。
+- **平时零边框打扰**：纯灵体直接悬浮在桌面，底部快捷工具坞默认隐藏（可在设置中心自由选择隐藏/顶部/底部）；单击即唤起、拖拽带弹性惯性移动、双击切换语音/文字、右键一键切换形态 / 静音 / 隐私休眠。
 - **6 大实时动态表情**：
   | 运行状态 | 灵体视觉表现 |
   | :--- | :--- |
   | **待机 (Idle)** | 轻盈悬浮呼吸、自然随机眨眼、视线自主漫游 |
-  | **聆听 (Listening)** | 侧身歪头倾听 + 随原生 Rust 麦克风 3 频段频谱实时扩散声波弧 |
+  | **聆听 (Listening)** | 侧身歪头倾听 + 全背景液态声波胶囊实时律动 |
   | **思考 (Thinking)** | 双眼化作闪烁四芒星（`✦ ✦`）+ 3D 前后遮挡极光星轨轻旋 |
   | **执行 (Acting)** | 切换电青色未来扫屏护目镜（Visor）+ 外圈精密进度刻度盘 |
-  | **高危审批 (Approval)** | 通体过渡为暖琥珀琉璃警示光 + 警觉眼神，联动原始参数审批卡片 |
+  | **高危审批 (Approval)** | 通体过渡为暖琥珀琉璃警示光 + 警觉眼神，联动不可伪造参数硬确认卡片 |
   | **隐私暂停 / 休眠** | 柔和降暗 + 乖巧闭眼打盹（`︶ ︶`），直观传达暂停感知 |
-- **内置 5 套可热切换形态**：**云墨小幽灵（Mist Wisp，默认）**、**黑曜灵珠（Obsidian Sprite）**、**青瓷琉璃灵（Celadon Spirit）**、**极简商务光环（Minimal Halo）** 以及 **WebGL2 流动极光球（Aurora Fluid）**，并支持通过 `@heymoss/orb-engine` 无限扩展皮肤。
+- **内置 4 套可热切换形态**：**云墨小幽灵（Mist Wisp，默认）**、**黑曜灵珠（Obsidian Sprite）**、**青瓷琉璃灵（Celadon Spirit）** 以及 **极简商务光环（Minimal Halo）**，并支持通过 `@heymoss/orb-engine` 扩展自定义皮肤。
 
-### 2. 语音与静默办公，动静皆宜
-- **原生 Rust 音频引擎（`cpal`）**：跨 macOS CoreAudio / Windows WASAPI 原生采集，告别 WebView 麦克风权限限制，支持毫秒级语音打断（Barge-in），默认 `按住说话 (Alt + Space)` 实现办公零误触。
+### 2. 连续实时语音对话 & 无界空间输出画布
+- **原生 Rust 音频（`cpal`）+ 双端实时流式字幕**：跨 macOS CoreAudio（`SFSpeechAudioBufferRecognitionRequest`）与 Windows WASAPI（`System.Speech` 实时 PCM 连续流）零 Python 原生采集，内置 **Smart Turn** 智能断句、毫秒级语音打断（Barge-in）与 0-Token 退出口令，默认开启 **连续对话（Continuous Live）**，可随时切换 `单击开关` 或 `按住说话`。
+- **无界空间输出画布（Ambient Spatial Stage）**：结果以 50fps 打字机推流直接投影在桌面上（轻胶囊 / 透明大字 / 半透明阅读卡片由 Agent 自适应选择），平时零多余边框，悬停才浮现微控工具栏。
 - **静默图文指挥窗**：按下 `Cmd/Ctrl + Shift + Space` 随时打字、粘贴或拖拽截图，并支持 `/host`、`/virtual`、`/auto` 单次路由覆盖。
-- **三档输出模式**：`智能跟随`（语音问语音答，打字问浮窗答）、`语音优先`、`纯浮窗静音`（办公室全程无声可用）。
+- **三档输出模式**：`智能跟随`（语音问语音答，打字问静音画布答）、`语音优先`、`纯静音模式`（办公室全程无声可用）。
 
 ### 3. 三种电脑操控模式自由切换（`ExecutionRouter`）
 - **`自动切换 (Auto)`**：网页查资料自动走虚拟小窗，本地软件与系统操作自动走原生操控。
@@ -62,16 +63,16 @@
 | **国内直连** | DeepSeek、通义千问 (Qwen)、智谱 GLM、Moonshot Kimi、硅基流动 (SiliconFlow) |
 | **国际主流** | OpenAI、Anthropic Claude、Google Gemini、OpenRouter |
 | **本地隐私（免 Key）** | Ollama（`http://127.0.0.1:11434/v1`） |
-| **完全自定义** | 自由选择协议（`OpenAI 兼容` / `Anthropic` / `Gemini`）、任意 `Base URL`、`Model ID` 与可选 API Key |
+| **完全自定义** | 自由选择 5 种协议（`OpenAI Chat Completions` / `OpenAI Responses` / `Anthropic Messages` / `Google Interactions` / `Gemini`）、任意 `Base URL`、一键拉取 `/models` 列表与可选 API Key |
 
-### 5. 深空黑曜星云控台与极致 Token 节流
+### 5. 深空黑曜 5 页极简设置中心与极致 Token 节流
 ![HeyMoss — 深空黑曜星云设置中心与桌面悬停交互](./assets/heymoss-obsidian-studio.jpg)
 
-- **多层 Token 节流架构**：Tier 0 本地确定性极速规则（`< 20ms`，`0` Token）、可选 **DecisionPlane** 高速决策路由、DOM 语义强剪枝（`≤ 255` 交互节点）、历史视觉单帧滑动剥离（`ContextCompactor`）、Prompt Caching 与三档预算熔断（`Eco` / `Balanced` / `Performance`）。
-- **实时灵体试玩台**：在设置中心直接预览全部形态，并可按住拖拽旋转、一键试玩 6 种状态动画。
+- **多层 Token 节流架构**：Tier 0 本地确定性极速规则（`< 20ms`，`0` Token）、可选 **DecisionPlane** 高速决策路由、DOM/AX 语义强剪枝（`≤ 255` 交互节点）、历史视觉单帧滑动剥离（`ContextCompactor`）、Prompt Caching 与三档预算熔断（`Eco` / `Balanced` / `Performance`）。
+- **极简 5 页配置架构**：模型与路由 · 外观与浮窗 · 语音与交互 · 操控与扩展 · 安全与隐私；6 大前端窗口全面采用 `React.lazy` 按需懒加载，大幅降低常驻内存。
 
 ### 6. 原生级安全与隐私护栏
-- **密钥零明文落盘**：所有 API Key 仅保存在 macOS Keychain / Windows Credential Manager，绝不写入配置文件或日志。
+- **密钥零明文落盘（`credentials.vault`）**：默认采用跨平台权限隔离加密凭证库（Windows 原生 DPAPI `CryptProtectData` / macOS `0600` 设备绑定 AES-256-GCM，免系统密码弹窗打扰），同时保留可选系统原生钥匙串模式。
 - **256-bit 本地鉴权 IPC**：Agent Core Sidecar 严格仅绑定 `127.0.0.1`，通过父进程经 `stdin` 注入的一次性 256-bit Token 鉴权。
 - **防间接提示词注入**：所有外部网页、屏幕、文件与第三方 MCP 返回内容自动包裹在防逃逸的 `<untrusted_data>` 边界内。
 - **不可伪造原始参数审批**：写/删/执行命令等高危动作自动暂停，硬渲染真实路径、完整命令与目标域名，由用户明确点击 `Approve` / `Deny`。
@@ -84,10 +85,10 @@
 ```text
 ┌───────────────────────────────────────────────────────────────────────────┐
 │  桌面原生壳 (Tauri v2 + Rust + React 19)                                   │
-│  ├── 无底框 3D 表情灵体窗口 (Canvas3D / WebGL2, <1% CPU)                   │
-│  ├── 静默快捷指令窗 · 画中画虚拟小窗 · 深空黑曜设置中心                      │
-│  ├── 跨平台 Trait 隔离层 (platform/{macos,windows}/)                       │
-│  ├── 原生音频引擎 (cpal) · 系统钥匙串 · 按需 2×ESC 急停锁                   │
+│  ├── 无底框 3D 表情灵体 · 无界空间输出画布（React.lazy 按窗口拆包）         │
+│  ├── 静默快捷指令窗 · 画中画虚拟小窗 · 5 页深空黑曜设置中心                 │
+│  ├── 跨平台 Trait 隔离层 (platform/{macos,windows}/ 双端对等模块)           │
+│  ├── 原生音频 + 实时流式字幕 · 加密凭证库 · 按需 2×ESC 急停锁               │
 └───────────────────────────────┬───────────────────────────────────────────┘
                                 │ 127.0.0.1 HTTP/SSE (256-bit stdin 鉴权)
 ┌───────────────────────────────▼───────────────────────────────────────────┐

@@ -33,22 +33,23 @@ Instead of trapping AI inside another browser tab, HeyMoss floats as a lightweig
 ## Highlights
 
 ### 1. Frameless 3D Expressive Companion (`< 1% CPU`)
-- **Zero boxy chrome**: Floats directly on your desktop. Hover to reveal a minimal 5-icon micro dock; click to talk, drag with spring inertia, double-click for quick commands, or right-click to switch forms, mute, or lock privacy.
+- **Zero boxy chrome**: Floats directly on your desktop. Quick action dock stays hidden by default (configurable top/bottom in Settings); click to invoke, drag with spring inertia, double-click to switch voice/text, or right-click to switch forms, mute, or lock privacy.
 - **6 Distinct Live States**:
   | State | Visual Expression |
   | :--- | :--- |
   | **Idle** | Gentle breathing hover, natural blinking, autonomous gaze drift |
-  | **Listening** | Curious head tilt + live 3-band acoustic ripples driven by native Rust audio |
+  | **Listening** | Curious head tilt + full-bleed ambient waveform capsule driven by live native Rust audio |
   | **Thinking** | Glowing 4-point star eyes (`✦ ✦`) + 3D intersecting orbital ring |
   | **Acting** | Electric-cyan scanner visor + outer precision progress dial |
   | **Approval** | Warm amber rim light + alert eyes paired with raw parameter approval card |
   | **Privacy Locked / Sleep** | Dimmed matte state + peaceful closed eyes (`︶ ︶`) |
-- **5 Built-in Forms**: **Mist Wisp** *(default)*, **Obsidian Sprite**, **Celadon Spirit**, **Minimal Halo** *(silent corporate mode)*, and **Aurora Fluid** *(WebGL2)* — extensible via `@heymoss/orb-engine`.
+- **4 Built-in Forms**: **Mist Wisp** *(default)*, **Obsidian Sprite**, **Celadon Spirit**, and **Minimal Halo** *(silent corporate mode)* — extensible via `@heymoss/orb-engine`.
 
-### 2. Voice-First or Completely Silent — Your Call
-- **Native Rust Audio (`cpal`)**: Cross-platform CoreAudio (macOS) & WASAPI (Windows) capture with zero Python or browser permission hacks, millisecond barge-in interruption, and `Push-to-Talk` (`Alt + Space`) by default to prevent office misfires.
+### 2. Continuous Live Voice & Spatial Output Canvas
+- **Native Rust Audio (`cpal`) + Dual-OS Live Streaming STT**: Cross-platform CoreAudio (macOS `SFSpeechAudioBufferRecognitionRequest`) & WASAPI (Windows `System.Speech` live PCM stream) with zero Python runtime, **Smart Turn** pause segmentation, millisecond barge-in interruption, and **Continuous Live** mode by default (switchable to `Toggle` or `Push-to-Talk`).
+- **Frameless Ambient Spatial Stage**: Answers stream directly onto your desktop at 50fps with typewriter pacing (pill, frameless large canvas text, or translucent editorial sheet) — hover to reveal quick actions, pin, copy, or follow-up.
 - **Silent Multimodal Command Bar**: Press `Cmd/Ctrl + Shift + Space` to type instructions, paste/drop screenshots, and override routing per turn with `/host`, `/virtual`, or `/auto`.
-- **3 Output Modes**: `Smart Follow` *(voice in → voice out, text in → HUD out)*, `Voice First`, or `Silent HUD` *(100% quiet desktop bubble)*.
+- **3 Output Modes**: `Smart Follow` *(voice in → voice out, text in → silent canvas)*, `Voice First`, or `Silent HUD` *(100% quiet desktop output)*.
 
 ### 3. Hybrid Computer Control (`ExecutionRouter`)
 Choose how HeyMoss interacts with your machine—and switch anytime:
@@ -64,16 +65,16 @@ No vendor lock-in. Connect your preferred provider or run 100% locally:
 | **Global** | OpenAI, Anthropic Claude, Google Gemini, OpenRouter |
 | **China Direct** | DeepSeek, Qwen (DashScope), Zhipu GLM, Moonshot Kimi, SiliconFlow |
 | **Local (Keyless)** | Ollama (`http://127.0.0.1:11434/v1`) |
-| **Full Custom** | Selectable protocol (`OpenAI-compatible` / `Anthropic` / `Gemini`), custom `Base URL`, custom `Model ID`, optional API key |
+| **Full Custom** | Selectable protocol (`OpenAI Chat Completions` / `OpenAI Responses` / `Anthropic Messages` / `Google Interactions` / `Gemini`), custom `Base URL`, one-click `/models` discovery, optional API key |
 
-### 5. Obsidian Nebula Control Center & Token Cost Guard
+### 5. Obsidian Nebula 5-Tab Settings Center & Token Cost Guard
 ![HeyMoss — Obsidian Nebula Companion Studio & Hover Interactions](./assets/heymoss-obsidian-studio.jpg)
 
-- **Multi-Layer Token Optimization**: Tier-0 deterministic local rules (`< 20ms`, `0` tokens), optional **DecisionPlane** fast routing & firewall, pruned DOM snapshots (`≤ 255` interactive nodes), sliding single-frame visual history (`ContextCompactor`), Prompt Caching, and `LoopAndBudgetGuard` presets (`Eco` / `Balanced` / `Performance`).
-- **Live Companion Studio**: Preview all 4 primary forms and drag-test all 6 animated states right inside Settings.
+- **Multi-Layer Token Optimization**: Tier-0 deterministic local rules (`< 20ms`, `0` tokens), optional **DecisionPlane** fast routing & firewall, pruned DOM/AX snapshots (`≤ 255` interactive nodes), sliding single-frame visual history (`ContextCompactor`), Prompt Caching, and `LoopAndBudgetGuard` presets (`Eco` / `Balanced` / `Performance`).
+- **Streamlined 5-Tab Control Center**: Models & API Keys · Appearance & Companion · Voice & Interaction · Automation & Extensions · Security & Privacy — lazy-loaded per window via `React.lazy` for minimal resident footprint.
 
 ### 6. Security & Privacy by Design
-- **OS-Native Secret Storage**: API keys live exclusively in macOS Keychain / Windows Credential Manager—never written to plaintext config files or logs.
+- **Zero-Plaintext Encrypted Vault (`credentials.vault`)**: API keys are stored encrypted at rest via Windows native DPAPI (`CryptProtectData`) or macOS `0600` device-bound AES-256-GCM (zero intrusive OS keychain prompts), with optional native OS Keychain mode.
 - **256-bit Authenticated Local IPC**: The Agent Core sidecar binds strictly to `127.0.0.1` and verifies a one-time 256-bit session token injected over `stdin`.
 - **Prompt Injection Defense**: All external webpage, screen, file, and third-party MCP content is wrapped inside escaped `<untrusted_data>` boundaries.
 - **Unforgeable Approval Cards**: Mutating or high-risk actions pause execution and display the exact raw mechanical parameters (file paths, commands, domains) for explicit `Approve` / `Deny`.
@@ -86,10 +87,10 @@ No vendor lock-in. Connect your preferred provider or run 100% locally:
 ```text
 ┌───────────────────────────────────────────────────────────────────────────┐
 │  Desktop Shell (Tauri v2 + Rust + React 19)                               │
-│  ├── Frameless 3D Companion Window (Canvas3D / WebGL2, <1% CPU)           │
-│  ├── Silent Command Bar · Virtual Browser PiP · Obsidian Settings         │
-│  ├── Platform Trait Layer (platform/{macos,windows}/)                     │
-│  ├── Native Audio Engine (cpal) · OS Keychain · On-Demand 2×ESC KillSwitch│
+│  ├── Frameless 3D Companion · Ambient Spatial Canvas (React.lazy split)  │
+│  ├── Silent Command Bar · Virtual Browser PiP · 5-Tab Obsidian Settings   │
+│  ├── Platform Trait Layer (platform/{macos,windows}/ parity modules)      │
+│  ├── Native Audio + Live STT · Encrypted Vault · On-Demand 2×ESC Lock     │
 └───────────────────────────────┬───────────────────────────────────────────┘
                                 │ 127.0.0.1 HTTP/SSE (256-bit stdin token)
 ┌───────────────────────────────▼───────────────────────────────────────────┐
