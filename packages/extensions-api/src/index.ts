@@ -39,7 +39,7 @@ export interface RemoteSandboxDriver {
 export interface ThemeCatalogItem {
   id: string;
   name: string;
-  rendererType: "webgl2" | "canvas2d" | "rive";
+  rendererType: "webgl2" | "canvas2d" | "rive" | "svg" | "lottie";
   downloadUrl: string;
   sha256: string;
 }

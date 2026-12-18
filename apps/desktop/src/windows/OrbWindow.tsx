@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { createDefaultOrbRegistry } from "@heymoss/orb-engine";
+import { getSharedOrbRegistry } from "@heymoss/orb-engine";
 import {
   classifySteeringIntent,
   classifySystemNoticeKind,
@@ -63,7 +63,7 @@ export function OrbWindow(): React.ReactElement {
     () => (import.meta.env.DEV ? resolveOrbPreviewDemo() : null),
     [],
   );
-  const registry = useMemo(() => createDefaultOrbRegistry(), []);
+  const registry = useMemo(() => getSharedOrbRegistry(), []);
   const micRef = useRef<RealtimeMicCapture | null>(null);
   const ttsRef = useRef<StreamingSpeechPlayer | null>(null);
 

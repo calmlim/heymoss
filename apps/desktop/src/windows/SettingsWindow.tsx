@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createDefaultOrbRegistry } from "@heymoss/orb-engine";
+import { getSharedOrbRegistry } from "@heymoss/orb-engine";
 import {
   createBudgetPolicyForPreset,
   createDefaultConfig,
@@ -86,7 +86,7 @@ function resolveInitialTab(): SettingsTab {
 }
 
 export function SettingsWindow(): React.ReactElement {
-  const registry = useMemo(() => createDefaultOrbRegistry(), []);
+  const registry = useMemo(() => getSharedOrbRegistry(), []);
   const themes = useMemo(() => registry.list(), [registry]);
 
   const [tab, setTab] = useState<SettingsTab>(() => resolveInitialTab());

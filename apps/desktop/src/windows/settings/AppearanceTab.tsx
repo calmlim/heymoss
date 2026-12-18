@@ -1,7 +1,7 @@
 import React from "react";
 import type { AppLanguage } from "@heymoss/shared";
 import { CompanionCanvas } from "../../components/CompanionCanvas";
-import { PRIMARY_COMPANION_FORMS, type AppearanceTabProps } from "./types";
+import type { AppearanceTabProps } from "./types";
 
 export function AppearanceTab({
   config,
@@ -29,14 +29,14 @@ export function AppearanceTab({
             <div>
               <div className="section-heading">{msg.companion.formSection}</div>
               <div className="companion-form-grid">
-                {PRIMARY_COMPANION_FORMS.map((formId) => {
-                  const meta = themes.find((t) => t.id === formId);
-                  if (!meta) return null;
+                {themes.map((meta) => {
+                  const formId = meta.id;
                   const selected = config.orbThemeId === formId;
                   return (
                     <button
                       key={formId}
                       type="button"
+                      title={meta.description}
                       className={`companion-form-card ${selected ? "selected" : ""}`}
                       onClick={() =>
                         void persistConfig(

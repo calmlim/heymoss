@@ -27,13 +27,6 @@ export type SettingsTab =
   | "automation"
   | "security";
 
-export const PRIMARY_COMPANION_FORMS = [
-  "mist-wisp",
-  "obsidian-sprite",
-  "celadon-spirit",
-  "minimal-halo",
-] as const;
-
 export const STT_LANGUAGE_OPTIONS: Array<[string, string]> =
   SUPPORTED_LOCALES.map((loc) => [loc.code, `${loc.nativeLabel} (${loc.code})`]);
 

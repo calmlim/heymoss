@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from "react";
-import { createDefaultOrbRegistry } from "@heymoss/orb-engine";
+import { getSharedOrbRegistry } from "@heymoss/orb-engine";
 import type { OrbState } from "@heymoss/shared";
 
 interface CompanionCanvasProps {
@@ -34,7 +34,7 @@ export function CompanionCanvas({
   animateMode = "always",
   className,
 }: CompanionCanvasProps): React.ReactElement {
-  const registry = useMemo(() => createDefaultOrbRegistry(), []);
+  const registry = useMemo(() => getSharedOrbRegistry(), []);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const pointerRef = useRef<[number, number]>([0, 0]);
   const dragRef = useRef<[number, number]>([0, 0]);
