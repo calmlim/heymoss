@@ -1,0 +1,357 @@
+import { API_NAME_TO_CANONICAL } from "./toolSpecs.js";
+
+export interface PlannedAction {
+  tool: string;
+  params: Record<string, unknown>;
+  callId?: string;
+  apiToolName?: string;
+}
+
+export const MAX_BATCH_ACTIONS = 4;
+
+
+export function canonicalizeToolName(rawName: string): string {
+  const cleaned = rawName.trim();
+  const mapped = API_NAME_TO_CANONICAL[cleaned];
+  if (mapped) return mapped;
+  return cleaned;
+}
+
+/**
+ * Self-heals common model parameter naming drift (e.g. `name` instead of `appName`,
+ * `shortcut: "cmd+n"` instead of `{ modifiers: ["cmd"], key: "n" }`).
+ */
+export function normalizeActionParams(
+  canonicalTool: string,
+  rawParams: Record<string, unknown>,
+): Record<string, unknown> {
+  const p: Record<string, unknown> = { ...rawParams };
+
+  if (canonicalTool === "desktop.open_url") {
+    if (typeof p["url"] !== "string" || !p["url"].trim()) {
+      const alias = p["href"] ?? p["link"] ?? p["uri"] ?? p["website"];
+      if (typeof alias === "string" && alias.trim()) {
+        p["url"] = alias.trim();
+      }
+    }
+    if (typeof p["url"] === "string") {
+      const rawUrl = p["url"].trim();
+      if (rawUrl && !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawUrl) && rawUrl.includes(".")) {
+        p["url"] = `https://${rawUrl}`;
+      } else {
+        p["url"] = rawUrl;
+      }
+    }
+    if (typeof p["appName"] !== "string" || !p["appName"].trim()) {
+      const alias = p["browser"] ?? p["app"] ?? p["application"] ?? p["targetApp"] ?? p["name"];
+      if (typeof alias === "string" && alias.trim()) {
+        p["appName"] = alias.trim();
+      }
+    }
+  } else if (
+    canonicalTool === "desktop.launch_app" ||
+    canonicalTool === "desktop.focus_app" ||
+    canonicalTool === "desktop.inspect_ui"
+  ) {
+    if (typeof p["appName"] !== "string" || !p["appName"].trim()) {
+      const alias =
+        p["name"] ?? p["app"] ?? p["application"] ?? p["targetApp"] ?? p["target"];
+      if (typeof alias === "string" && alias.trim()) {
+        p["appName"] = alias.trim();
+      }
+    }
+  } else if (canonicalTool === "desktop.type") {
+    if (typeof p["text"] !== "string" || p["text"].length === 0) {
+      const alias = p["content"] ?? p["value"] ?? p["input"] ?? p["message"];
+      if (typeof alias === "string" && alias.length > 0) {
+        p["text"] = alias;
+      }
+    }
+    if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {
+      p["targetApp"] = p["appName"];
+    }
+  } else if (canonicalTool === "desktop.hotkey") {
+    if (typeof p["shortcut"] === "string" && !p["key"]) {
+      const parts = p["shortcut"]
+        .split("+")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parts.length > 0) {
+        p["key"] = parts[parts.length - 1];
+        p["modifiers"] = parts.slice(0, -1);
+      }
+    } else if (Array.isArray(p["keys"]) && !p["key"]) {
+      const parts = (p["keys"] as unknown[])
+        .map((s) => String(s).trim())
+        .filter(Boolean);
+      if (parts.length > 0) {
+        p["key"] = parts[parts.length - 1];
+        p["modifiers"] = parts.slice(0, -1);
+      }
+    }
+    if (!Array.isArray(p["modifiers"])) {
+      p["modifiers"] =
+        typeof p["modifiers"] === "string" && p["modifiers"].trim()
+          ? p["modifiers"]
+              .split("+")
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [];
+    }
+    if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {
+      p["targetApp"] = p["appName"];
+    }
+  } else if (canonicalTool === "desktop.click") {
+    if (typeof p["nx"] !== "number" && typeof p["x"] === "number") {
+      p["nx"] = p["x"];
+    }
+    if (typeof p["ny"] !== "number" && typeof p["y"] === "number") {
+      p["ny"] = p["y"];
+    }
+    if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {
+      p["targetApp"] = p["appName"];
+    }
+    if (typeof p["displayId"] !== "string" && typeof p["display_id"] === "string") {
+      p["displayId"] = p["display_id"];
+    }
+  } else if (canonicalTool === "desktop.scroll") {
+    if (typeof p["deltaY"] !== "number" && typeof p["amount"] === "number") {
+      p["deltaY"] = p["amount"];
+    }
+    if (typeof p["displayId"] !== "string" && typeof p["display_id"] === "string") {
+      p["displayId"] = p["display_id"];
+    }
+  } else if (canonicalTool === "desktop.screenshot") {
+    if (typeof p["displayId"] !== "string" && typeof p["display_id"] === "string") {
+      p["displayId"] = p["display_id"];
+    }
+    if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {
+      p["targetApp"] = p["appName"];
+    }
+  } else if (canonicalTool === "desktop.media_control") {
+    if (typeof p["mediaAction"] !== "string" || !p["mediaAction"].trim()) {
+      const alias = p["action"] ?? p["command"] ?? p["cmd"] ?? p["key"];
+      if (typeof alias === "string" && alias.trim()) {
+        p["mediaAction"] = alias.trim();
+      }
+    }
+  } else if (canonicalTool === "desktop.wait") {
+    if (typeof p["durationMs"] !== "number") {
+      if (typeof p["ms"] === "number") p["durationMs"] = p["ms"];
+      else if (typeof p["milliseconds"] === "number") p["durationMs"] = p["milliseconds"];
+      else if (typeof p["seconds"] === "number") p["durationMs"] = Math.round(p["seconds"] * 1000);
+      else p["durationMs"] = 800;
+    }
+  } else if (canonicalTool === "desktop.clipboard_write") {
+    if (typeof p["text"] !== "string" || p["text"].length === 0) {
+      const alias = p["content"] ?? p["value"];
+      if (typeof alias === "string") p["text"] = alias;
+    }
+  } else if (
+    canonicalTool === "desktop.list_apps" ||
+    canonicalTool === "desktop.ocr_screen"
+  ) {
+    if (typeof p["query"] !== "string") {
+      const alias = p["keyword"] ?? p["search"] ?? p["filter"];
+      if (typeof alias === "string" && alias.trim()) p["query"] = alias.trim();
+    }
+    if (typeof p["displayId"] !== "string" && typeof p["display_id"] === "string") {
+      p["displayId"] = p["display_id"];
+    }
+    if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {
+      p["targetApp"] = p["appName"];
+    }
+  } else if (canonicalTool === "browser.press_key") {
+    if (typeof p["key"] !== "string" || !p["key"].trim()) {
+      const alias = p["keyName"] ?? p["shortcut"];
+      if (typeof alias === "string" && alias.trim()) p["key"] = alias.trim();
+    }
+  } else if (canonicalTool === "hud.present") {
+    if (typeof p["content"] !== "string" || !p["content"].trim()) {
+      const alias = p["text"] ?? p["message"] ?? p["markdown"] ?? p["body"];
+      if (typeof alias === "string" && alias.trim()) p["content"] = alias.trim();
+    }
+  }
+
+  return p;
+}
+
+function parseLooseParamValue(raw: string, forceString: boolean): unknown {
+  const trimmed = raw.trim();
+  if (forceString) return trimmed;
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]")) ||
+    trimmed === "true" ||
+    trimmed === "false" ||
+    trimmed === "null" ||
+    /^-?\d+(\.\d+)?$/.test(trimmed)
+  ) {
+    try {
+      return JSON.parse(trimmed) as unknown;
+    } catch {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
+
+function normalizeParsedActionItem(item: unknown): PlannedAction | null {
+  if (!item || typeof item !== "object") return null;
+  const rec = item as {
+    tool?: unknown;
+    name?: unknown;
+    params?: unknown;
+    arguments?: unknown;
+  };
+  const rawName = typeof rec.tool === "string" ? rec.tool : rec.name;
+  if (typeof rawName !== "string" || !rawName.trim()) return null;
+
+  let rawParams = rec.params ?? rec.arguments;
+  if (typeof rawParams === "string") {
+    try {
+      rawParams = JSON.parse(rawParams) as unknown;
+    } catch {
+      rawParams = {};
+    }
+  }
+  const canonical = canonicalizeToolName(rawName);
+  const rawObj =
+    rawParams && typeof rawParams === "object" && !Array.isArray(rawParams)
+      ? (rawParams as Record<string, unknown>)
+      : {};
+  return {
+    tool: canonical,
+    params: normalizeActionParams(canonical, rawObj),
+  };
+}
+
+function parseDsmlActions(rawText: string): PlannedAction[] {
+  const invokeRegex =
+    /<[｜|]+\s*DSML\s*[｜|]+\s*invoke\s+name=["']([^"']+)["'][^>]*>([\s\S]*?)<\/[｜|]+\s*DSML\s*[｜|]+\s*invoke\s*>/gi;
+  const paramRegex =
+    /<[｜|]+\s*DSML\s*[｜|]+\s*parameter\s+name=["']([^"']+)["']([^>]*)>([\s\S]*?)<\/[｜|]+\s*DSML\s*[｜|]+\s*parameter\s*>/gi;
+
+  const actions: PlannedAction[] = [];
+  for (const inv of rawText.matchAll(invokeRegex)) {
+    if (actions.length >= MAX_BATCH_ACTIONS) break;
+    const rawToolName = (inv[1] ?? "").trim();
+    const body = inv[2] ?? "";
+    if (!rawToolName) continue;
+
+    const collected: Record<string, unknown> = {};
+    let paramCount = 0;
+    for (const pm of body.matchAll(paramRegex)) {
+      const pName = (pm[1] ?? "").trim();
+      const attrs = pm[2] ?? "";
+      const pValRaw = pm[3] ?? "";
+      if (!pName) continue;
+      paramCount += 1;
+      const isExplicitString = /string\s*=\s*["']true["']/i.test(attrs);
+      collected[pName] = parseLooseParamValue(pValRaw, isExplicitString);
+    }
+
+    let finalParams = collected;
+    if (paramCount === 1) {
+      const wrapped = collected["params"] ?? collected["arguments"];
+      if (wrapped && typeof wrapped === "object" && !Array.isArray(wrapped)) {
+        finalParams = wrapped as Record<string, unknown>;
+      }
+    }
+
+    const canonical = canonicalizeToolName(rawToolName);
+    actions.push({
+      tool: canonical,
+      params: normalizeActionParams(canonical, finalParams),
+    });
+  }
+  return actions;
+}
+
+function parseXmlToolCalls(rawText: string): PlannedAction[] {
+  const regex = /<tool_call>([\s\S]*?)<\/tool_call>/gi;
+  const actions: PlannedAction[] = [];
+  for (const match of rawText.matchAll(regex)) {
+    if (actions.length >= MAX_BATCH_ACTIONS) break;
+    try {
+      const parsed = JSON.parse((match[1] ?? "").trim()) as unknown;
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      for (const it of items) {
+        if (actions.length >= MAX_BATCH_ACTIONS) break;
+        const norm = normalizeParsedActionItem(it);
+        if (norm) actions.push(norm);
+      }
+    } catch {
+      // ignore malformed block
+    }
+  }
+  return actions;
+}
+
+/**
+ * Fallback parser for models that emit direct tool-named XML tags such as
+ * `<desktop.launch_app>{"name":"Notes","activate":true}</desktop.launch_app>`
+ * or `<desktop_launch_app>{"appName":"Notes"}</desktop_launch_app>`.
+ */
+function parseDirectToolTagActions(rawText: string): PlannedAction[] {
+  const regex =
+    /<((?:desktop|browser|fs|shell|hud|mcp)[._][a-z0-9_.-]+)\s*>([\s\S]*?)<\/\1\s*>/gi;
+  const actions: PlannedAction[] = [];
+  for (const match of rawText.matchAll(regex)) {
+    if (actions.length >= MAX_BATCH_ACTIONS) break;
+    const rawTool = (match[1] ?? "").trim();
+    const inner = (match[2] ?? "").trim();
+    const canonical = canonicalizeToolName(rawTool);
+    let params: Record<string, unknown> = {};
+    if (inner.length > 0) {
+      try {
+        const parsed = JSON.parse(inner) as unknown;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          params = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // tolerate empty or non-JSON body
+      }
+    }
+    actions.push({
+      tool: canonical,
+      params: normalizeActionParams(canonical, params),
+    });
+  }
+  return actions;
+}
+
+export function parsePlannedActions(rawText: string): PlannedAction[] {
+  // 1. Primary HeyMoss action block: <heymoss_actions>[...]</heymoss_actions>
+  const match = rawText.match(/<heymoss_actions>([\s\S]*?)<\/heymoss_actions>/i);
+  if (match?.[1]) {
+    try {
+      const parsed = JSON.parse(match[1].trim()) as unknown;
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      const actions: PlannedAction[] = [];
+      for (const item of items.slice(0, MAX_BATCH_ACTIONS)) {
+        const norm = normalizeParsedActionItem(item);
+        if (norm) actions.push(norm);
+      }
+      if (actions.length > 0) return actions;
+    } catch {
+      // Fall through to alternative parsers
+    }
+  }
+
+  // 2. DeepSeek native DSML tool call blocks (<｜DSML｜invoke ...>)
+  const dsmlActions = parseDsmlActions(rawText);
+  if (dsmlActions.length > 0) {
+    return dsmlActions;
+  }
+
+  // 3. Common open-model <tool_call>{...}</tool_call> blocks
+  const xmlActions = parseXmlToolCalls(rawText);
+  if (xmlActions.length > 0) {
+    return xmlActions;
+  }
+
+  // 4. Direct tool-named XML blocks (<desktop.launch_app>{...}</desktop.launch_app>)
+  return parseDirectToolTagActions(rawText);
+}
+
