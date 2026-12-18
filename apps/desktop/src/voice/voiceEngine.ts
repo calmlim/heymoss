@@ -1,5 +1,6 @@
 import {
   SentenceChunker,
+  isLikelySttHallucination,
   type VoiceEngineConfig,
 } from "@heymoss/shared";
 import {
@@ -210,6 +211,7 @@ export class StreamingSpeechPlayer {
 
 export interface MicSessionCallbacks {
   onSpeechStart?: () => void;
+  onQuietHide?: () => void;
   onInterimTranscript?: (text: string) => void;
   onFinalTranscript: (text: string) => void;
   onBargeIn?: () => void;
@@ -253,6 +255,8 @@ export class RealtimeMicCapture {
   private silenceMs = 0;
   private idleNoSpeechMs = 0;
   private idleTimeoutMs = 9000;
+  private quietHideAfterMs = 0;
+  private quietHideFired = false;
   private hasHeardSpeech = false;
   private lastSampleTs = 0;
 
@@ -266,7 +270,12 @@ export class RealtimeMicCapture {
 
   async start(
     voiceConfig: VoiceEngineConfig,
-    options: { autoStopOnSilence: boolean; idleTimeoutMs?: number },
+    options: {
+      autoStopOnSilence: boolean;
+      gated?: boolean;
+      idleTimeoutMs?: number;
+      quietHideAfterMs?: number;
+    },
     callbacks: MicSessionCallbacks,
   ): Promise<void> {
     if (this.active) return;
@@ -281,6 +290,8 @@ export class RealtimeMicCapture {
     this.silenceMs = 0;
     this.idleNoSpeechMs = 0;
     this.idleTimeoutMs = options.idleTimeoutMs ?? 9000;
+    this.quietHideAfterMs = options.quietHideAfterMs ?? 0;
+    this.quietHideFired = false;
     this.hasHeardSpeech = false;
     this.latestInterimText = "";
     this.lastInterimChangeTs = 0;
@@ -306,6 +317,7 @@ export class RealtimeMicCapture {
           if (!clean) return;
           if (!this.hasHeardSpeech) {
             this.hasHeardSpeech = true;
+            this.quietHideFired = false;
             this.activeCallbacks?.onSpeechStart?.();
           }
           if (clean !== this.latestInterimText) {
@@ -316,7 +328,8 @@ export class RealtimeMicCapture {
             this.activeCallbacks?.onInterimTranscript?.(clean);
           }
         });
-        await startNativeMic();
+        const useGated = options.gated ?? options.autoStopOnSilence;
+        await startNativeMic(useGated);
         return;
       } catch (err) {
         this.cleanupNativeListener();
@@ -534,7 +547,15 @@ export class RealtimeMicCapture {
         }
       } else if (options.autoStopOnSilence) {
         this.idleNoSpeechMs += dt;
-        if (this.idleNoSpeechMs >= this.idleTimeoutMs) {
+        if (
+          this.quietHideAfterMs > 0 &&
+          !this.quietHideFired &&
+          this.idleNoSpeechMs >= this.quietHideAfterMs
+        ) {
+          this.quietHideFired = true;
+          this.activeCallbacks?.onQuietHide?.();
+        }
+        if (this.idleTimeoutMs > 0 && this.idleNoSpeechMs >= this.idleTimeoutMs) {
           const cb = this.activeCallbacks;
           this.cancel();
           if (cb?.onIdleTimeout) {
@@ -633,11 +654,20 @@ export class RealtimeMicCapture {
           const isNativeSystem = voiceConfig?.sttMode !== "openai_compatible";
           if (isNativeSystem && liveText.length > 0) {
             this.transcribing = false;
-            callbacks?.onFinalTranscript(liveText);
+            if (isLikelySttHallucination(liveText)) {
+              callbacks?.onInfo?.("");
+            } else {
+              callbacks?.onFinalTranscript(liveText);
+            }
             return;
           }
 
-          if (!rec.wavBase64 || rec.durationMs < 250) {
+          // Local zero-token short-noise rejection: drop clicks/coughs (<260ms voiced) before calling STT
+          const tooShortNoise =
+            !rec.wavBase64 ||
+            rec.durationMs < 250 ||
+            (typeof rec.voicedMs === "number" && rec.voicedMs < 260);
+          if (tooShortNoise) {
             this.transcribing = false;
             callbacks?.onInfo?.("");
             return;
@@ -649,10 +679,10 @@ export class RealtimeMicCapture {
           if (myGen !== this.sessionGen) return;
           this.transcribing = false;
           const clean = result.text?.trim() ?? "";
-          if (clean) {
+          if (clean && !isLikelySttHallucination(clean)) {
             callbacks?.onFinalTranscript(clean);
           } else {
-            callbacks?.onInfo?.("未识别到有效语音内容，请靠近麦克风再试一次。");
+            callbacks?.onInfo?.("");
           }
         } catch (err) {
           if (myGen !== this.sessionGen) return;

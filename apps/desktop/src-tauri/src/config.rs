@@ -41,6 +41,20 @@ pub struct ModelRoutingConfig {
     pub decision_model: String,
 }
 
+fn default_startup_mode() -> String {
+    "standby".into()
+}
+
+fn default_wake_words() -> Vec<String> {
+    vec![
+        "HeyMoss".into(),
+        "小墨".into(),
+        "黑墨".into(),
+        "墨斯".into(),
+        "moss".into(),
+    ]
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceEngineConfig {
@@ -58,6 +72,12 @@ pub struct VoiceEngineConfig {
     pub vad_silence_ms: u32,
     pub vad_energy_threshold: f64,
     pub enable_barge_in: bool,
+    #[serde(default = "default_startup_mode")]
+    pub startup_mode: String,
+    #[serde(default)]
+    pub require_wake_word: bool,
+    #[serde(default = "default_wake_words")]
+    pub wake_words: Vec<String>,
 }
 
 impl Default for VoiceEngineConfig {
@@ -75,6 +95,9 @@ impl Default for VoiceEngineConfig {
             vad_silence_ms: 900,
             vad_energy_threshold: 0.035,
             enable_barge_in: true,
+            startup_mode: default_startup_mode(),
+            require_wake_word: false,
+            wake_words: default_wake_words(),
         }
     }
 }

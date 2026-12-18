@@ -6,15 +6,18 @@ import {
   classifySystemNoticeKind,
   createDefaultConfig,
   isVoiceSessionEndPhrase,
+  matchWakeWordCommand,
   type ChatStreamEvent,
   type HeyMossConfig,
   type OrbState,
+  type StartupListeningMode,
   type SystemNoticeKind,
 } from "@heymoss/shared";
 import { StopSquareIcon } from "../components/Icons";
 import type { LiveVoiceAudioSample } from "../components/LiveVoiceWaveform";
 import { getMessages, resolveLocale } from "../i18n";
 import {
+  getRuntimeBootstrap,
   hideDesktopWindow,
   isTauriRuntime,
   launchLocalApp,
@@ -116,6 +119,7 @@ export function OrbWindow(): React.ReactElement {
   const [traceExpanded, setTraceExpanded] = useState(false);
   const [dockHovered, setDockHovered] = useState(false);
   const [idleAsleep, setIdleAsleep] = useState(false);
+  const [ambientQuietArmed, setAmbientQuietArmed] = useState(false);
   const [popoverPlacement, setPopoverPlacement] = useState<"above" | "below">(
     "above",
   );
@@ -160,6 +164,9 @@ export function OrbWindow(): React.ReactElement {
   const idleAsleepRef = useRef<boolean>(idleAsleep);
   idleAsleepRef.current = idleAsleep;
 
+  const ambientQuietArmedRef = useRef<boolean>(ambientQuietArmed);
+  ambientQuietArmedRef.current = ambientQuietArmed;
+
   const configRef = useRef<HeyMossConfig>(config);
   configRef.current = config;
 
@@ -180,8 +187,15 @@ export function OrbWindow(): React.ReactElement {
   const noticeTimerRef = useRef<number | null>(null);
   const singleClickTimerRef = useRef<number | null>(null);
   const lastSpokenPromptRef = useRef<string>("");
+  const wakeWordActiveUntilRef = useRef<number>(0);
+  const userPausedAutoListenRef = useRef<boolean>(false);
+  const prevStartupModeRef = useRef<StartupListeningMode>("standby");
   const startVoiceListeningRef = useRef<
-    ((source?: "click" | "hotkey_hold" | "live_resume") => Promise<void>) | null
+    | ((
+        source?: "click" | "hotkey_hold" | "live_resume" | "auto_startup",
+        opts?: { quietStart?: boolean },
+      ) => Promise<void>)
+    | null
   >(null);
   const liveAudioSampleRef = useRef<LiveVoiceAudioSample>({
     amplitude: previewDemo === "voice_live" ? 0.56 : 0.16,
@@ -198,6 +212,8 @@ export function OrbWindow(): React.ReactElement {
   const hasQuickDock = quickDockPlacement !== "hidden";
 
   const isListeningNow = orbState === "listening";
+  const showListeningCapsule =
+    isListeningNow && (!ambientQuietArmed || Boolean(liveSpeechText.trim()));
   const hasActionableNotice = Boolean(systemNotice && !systemNotice.transient);
   const hasTransientNotice = Boolean(systemNotice && systemNotice.transient);
 
@@ -205,7 +221,7 @@ export function OrbWindow(): React.ReactElement {
     ? "menu"
     : traceExpanded || hasActionableNotice
       ? "hud"
-      : isListeningNow || processLine || hasTransientNotice
+      : showListeningCapsule || processLine || hasTransientNotice
         ? "capsule"
         : "none";
 
@@ -356,10 +372,14 @@ export function OrbWindow(): React.ReactElement {
   );
 
   const scheduleLiveVoiceResume = useCallback(
-    (delayMs = 340) => {
+    (delayMs = 340, quietStart = false) => {
       clearResumeTimer();
       if (!liveVoiceSessionRef.current) return;
-      if (configRef.current.micTriggerMode !== "continuous") return;
+      const canAutoResume =
+        configRef.current.micTriggerMode === "continuous" ||
+        (configRef.current.voiceEngine.startupMode === "auto_listen" &&
+          !userPausedAutoListenRef.current);
+      if (!canAutoResume) return;
       if (orbStateRef.current === "privacy_locked") return;
       if (isTaskBusyRef.current) return;
       if (micRef.current?.isActive() || micRef.current?.isTranscribing()) return;
@@ -375,7 +395,7 @@ export function OrbWindow(): React.ReactElement {
           return;
         }
         if (ttsRef.current?.isSpeaking()) return;
-        void startVoiceListeningRef.current?.("live_resume");
+        void startVoiceListeningRef.current?.("live_resume", { quietStart });
       }, delayMs);
     },
     [clearResumeTimer],
@@ -384,8 +404,10 @@ export function OrbWindow(): React.ReactElement {
   const endLiveVoiceSession = useCallback(
     (noticeText?: string) => {
       clearResumeTimer();
+      userPausedAutoListenRef.current = true;
       liveVoiceSessionRef.current = false;
       setLiveVoiceSession(false);
+      setAmbientQuietArmed(false);
       steeringSessionRef.current = false;
       setLiveSpeechText("");
       micRef.current?.cancel();
@@ -409,8 +431,10 @@ export function OrbWindow(): React.ReactElement {
 
   const cancelVoiceListening = useCallback(() => {
     clearResumeTimer();
+    userPausedAutoListenRef.current = true;
     liveVoiceSessionRef.current = false;
     setLiveVoiceSession(false);
+    setAmbientQuietArmed(false);
     steeringSessionRef.current = false;
     setLiveSpeechText("");
     micRef.current?.cancel();
@@ -423,16 +447,26 @@ export function OrbWindow(): React.ReactElement {
   }, [clearResumeTimer]);
 
   const startVoiceListening = useCallback(
-    async (source: "click" | "hotkey_hold" | "live_resume" = "click") => {
-      wakeCompanion();
+    async (
+      source: "click" | "hotkey_hold" | "live_resume" | "auto_startup" = "click",
+      opts?: { quietStart?: boolean },
+    ) => {
+      if (source === "auto_startup" && userPausedAutoListenRef.current) {
+        return;
+      }
+      if (source !== "auto_startup") {
+        wakeCompanion();
+      }
       clearResumeTimer();
       const t = msgRef.current.orb;
       if (orbStateRef.current === "privacy_locked") {
-        presentSystemNotice(t.privacyLockedBody, {
-          kind: "info",
-          tone: "amber",
-          transient: true,
-        });
+        if (source !== "auto_startup") {
+          presentSystemNotice(t.privacyLockedBody, {
+            kind: "info",
+            tone: "amber",
+            transient: true,
+          });
+        }
         return;
       }
 
@@ -440,18 +474,45 @@ export function OrbWindow(): React.ReactElement {
       const tts = ttsRef.current;
       if (!mic || !tts) return;
 
-      // Mutually exclusive with text command bar & prior notices
-      void hideDesktopWindow("command-bar");
-      dismissSystemNotice();
+      if (source === "click" || source === "hotkey_hold") {
+        userPausedAutoListenRef.current = false;
+        wakeWordActiveUntilRef.current = Date.now() + 30_000;
+      }
+
+      if (
+        mic.isActive() &&
+        ambientQuietArmedRef.current &&
+        !liveSpeechTextRef.current.trim() &&
+        source !== "auto_startup"
+      ) {
+        void hideDesktopWindow("command-bar");
+        dismissSystemNotice();
+        setAmbientQuietArmed(false);
+        playMicStartCue(configRef.current.outputMode === "silent_hud");
+        return;
+      }
+
+      // Mutually exclusive with text command bar & prior notices on explicit invocation
+      if (source !== "auto_startup") {
+        void hideDesktopWindow("command-bar");
+        if (!opts?.quietStart) {
+          dismissSystemNotice();
+        }
+      }
 
       const cfg = configRef.current;
       if (tts.isSpeaking()) {
         tts.stop();
       }
 
+      const isAmbientAutoListen =
+        cfg.voiceEngine.startupMode === "auto_listen" &&
+        source !== "hotkey_hold" &&
+        !userPausedAutoListenRef.current;
       const enterContinuous =
-        cfg.micTriggerMode === "continuous" && source !== "hotkey_hold";
-      if (source !== "live_resume") {
+        isAmbientAutoListen ||
+        (cfg.micTriggerMode === "continuous" && source !== "hotkey_hold");
+      if (source !== "live_resume" && source !== "auto_startup") {
         consecutiveEmptyVoiceRef.current = 0;
       }
       if (enterContinuous) {
@@ -465,8 +526,14 @@ export function OrbWindow(): React.ReactElement {
       const autoStop =
         source === "click" ||
         source === "live_resume" ||
+        source === "auto_startup" ||
         cfg.micTriggerMode !== "push_to_talk";
       activeAutoStopRef.current = autoStop;
+
+      const startQuiet =
+        source === "auto_startup" ||
+        Boolean(opts?.quietStart && isAmbientAutoListen);
+      setAmbientQuietArmed(startQuiet);
 
       const busyNow = isTaskBusyRef.current;
       steeringSessionRef.current = busyNow;
@@ -476,7 +543,7 @@ export function OrbWindow(): React.ReactElement {
       setLiveSpeechText("");
       // Keep listening capsule clean: ambient full-bleed waveform backdrop with zero verbose placeholder text
       setProcessLine("");
-      if (source !== "live_resume") {
+      if (source !== "live_resume" && source !== "auto_startup") {
         playMicStartCue(cfg.outputMode === "silent_hud");
       }
 
@@ -484,27 +551,89 @@ export function OrbWindow(): React.ReactElement {
         cfg.voiceEngine,
         {
           autoStopOnSilence: autoStop,
-          idleTimeoutMs: enterContinuous ? 25_000 : 9_000,
+          gated: source !== "hotkey_hold",
+          idleTimeoutMs: isAmbientAutoListen
+            ? 0
+            : enterContinuous
+              ? 25_000
+              : 9_000,
+          quietHideAfterMs: isAmbientAutoListen ? 4_500 : 0,
         },
         {
           onSpeechStart: () => {
-            // Live interim text will appear directly over the ambient waveform backdrop
+            setAmbientQuietArmed(false);
+            wakeCompanion();
+          },
+          onQuietHide: () => {
+            if (
+              configRef.current.voiceEngine.startupMode === "auto_listen" &&
+              !userPausedAutoListenRef.current
+            ) {
+              setAmbientQuietArmed(true);
+            }
           },
           onInterimTranscript: (interim) => {
+            setAmbientQuietArmed(false);
             if (interim.includes("识别中") || interim.includes("转写中")) {
               playMicStopCue(configRef.current.outputMode === "silent_hud");
             }
             setLiveSpeechText(interim);
             setProcessLine(`🎤 ${interim}`);
           },
-          onFinalTranscript: (finalText) => {
+          onFinalTranscript: (rawFinalText) => {
             consecutiveEmptyVoiceRef.current = 0;
             const curT = msgRef.current.orb;
+            const curCfg = configRef.current;
             const wasSteering =
               steeringSessionRef.current || isTaskBusyRef.current;
             steeringSessionRef.current = false;
             lastTurnChannelRef.current = "voice";
             setLiveSpeechText("");
+
+            const ambientActive =
+              curCfg.voiceEngine.startupMode === "auto_listen" &&
+              !userPausedAutoListenRef.current;
+            const needsWakeWordGate =
+              ambientActive &&
+              curCfg.voiceEngine.requireWakeWord &&
+              !wasSteering &&
+              Date.now() > wakeWordActiveUntilRef.current;
+
+            let finalText = rawFinalText;
+            if (needsWakeWordGate) {
+              const match = matchWakeWordCommand(
+                rawFinalText,
+                curCfg.voiceEngine.wakeWords,
+              );
+              if (!match.matched) {
+                // Unaddressed ambient speech: discard locally with 0 LLM tokens
+                setAmbientQuietArmed(true);
+                setOrbState("idle");
+                setProcessLine("");
+                scheduleLiveVoiceResume(220, true);
+                return;
+              }
+              wakeWordActiveUntilRef.current = Date.now() + 30_000;
+              if (!match.remainder) {
+                setAmbientQuietArmed(false);
+                setOrbState("idle");
+                setProcessLine("");
+                playMicStartCue(curCfg.outputMode === "silent_hud");
+                presentSystemNotice(curT.wakeWordReady, {
+                  kind: "info",
+                  tone: "teal",
+                  transient: true,
+                  autoDismissMs: 2200,
+                });
+                scheduleLiveVoiceResume(160, false);
+                return;
+              }
+              finalText = match.remainder;
+            } else if (ambientActive) {
+              wakeWordActiveUntilRef.current = Date.now() + 30_000;
+            }
+
+            setAmbientQuietArmed(false);
 
             // Local 0-Token live voice exit phrase ("先这样" / "结束对话" / "stop listening")
             if (isVoiceSessionEndPhrase(finalText)) {
@@ -615,7 +744,15 @@ export function OrbWindow(): React.ReactElement {
             setOrbState(isTaskBusyRef.current ? "acting" : "idle");
             setProcessLine("");
             const trimmed = message.trim();
+            const ambientActive =
+              configRef.current.voiceEngine.startupMode === "auto_listen" &&
+              !userPausedAutoListenRef.current;
             if (!trimmed) {
+              if (ambientActive) {
+                setAmbientQuietArmed(true);
+                scheduleLiveVoiceResume(260, true);
+                return;
+              }
               if (liveVoiceSessionRef.current) {
                 consecutiveEmptyVoiceRef.current += 1;
                 if (consecutiveEmptyVoiceRef.current >= 3) {
@@ -627,6 +764,11 @@ export function OrbWindow(): React.ReactElement {
               return;
             }
             const kind = classifySystemNoticeKind(trimmed);
+            if (kind === "no_speech" && ambientActive) {
+              setAmbientQuietArmed(true);
+              scheduleLiveVoiceResume(320, true);
+              return;
+            }
             if (kind === "no_speech" && liveVoiceSessionRef.current) {
               consecutiveEmptyVoiceRef.current += 1;
               if (consecutiveEmptyVoiceRef.current >= 3) {
@@ -649,6 +791,7 @@ export function OrbWindow(): React.ReactElement {
             steeringSessionRef.current = false;
             liveVoiceSessionRef.current = false;
             setLiveVoiceSession(false);
+            setAmbientQuietArmed(false);
             setLiveSpeechText("");
             setOrbState(isTaskBusyRef.current ? "acting" : "idle");
             setProcessLine("");
@@ -667,6 +810,29 @@ export function OrbWindow(): React.ReactElement {
     ],
   );
   startVoiceListeningRef.current = startVoiceListening;
+
+  const tryStartAutoListen = useCallback(
+    async (isAlive?: () => boolean) => {
+      if (previewDemo) return;
+      if (userPausedAutoListenRef.current) return;
+      if (orbStateRef.current === "privacy_locked") return;
+      if (isTaskBusyRef.current) return;
+      if (micRef.current?.isActive() || micRef.current?.isTranscribing()) return;
+      try {
+        const boot = await getRuntimeBootstrap();
+        if (isAlive && !isAlive()) return;
+        if (!boot.permissions.microphone) return;
+      } catch {
+        if (!isTauriRuntime()) return;
+      }
+      if (userPausedAutoListenRef.current) return;
+      if (configRef.current.voiceEngine.startupMode !== "auto_listen") return;
+      void startVoiceListeningRef.current?.("auto_startup", {
+        quietStart: true,
+      });
+    },
+    [previewDemo],
+  );
 
   const stopVoiceListening = useCallback(() => {
     const mic = micRef.current;
@@ -729,12 +895,38 @@ export function OrbWindow(): React.ReactElement {
     });
     void loadAppConfig()
       .then((cfg) => {
-        if (alive) setConfig(cfg);
+        if (!alive) return;
+        prevStartupModeRef.current = cfg.voiceEngine.startupMode;
+        setConfig(cfg);
+        if (
+          cfg.onboardingCompleted &&
+          cfg.voiceEngine.startupMode === "auto_listen"
+        ) {
+          void tryStartAutoListen(() => alive);
+        }
       })
       .catch(() => {});
 
     const cleanups: Array<() => void> = [
-      subscribeAsync(() => listenConfigUpdated((cfg) => setConfig(cfg))),
+      subscribeAsync(() =>
+        listenConfigUpdated((cfg) => {
+          const prevMode = prevStartupModeRef.current;
+          const nextMode = cfg.voiceEngine.startupMode;
+          prevStartupModeRef.current = nextMode;
+          setConfig(cfg);
+          if (prevMode !== "auto_listen" && nextMode === "auto_listen") {
+            userPausedAutoListenRef.current = false;
+            void tryStartAutoListen(() => alive);
+          } else if (prevMode === "auto_listen" && nextMode === "standby") {
+            if (
+              micRef.current?.isActive() &&
+              !liveSpeechTextRef.current.trim()
+            ) {
+              cancelVoiceListening();
+            }
+          }
+        }),
+      ),
       subscribeAsync(() =>
         listenCancelVoice(() => {
           cancelVoiceListening();
@@ -757,10 +949,23 @@ export function OrbWindow(): React.ReactElement {
       subscribeAsync(() =>
         listenOrbState((st) => {
           if (st !== "idle") wakeCompanion();
+          const wasPrivacyLocked = orbStateRef.current === "privacy_locked";
           if (st === "thinking" || st === "acting" || st === "waiting_approval") {
             isTaskBusyRef.current = true;
           } else if (st === "idle" || st === "privacy_locked") {
             isTaskBusyRef.current = false;
+          }
+          // Enforce privacy blacklist hard cutoff: never keep microphone live inside blacklisted apps
+          if (st === "privacy_locked") {
+            clearResumeTimer();
+            liveVoiceSessionRef.current = false;
+            setLiveVoiceSession(false);
+            setAmbientQuietArmed(false);
+            setLiveSpeechText("");
+            micRef.current?.cancel();
+            setOrbState("privacy_locked");
+            setProcessLine("");
+            return;
           }
           // Preserve active microphone listening or transcription overlay mid-steer
           const voiceBusy =
@@ -775,6 +980,13 @@ export function OrbWindow(): React.ReactElement {
             setProcessLine((prev) => prev || msgRef.current.orb.actingLabel);
           } else if (st === "idle" && !voiceBusy) {
             setProcessLine("");
+            if (
+              wasPrivacyLocked &&
+              configRef.current.voiceEngine.startupMode === "auto_listen" &&
+              !userPausedAutoListenRef.current
+            ) {
+              void tryStartAutoListen(() => alive);
+            }
           }
         }),
       ),
@@ -782,8 +994,10 @@ export function OrbWindow(): React.ReactElement {
         listenHudNotice(() => {
           wakeCompanion();
           clearResumeTimer();
+          userPausedAutoListenRef.current = true;
           liveVoiceSessionRef.current = false;
           setLiveVoiceSession(false);
+          setAmbientQuietArmed(false);
           setLiveSpeechText("");
           ttsRef.current?.stop();
           micRef.current?.cancel();
@@ -807,6 +1021,16 @@ export function OrbWindow(): React.ReactElement {
             }
           } else if (payload.phase === "pressed") {
             if (micRef.current?.isActive()) {
+              if (
+                ambientQuietArmedRef.current &&
+                !liveSpeechTextRef.current.trim()
+              ) {
+                userPausedAutoListenRef.current = false;
+                wakeWordActiveUntilRef.current = Date.now() + 30_000;
+                setAmbientQuietArmed(false);
+                playMicStartCue(configRef.current.outputMode === "silent_hud");
+                return;
+              }
               if (
                 mode === "continuous" &&
                 liveVoiceSessionRef.current &&
@@ -1051,6 +1275,7 @@ export function OrbWindow(): React.ReactElement {
     scheduleLiveVoiceResume,
     startVoiceListening,
     stopVoiceListening,
+    tryStartAutoListen,
     wakeCompanion,
   ]);
 
@@ -1115,8 +1340,13 @@ export function OrbWindow(): React.ReactElement {
           { autoStopOnSilence: activeAutoStopRef.current },
           { onBargeIn: () => tts?.stop() },
         );
-        amp = Math.max(0.14, sample.amplitude);
-        bands = sample.bands;
+        if (ambientQuietArmedRef.current) {
+          amp = Math.max(0.06, Math.min(0.16, sample.amplitude * 0.45));
+          bands = [amp, amp * 0.72, amp * 0.5];
+        } else {
+          amp = Math.max(0.14, sample.amplitude);
+          bands = sample.bands;
+        }
         liveAudioSampleRef.current.amplitude = Math.max(
           0.12,
           Math.min(1, sample.amplitude * 1.45),
@@ -1164,9 +1394,12 @@ export function OrbWindow(): React.ReactElement {
         theme.resize(curSize, curSize, window.devicePixelRatio || 1);
       }
 
+      const visualState: OrbState =
+        state === "listening" && ambientQuietArmedRef.current ? "idle" : state;
+
       theme.update({
         timestamp: ts,
-        state,
+        state: visualState,
         audioAmplitude: amp,
         bands,
         progress: state === "acting" ? (ts * 0.00028) % 1 : undefined,
@@ -1198,6 +1431,14 @@ export function OrbWindow(): React.ReactElement {
 
   const toggleVoiceClick = () => {
     if (micRef.current?.isActive()) {
+      if (ambientQuietArmedRef.current && !liveSpeechTextRef.current.trim()) {
+        // Already armed silently in background: promote immediately to visible hands-free turn
+        userPausedAutoListenRef.current = false;
+        wakeWordActiveUntilRef.current = Date.now() + 30_000;
+        setAmbientQuietArmed(false);
+        playMicStartCue(configRef.current.outputMode === "silent_hud");
+        return;
+      }
       if (liveVoiceSessionRef.current && !liveSpeechTextRef.current.trim()) {
         endLiveVoiceSession(msgRef.current.orb.liveEndedBody);
       } else {
@@ -1227,6 +1468,42 @@ export function OrbWindow(): React.ReactElement {
     setConfig(updated);
   };
 
+  const toggleAutoListenPref = async () => {
+    const nextMode: StartupListeningMode =
+      config.voiceEngine.startupMode === "auto_listen"
+        ? "standby"
+        : "auto_listen";
+    const updated = await saveAppConfig({
+      ...config,
+      micTriggerMode:
+        nextMode === "auto_listen" ? "continuous" : config.micTriggerMode,
+      voiceEngine: {
+        ...config.voiceEngine,
+        startupMode: nextMode,
+      },
+    });
+    prevStartupModeRef.current = nextMode;
+    setConfig(updated);
+    if (nextMode === "auto_listen") {
+      userPausedAutoListenRef.current = false;
+      presentSystemNotice(msg.orb.autoListenOnBody, {
+        kind: "info",
+        tone: "teal",
+        transient: true,
+        autoDismissMs: 2600,
+      });
+      void tryStartAutoListen();
+    } else {
+      cancelVoiceListening();
+      presentSystemNotice(msg.orb.autoListenOffBody, {
+        kind: "info",
+        tone: "neutral",
+        transient: true,
+        autoDismissMs: 2200,
+      });
+    }
+  };
+
   const toggleSilentMode = async () => {
     const nextOutput =
       config.outputMode === "silent_hud" ? "smart_follow" : "silent_hud";
@@ -1253,10 +1530,17 @@ export function OrbWindow(): React.ReactElement {
         transient: true,
         autoDismissMs: 2400,
       });
+      if (
+        configRef.current.voiceEngine.startupMode === "auto_listen" &&
+        !userPausedAutoListenRef.current
+      ) {
+        void tryStartAutoListen();
+      }
     } else {
       clearResumeTimer();
       liveVoiceSessionRef.current = false;
       setLiveVoiceSession(false);
+      setAmbientQuietArmed(false);
       ttsRef.current?.stop();
       micRef.current?.cancel();
       setOrbState("privacy_locked");
@@ -1348,6 +1632,20 @@ export function OrbWindow(): React.ReactElement {
       singleClickTimerRef.current = window.setTimeout(() => {
         singleClickTimerRef.current = null;
         if (micRef.current?.isActive()) {
+          if (
+            ambientQuietArmedRef.current &&
+            !liveSpeechTextRef.current.trim()
+          ) {
+            if (configRef.current.orbClickAction === "voice") {
+              userPausedAutoListenRef.current = false;
+              wakeWordActiveUntilRef.current = Date.now() + 30_000;
+              setAmbientQuietArmed(false);
+              playMicStartCue(configRef.current.outputMode === "silent_hud");
+            } else {
+              openTextCommandBar();
+            }
+            return;
+          }
           if (liveVoiceSessionRef.current && !liveSpeechTextRef.current.trim()) {
             endLiveVoiceSession(msgRef.current.orb.liveEndedBody);
           } else {
@@ -1385,14 +1683,17 @@ export function OrbWindow(): React.ReactElement {
 
   const isListening = orbState === "listening";
   const displayLiveSpeech = liveSpeechText.trim();
+  const showListeningUi =
+    isListening && (!ambientQuietArmed || Boolean(displayLiveSpeech));
   const showingVoiceOrTickerPill =
     !systemNotice &&
     !traceExpanded &&
-    (isListening || Boolean(processLine));
+    (showListeningUi || Boolean(processLine));
   const showStateChip =
     orbSizePx >= 50 &&
     !showingVoiceOrTickerPill &&
     !systemNotice &&
+    !ambientQuietArmed &&
     (orbState !== "idle" || idleAsleep);
 
 
@@ -1411,7 +1712,7 @@ export function OrbWindow(): React.ReactElement {
     quickDockPlacement === "top" || quickDockPlacement === "bottom" ? (
       <OrbQuickDock
         placement={quickDockPlacement}
-        isListening={isListening}
+        isListening={showListeningUi}
         msg={msg}
         onToggleVoice={toggleVoiceClick}
         onOpenCommandBar={openTextCommandBar}
@@ -1424,7 +1725,7 @@ export function OrbWindow(): React.ReactElement {
       className={[
         "companion-stage-zone",
         dockHovered && isActiveWork ? "stop-visible" : "",
-        hasQuickDock && (dockHovered || isListening) ? "dock-visible" : "",
+        hasQuickDock && (dockHovered || showListeningUi) ? "dock-visible" : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -1502,6 +1803,7 @@ export function OrbWindow(): React.ReactElement {
           onClose={() => setContextMenu(null)}
           onSelectSkin={(id) => void handleSelectSkin(id)}
           onToggleClickAction={() => void toggleClickActionPref()}
+          onToggleAutoListen={() => void toggleAutoListenPref()}
           onToggleSilentMode={() => void toggleSilentMode()}
           onTogglePrivacyLock={togglePrivacyLock}
           onOpenCommandBar={openTextCommandBar}
@@ -1514,7 +1816,7 @@ export function OrbWindow(): React.ReactElement {
           dismissSystemNotice={dismissSystemNotice}
           handleNoticeCta={handleNoticeCta}
           showingVoiceOrTickerPill={showingVoiceOrTickerPill}
-          isListening={isListening}
+          isListening={showListeningUi}
           displayLiveSpeech={displayLiveSpeech}
           liveVoiceSession={liveVoiceSession}
           liveAudioSampleRef={liveAudioSampleRef}

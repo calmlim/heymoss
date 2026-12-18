@@ -17,6 +17,7 @@ import {
   PinIcon,
 } from "../components/Icons";
 import { MarkdownRenderer } from "../components/MarkdownRenderer";
+import { useImeSafeEnter } from "../hooks/useImeSafeEnter";
 import {
   hideAmbientStage,
   isTauriRuntime,
@@ -659,7 +660,7 @@ export function AmbientStageWindow(): React.ReactElement {
         if (e.key === "Escape") {
           e.preventDefault();
           void handleApprovalDecision(false);
-        } else if (e.key === "Enter" && !e.shiftKey) {
+        } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
           e.preventDefault();
           void handleApprovalDecision(true);
         }
@@ -899,6 +900,10 @@ export function AmbientStageWindow(): React.ReactElement {
       [],
     );
   }, [followUpText, dismissStage]);
+
+  const followUpImeHandlers = useImeSafeEnter(() => {
+    void sendFollowUp();
+  });
 
   const accentColor =
     presentation?.accentHex ?? TONE_ACCENT_MAP[presentation?.tone ?? "aurora"];
@@ -1234,12 +1239,7 @@ export function AmbientStageWindow(): React.ReactElement {
                   onFocus={() => setInputFocused(true)}
                   onBlur={() => setInputFocused(false)}
                   onChange={(e) => setFollowUpText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      void sendFollowUp();
-                    }
-                  }}
+                  {...followUpImeHandlers}
                 />
                 <button
                   type="button"

@@ -1,10 +1,12 @@
-import React from "react";
-import type {
-  MicTriggerMode,
-  OrbClickAction,
-  OutputMode,
-  SttMode,
-  TtsMode,
+import React, { useEffect, useState } from "react";
+import {
+  DEFAULT_WAKE_WORDS,
+  type MicTriggerMode,
+  type OrbClickAction,
+  type OutputMode,
+  type StartupListeningMode,
+  type SttMode,
+  type TtsMode,
 } from "@heymoss/shared";
 import {
   deleteProviderSecret,
@@ -12,6 +14,7 @@ import {
   saveProviderSecret,
 } from "../../bridge";
 import { STT_LANGUAGE_OPTIONS, type VoiceTabProps } from "./types";
+import { useImeSafeEnter } from "../../hooks/useImeSafeEnter";
 
 export function VoiceTab({
   config,
@@ -29,6 +32,41 @@ export function VoiceTab({
   setVoiceTtsKeyDraft,
   handlePreviewTts,
 }: VoiceTabProps): React.ReactElement {
+  const startupMode: StartupListeningMode =
+    config.voiceEngine.startupMode ?? "standby";
+  const requireWakeWord = Boolean(config.voiceEngine.requireWakeWord);
+  const wakeWordsValue = (
+    config.voiceEngine.wakeWords?.length
+      ? config.voiceEngine.wakeWords
+      : [...DEFAULT_WAKE_WORDS]
+  ).join(", ");
+  const [wakeWordsDraft, setWakeWordsDraft] = useState(wakeWordsValue);
+  useEffect(() => {
+    setWakeWordsDraft(wakeWordsValue);
+  }, [wakeWordsValue]);
+
+  const commitWakeWords = async (raw: string) => {
+    const parsed = raw
+      .split(/[,，、\n]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    const nextWords = parsed.length > 0 ? parsed : [...DEFAULT_WAKE_WORDS];
+    await persistConfig(
+      {
+        ...latestConfigRef.current,
+        voiceEngine: {
+          ...latestConfigRef.current.voiceEngine,
+          wakeWords: nextWords,
+        },
+      },
+      msg.companion.wakeWordsLabel,
+    );
+  };
+
+  const wakeWordsImeProps = useImeSafeEnter(() => {
+    void commitWakeWords(wakeWordsDraft);
+  });
+
   return (
           <section className="panel">
             <div className="panel-header">
@@ -37,6 +75,100 @@ export function VoiceTab({
 
             <div className="obs-card">
               <div className="control-list">
+                <div className="control-row">
+                  <div className="control-label-col">
+                    <span className="control-title">
+                      {msg.companion.startupStateTitle}
+                    </span>
+                    <span className="control-sub">
+                      {msg.companion.startupStateSub}
+                    </span>
+                  </div>
+                  <div className="segmented-control">
+                    {(
+                      [
+                        ["standby", msg.companion.startupStandby],
+                        ["auto_listen", msg.companion.startupAutoListen],
+                      ] as Array<[StartupListeningMode, string]>
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={`seg-btn ${startupMode === mode ? "active" : ""}`}
+                        onClick={() =>
+                          void persistConfig(
+                            {
+                              ...latestConfigRef.current,
+                              // Switching to Auto Listen works naturally with continuous turn-taking
+                              micTriggerMode:
+                                mode === "auto_listen"
+                                  ? "continuous"
+                                  : latestConfigRef.current.micTriggerMode,
+                              voiceEngine: {
+                                ...latestConfigRef.current.voiceEngine,
+                                startupMode: mode,
+                              },
+                            },
+                            label,
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {startupMode === "auto_listen" && (
+                  <>
+                    <div className="control-row">
+                      <div className="control-label-col">
+                        <span className="control-title">
+                          {msg.companion.wakeWordTitle}
+                        </span>
+                        <span className="control-sub">
+                          {msg.companion.wakeWordSub}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={requireWakeWord}
+                        className={`obs-switch ${requireWakeWord ? "on" : ""}`}
+                        onClick={() =>
+                          void persistConfig({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              requireWakeWord:
+                                !latestConfigRef.current.voiceEngine
+                                  .requireWakeWord,
+                            },
+                          })
+                        }
+                      />
+                    </div>
+
+                    {requireWakeWord && (
+                      <div className="voice-engine-drawer">
+                        <div className="field-row">
+                          <label className="field-label">
+                            {msg.companion.wakeWordsLabel}
+                          </label>
+                          <input
+                            className="obs-input"
+                            value={wakeWordsDraft}
+                            onChange={(e) => setWakeWordsDraft(e.target.value)}
+                            onBlur={() => void commitWakeWords(wakeWordsDraft)}
+                            {...wakeWordsImeProps}
+                            placeholder={msg.companion.wakeWordsPlaceholder}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
                 <div className="control-row">
                   <div className="control-label-col">
                     <span className="control-title">

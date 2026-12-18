@@ -6,6 +6,17 @@ export type SttMode = z.infer<typeof SttModeSchema>;
 export const TtsModeSchema = z.enum(["system_speech", "openai_compatible"]);
 export type TtsMode = z.infer<typeof TtsModeSchema>;
 
+export const StartupListeningModeSchema = z.enum(["standby", "auto_listen"]);
+export type StartupListeningMode = z.infer<typeof StartupListeningModeSchema>;
+
+export const DEFAULT_WAKE_WORDS: readonly string[] = [
+  "HeyMoss",
+  "小墨",
+  "黑墨",
+  "墨斯",
+  "moss",
+];
+
 export const VoiceEngineConfigSchema = z.object({
   sttMode: SttModeSchema,
   sttBaseUrl: z.string().url().optional(),
@@ -19,6 +30,11 @@ export const VoiceEngineConfigSchema = z.object({
   vadSilenceMs: z.number().int().min(300).max(4000),
   vadEnergyThreshold: z.number().min(0.005).max(0.5),
   enableBargeIn: z.boolean(),
+  startupMode: StartupListeningModeSchema.default("standby"),
+  requireWakeWord: z.boolean().default(false),
+  wakeWords: z
+    .array(z.string().min(1))
+    .default(() => [...DEFAULT_WAKE_WORDS]),
 });
 export type VoiceEngineConfig = z.infer<typeof VoiceEngineConfigSchema>;
 
@@ -36,6 +52,9 @@ export function createDefaultVoiceEngineConfig(): VoiceEngineConfig {
     vadSilenceMs: 900,
     vadEnergyThreshold: 0.035,
     enableBargeIn: true,
+    startupMode: "standby",
+    requireWakeWord: false,
+    wakeWords: [...DEFAULT_WAKE_WORDS],
   };
 }
 
@@ -158,6 +177,85 @@ export function isVoiceSessionEndPhrase(rawText: string): boolean {
   const cleaned = rawText.trim();
   if (!cleaned || cleaned.length > 24) return false;
   return VOICE_SESSION_END_RE.test(cleaned);
+}
+
+const STT_HALLUCINATION_EXACT_RE =
+  /^(?:[.,。，、！？!?\-~…\s]+|谢谢观看|感谢观看|谢谢收看|感谢收看|请不吝点赞|订阅频道|字幕由.*提供|中文字幕|thank\s+you(?:\s+for\s+watching)?|thanks\s+for\s+watching|please\s+subscribe|subtitles\s+by.*|you|ご視聴ありがとうございました|チャンネル登録.*)[.,。，、！？!?\-~…\s]*$/i;
+
+/**
+ * Filters common Whisper / SenseVoice silence hallucinations and punctuation-only
+ * artifacts before spending any main LLM conversation tokens.
+ */
+export function isLikelySttHallucination(rawText: string): boolean {
+  const cleaned = rawText.trim();
+  if (!cleaned) return true;
+  if (STT_HALLUCINATION_EXACT_RE.test(cleaned)) return true;
+  // Single non-CJK Latin letter / punctuation noise (e.g. "a", "I", "...")
+  if (/^[a-zA-Z0-9.,!?\s-]{1,2}$/.test(cleaned)) return true;
+  return false;
+}
+
+export interface WakeWordMatchResult {
+  matched: boolean;
+  wakeWord?: string;
+  remainder: string;
+}
+
+const GREETING_LEAD_RE = /^(?:(?:你好|嗨|喂|哈喽|请问|麻烦|hey|hi|hello|ok|okay)[\s,，。、!！]*)/i;
+const LEADING_SEP_RE = /^[\s,，。、:：;；!！?？~\-]+/;
+
+function escapeRegExpLiteral(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Checks whether an utterance begins with one of the configured wake words
+ * (allowing optional short greetings and flexible spacing like "Hey Moss" for "HeyMoss"),
+ * and strips the wake phrase so one-shot commands ("小墨，查一下天气") execute immediately.
+ */
+export function matchWakeWordCommand(
+  rawText: string,
+  wakeWords: readonly string[],
+): WakeWordMatchResult {
+  const trimmed = rawText.trim();
+  if (!trimmed) return { matched: false, remainder: "" };
+
+  const candidates = (wakeWords.length > 0 ? wakeWords : DEFAULT_WAKE_WORDS)
+    .map((w) => w.trim())
+    .filter((w) => w.length > 0)
+    .sort((a, b) => b.length - a.length);
+
+  // Strip an optional brief greeting prefix before checking wake words at utterance start
+  const withoutGreeting = trimmed.replace(GREETING_LEAD_RE, "");
+
+  for (const rawWord of candidates) {
+    // Allow optional whitespace/punctuation between camelCase/word boundaries (e.g., "HeyMoss" -> "Hey\s*Moss")
+    const splitParts = rawWord
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .split(/[\s\-_]+/)
+      .filter(Boolean)
+      .map(escapeRegExpLiteral);
+    if (splitParts.length === 0) continue;
+    const flexiblePattern = splitParts.join("[\\s,，\\-]*");
+    const prefixRe = new RegExp(`^${flexiblePattern}(?=$|[\\s,，。、:：;；!！?？~\\-\\u4e00-\\u9fff])`, "i");
+
+    for (const candidateText of [trimmed, withoutGreeting]) {
+      const m = candidateText.match(prefixRe);
+      if (m) {
+        const remainder = candidateText
+          .slice(m[0].length)
+          .replace(LEADING_SEP_RE, "")
+          .trim();
+        return {
+          matched: true,
+          wakeWord: rawWord,
+          remainder,
+        };
+      }
+    }
+  }
+
+  return { matched: false, remainder: trimmed };
 }
 
 export type SystemNoticeKind =

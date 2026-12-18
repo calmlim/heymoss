@@ -131,6 +131,14 @@ export interface UiMessages {
     sttKeyPlaceholder: string;
     ttsKeyConfigured: string;
     ttsKeyPlaceholder: string;
+    startupStateTitle: string;
+    startupStateSub: string;
+    startupStandby: string;
+    startupAutoListen: string;
+    wakeWordTitle: string;
+    wakeWordSub: string;
+    wakeWordsLabel: string;
+    wakeWordsPlaceholder: string;
   };
   stage: {
     hardConfirmTitle: string;
@@ -211,6 +219,8 @@ export interface UiMessages {
     ctxForm: string;
     ctxClickToText: string;
     ctxClickToVoice: string;
+    ctxAutoListenOn: string;
+    ctxAutoListenOff: string;
     ctxSilentOn: string;
     ctxSilentOff: string;
     ctxPrivacyOn: string;
@@ -239,6 +249,9 @@ export interface UiMessages {
     retryVoice: string;
     liveEndedBody: string;
     liveIdleSleepBody: string;
+    wakeWordReady: string;
+    autoListenOnBody: string;
+    autoListenOffBody: string;
   };
   commandBar: {
     placeholder: string;
@@ -392,6 +405,14 @@ const ZH_CN: UiMessages = {
     sttKeyPlaceholder: "可选：专用 STT API Key",
     ttsKeyConfigured: "专用 TTS Key 已配置",
     ttsKeyPlaceholder: "可选：专用 TTS Key（本地服务可留空）",
+    startupStateTitle: "启动默认状态",
+    startupStateSub: "自动监听采用本地 VAD 零 Token 守门（静默不耗费额度；蓝牙耳机可能切至通话音质）",
+    startupStandby: "沉默等待",
+    startupAutoListen: "自动音频监听",
+    wakeWordTitle: "自动监听下需唤醒词",
+    wakeWordSub: "未喊唤醒词的环境声本地丢弃不耗 LLM Token；唤醒后 30 秒内免唤醒连续对话",
+    wakeWordsLabel: "自定义唤醒词（逗号分隔）",
+    wakeWordsPlaceholder: "HeyMoss, 小墨, 黑墨, 墨斯, moss",
   },
   stage: {
     hardConfirmTitle: "不可逆外发操作 · 硬确认",
@@ -472,6 +493,8 @@ const ZH_CN: UiMessages = {
     ctxForm: "灵体形态",
     ctxClickToText: "单击灵体改用文字指令",
     ctxClickToVoice: "单击灵体改用语音对话",
+    ctxAutoListenOn: "开启自动音频监听（0-Token 守门）",
+    ctxAutoListenOff: "关闭自动音频监听（沉默等待）",
     ctxSilentOn: "切换纯浮窗静音",
     ctxSilentOff: "恢复智能语音跟随",
     ctxPrivacyOn: "隐私暂停（闭眼休眠）",
@@ -501,6 +524,9 @@ const ZH_CN: UiMessages = {
     retryVoice: "重试",
     liveEndedBody: "已结束连续对话",
     liveIdleSleepBody: "无人说话，已回到待机",
+    wakeWordReady: "我在，请说…",
+    autoListenOnBody: "已开启自动音频监听（本地 0-Token 守门）",
+    autoListenOffBody: "已切回沉默等待状态",
   },
   commandBar: {
     placeholder: "告诉 HeyMoss 要做什么，或直接粘贴截图...",
@@ -654,6 +680,14 @@ const EN_US: UiMessages = {
     sttKeyPlaceholder: "Optional: Dedicated STT API Key",
     ttsKeyConfigured: "Dedicated TTS Key saved",
     ttsKeyPlaceholder: "Optional: Dedicated TTS Key (blank for local)",
+    startupStateTitle: "Default Startup State",
+    startupStateSub: "Auto Listen gates locally with 0-token VAD (Bluetooth headsets may switch to call audio)",
+    startupStandby: "Standby",
+    startupAutoListen: "Auto Listen",
+    wakeWordTitle: "Require Wake Word in Auto Listen",
+    wakeWordSub: "Ignore ambient chatter locally with 0 LLM tokens; stay awake 30s after wake word",
+    wakeWordsLabel: "Custom Wake Words (comma-separated)",
+    wakeWordsPlaceholder: "HeyMoss, moss",
   },
   stage: {
     hardConfirmTitle: "Irreversible External Action · Hard Confirm",
@@ -734,6 +768,8 @@ const EN_US: UiMessages = {
     ctxForm: "Companion Form",
     ctxClickToText: "Click Companion → Text Bar",
     ctxClickToVoice: "Click Companion → Voice",
+    ctxAutoListenOn: "Enable Auto Listen (0-Token VAD)",
+    ctxAutoListenOff: "Disable Auto Listen (Standby)",
     ctxSilentOn: "Switch to Silent HUD",
     ctxSilentOff: "Restore Smart Follow",
     ctxPrivacyOn: "Privacy Sleep",
@@ -763,6 +799,9 @@ const EN_US: UiMessages = {
     retryVoice: "Retry",
     liveEndedBody: "Live voice ended",
     liveIdleSleepBody: "No voice detected · back to idle",
+    wakeWordReady: "Listening…",
+    autoListenOnBody: "Auto Listen enabled (local 0-token VAD gate)",
+    autoListenOffBody: "Switched back to Standby",
   },
   commandBar: {
     placeholder: "Ask HeyMoss anything, or paste a screenshot...",
@@ -916,6 +955,14 @@ const JA_JP: UiMessages = {
     sttKeyPlaceholder: "任意：専用 STT API Key",
     ttsKeyConfigured: "専用 TTS キー保存済み",
     ttsKeyPlaceholder: "任意：専用 TTS API Key（ローカルは空欄）",
+    startupStateTitle: "起動時の既定状態",
+    startupStateSub: "自動待機はローカル VAD で無音時 0 トークン（Bluetooth は通話音質になる場合があります）",
+    startupStandby: "サイレント待機",
+    startupAutoListen: "自動音声待機",
+    wakeWordTitle: "自動待機時にウェイクワード必須",
+    wakeWordSub: "呼びかけ以外の周囲音をローカル破棄（起動後 30 秒間は連続会話可能）",
+    wakeWordsLabel: "ウェイクワード（カンマ区切り）",
+    wakeWordsPlaceholder: "HeyMoss, moss",
   },
   stage: {
     hardConfirmTitle: "外部送信・削除操作 · 必須確認",
@@ -996,6 +1043,8 @@ const JA_JP: UiMessages = {
     ctxForm: "外観切替",
     ctxClickToText: "クリックをテキスト入力へ",
     ctxClickToVoice: "クリックを音声対話へ",
+    ctxAutoListenOn: "自動音声待機を有効化 (0-Token)",
+    ctxAutoListenOff: "自動音声待機を停止 (サイレント待機)",
     ctxSilentOn: "静音 HUD に切替",
     ctxSilentOff: "スマート追従に戻す",
     ctxPrivacyOn: "プライバシースリープ",
@@ -1025,6 +1074,9 @@ const JA_JP: UiMessages = {
     retryVoice: "再試行",
     liveEndedBody: "連続対話を終了しました",
     liveIdleSleepBody: "無音のため待機に戻りました",
+    wakeWordReady: "はい、どうぞ…",
+    autoListenOnBody: "自動音声待機を有効化しました（ローカル 0-Token）",
+    autoListenOffBody: "サイレント待機に切り替えました",
   },
   commandBar: {
     placeholder: "HeyMoss に指示する、または画像を貼り付け...",

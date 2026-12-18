@@ -24,6 +24,7 @@ interface Props {
   onClose: () => void;
   onSelectSkin: (skinId: string) => void;
   onToggleClickAction: () => void;
+  onToggleAutoListen: () => void;
   onToggleSilentMode: () => void;
   onTogglePrivacyLock: () => void;
   onOpenCommandBar: () => void;
@@ -39,6 +40,7 @@ export function OrbContextMenu({
   onClose,
   onSelectSkin,
   onToggleClickAction,
+  onToggleAutoListen,
   onToggleSilentMode,
   onTogglePrivacyLock,
   onOpenCommandBar,
@@ -85,6 +87,21 @@ export function OrbContextMenu({
         ) : (
           <MicIcon size={13} />
         )}
+      </button>
+      <button
+        type="button"
+        className="ctx-item"
+        onClick={() => {
+          onClose();
+          onToggleAutoListen();
+        }}
+      >
+        <span>
+          {config.voiceEngine.startupMode === "auto_listen"
+            ? msg.orb.ctxAutoListenOff
+            : msg.orb.ctxAutoListenOn}
+        </span>
+        <MicIcon size={13} />
       </button>
       <button
         type="button"

@@ -8,6 +8,7 @@ import {
   type OrbState,
 } from "@heymoss/shared";
 import { ArrowUpIcon, BrandWispMark, MicIcon } from "../components/Icons";
+import { useImeSafeEnter } from "../hooks/useImeSafeEnter";
 import { getMessages } from "../i18n";
 import {
   getActiveTargetApp,
@@ -223,6 +224,10 @@ export function CommandBarWindow(): React.ReactElement {
     setOverrideMode(next);
   };
 
+  const imeEnterHandlers = useImeSafeEnter(() => {
+    void handleSend();
+  });
+
   const modeLabel =
     overrideMode === "default"
       ? msg.commandBar.modeAuto
@@ -267,16 +272,7 @@ export function CommandBarWindow(): React.ReactElement {
               value={text}
               onChange={(e) => setText(e.target.value)}
               onPaste={(e) => void handlePaste(e)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  void handleSend();
-                }
-              }}
+              {...imeEnterHandlers}
               placeholder={
                 isAgentBusy && attachments.length === 0
                   ? msg.commandBar.steerPlaceholder

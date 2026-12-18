@@ -51,7 +51,11 @@ fn load_voice_key_or_default(
 }
 
 #[tauri::command]
-pub(crate) async fn start_native_mic(app: AppHandle, state: State<'_, AppRuntimeState>) -> Result<(), String> {
+pub(crate) async fn start_native_mic(
+    app: AppHandle,
+    state: State<'_, AppRuntimeState>,
+    gated: Option<bool>,
+) -> Result<(), String> {
     let (threshold, use_system_stt, stt_lang) = state
         .config
         .read()
@@ -64,32 +68,35 @@ pub(crate) async fn start_native_mic(app: AppHandle, state: State<'_, AppRuntime
         })
         .unwrap_or((0.035, true, "zh-CN".into()));
 
+    let use_gated = gated.unwrap_or(true);
     let platform = state.platform.clone();
     let audio = state.audio.clone();
 
     tokio::task::spawn_blocking(move || {
-        let live_stt = if use_system_stt {
+        let live_stt_factory: Option<audio::LiveSttFactory> = if use_system_stt {
             let emit_app = app.clone();
-            match platform.start_live_speech_stream(
-                &stt_lang,
-                Box::new(move |text, is_final| {
-                    let _ = emit_app.emit(
-                        "heymoss://voice-interim",
-                        audio::VoiceInterimPayload { text, is_final },
-                    );
-                }),
-            ) {
-                Ok(stream) => stream,
-                Err(err) => {
-                    tracing::debug!("Live speech stream skipped (fallback to WAV STT): {err}");
-                    None
+            Some(Box::new(move || {
+                match platform.start_live_speech_stream(
+                    &stt_lang,
+                    Box::new(move |text, is_final| {
+                        let _ = emit_app.emit(
+                            "heymoss://voice-interim",
+                            audio::VoiceInterimPayload { text, is_final },
+                        );
+                    }),
+                ) {
+                    Ok(stream) => stream,
+                    Err(err) => {
+                        tracing::debug!("Live speech stream skipped (fallback to WAV STT): {err}");
+                        None
+                    }
                 }
-            }
+            }))
         } else {
             None
         };
 
-        audio.start_recording(app, threshold, live_stt)
+        audio.start_recording(app, threshold, use_gated, live_stt_factory)
     })
     .await
     .map_err(|e| format!("Audio start worker panicked: {e}"))?

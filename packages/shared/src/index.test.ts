@@ -15,7 +15,9 @@ import {
   classifySystemNoticeKind,
   createDefaultConfig,
   getProviderPreset,
+  isLikelySttHallucination,
   isVoiceSessionEndPhrase,
+  matchWakeWordCommand,
 } from "./index.js";
 
 describe("@heymoss/shared schemas", () => {
@@ -36,6 +38,9 @@ describe("@heymoss/shared schemas", () => {
     expect(parsed.voiceEngine.enableBargeIn).toBe(true);
     expect(parsed.voiceEngine.sttMode).toBe("system_browser");
     expect(parsed.voiceEngine.ttsMode).toBe("system_speech");
+    expect(parsed.voiceEngine.startupMode).toBe("standby");
+    expect(parsed.voiceEngine.requireWakeWord).toBe(false);
+    expect(parsed.voiceEngine.wakeWords.length).toBeGreaterThanOrEqual(3);
     expect(parsed.secretStorageMode).toBe("local_encrypted");
     expect(SecretStorageModeSchema.parse("local_encrypted")).toBe("local_encrypted");
     expect(SecretStorageModeSchema.parse("system_keychain")).toBe("system_keychain");
@@ -240,5 +245,29 @@ describe("@heymoss/shared schemas", () => {
     expect(classifySystemNoticeKind("API Key is required for DeepSeek")).toBe(
       "missing_api_key",
     );
+
+    // Wake-word matching & STT hallucination filtering
+    expect(matchWakeWordCommand("小墨，帮我查今天天气", ["HeyMoss", "小墨"])).toEqual({
+      matched: true,
+      wakeWord: "小墨",
+      remainder: "帮我查今天天气",
+    });
+    expect(matchWakeWordCommand("Hey Moss", ["HeyMoss", "小墨"])).toEqual({
+      matched: true,
+      wakeWord: "HeyMoss",
+      remainder: "",
+    });
+    expect(matchWakeWordCommand("你好小墨打开备忘录", ["HeyMoss", "小墨"])).toEqual({
+      matched: true,
+      wakeWord: "小墨",
+      remainder: "打开备忘录",
+    });
+    expect(matchWakeWordCommand("今天天气真不错", ["HeyMoss", "小墨"]).matched).toBe(
+      false,
+    );
+    expect(isLikelySttHallucination("谢谢观看。")).toBe(true);
+    expect(isLikelySttHallucination("Thank you for watching!")).toBe(true);
+    expect(isLikelySttHallucination("...")).toBe(true);
+    expect(isLikelySttHallucination("帮我打开日历")).toBe(false);
   });
 });

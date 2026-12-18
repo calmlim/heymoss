@@ -62,6 +62,7 @@ export interface NativeRecordingResult {
   wavBase64: string;
   mimeType: string;
   durationMs: number;
+  voicedMs?: number;
   sampleCount: number;
   liveTranscript?: string;
 }
@@ -279,9 +280,9 @@ export interface ChatHistoryItem {
   content: string;
 }
 
-export async function startNativeMic(): Promise<void> {
+export async function startNativeMic(gated = true): Promise<void> {
   if (!isTauriRuntime()) return;
-  await invoke("start_native_mic");
+  await invoke("start_native_mic", { gated });
 }
 
 export async function stopNativeMic(): Promise<NativeRecordingResult> {
@@ -290,6 +291,7 @@ export async function stopNativeMic(): Promise<NativeRecordingResult> {
       wavBase64: "",
       mimeType: "audio/wav",
       durationMs: 0,
+      voicedMs: 0,
       sampleCount: 0,
     };
   }

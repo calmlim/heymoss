@@ -2,14 +2,19 @@ use crate::platform::traits::LiveSpeechStream;
 use base64::Engine;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::Serialize;
+use std::collections::VecDeque;
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use tauri::{AppHandle, Emitter};
 
 const TARGET_SAMPLE_RATE: u32 = 16_000;
-const MAX_RECORDING_SAMPLES: usize = (TARGET_SAMPLE_RATE as usize) * 60; // 60s safety cap
+const MAX_RECORDING_SAMPLES: usize = (TARGET_SAMPLE_RATE as usize) * 60; // 60s safety cap per utterance
+const PRE_ROLL_SAMPLES: usize = (TARGET_SAMPLE_RATE as usize) / 2; // 500ms ring buffer (32 KB)
+const VAD_ARM_HOLD_SAMPLES: usize = (TARGET_SAMPLE_RATE as usize) / 10; // ~100ms continuous voice to trigger capture
 const LIVE_STT_CHUNK_SAMPLES: usize = 960; // ~60ms at 16kHz mono
+
+pub type LiveSttFactory = Box<dyn FnOnce() -> Option<Box<dyn LiveSpeechStream>> + Send>;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,16 +37,121 @@ pub struct NativeRecordingResult {
     pub wav_base64: String,
     pub mime_type: String,
     pub duration_ms: u64,
+    pub voiced_ms: u64,
     pub sample_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub live_transcript: Option<String>,
+}
+
+/// Zero-token local utterance gate:
+/// - In `gated = true` mode (ambient / continuous listening), silence stays exclusively inside
+///   a fixed 500ms ring buffer (`pre_roll`, <= 32 KB) with zero memory growth and zero samples
+///   sent to OS or cloud STT.
+/// - Once local VAD confirms >= 100ms of real speech, `pre_roll` is flushed into the utterance
+///   buffer (preserving the first syllable) and live streaming begins on demand.
+#[derive(Debug)]
+pub struct VadUtteranceGate {
+    armed_waiting_speech: bool,
+    pre_roll_cap: usize,
+    max_utterance_samples: usize,
+    pre_roll: VecDeque<f32>,
+    utterance: Vec<f32>,
+    consecutive_voiced_samples: usize,
+    voiced_samples: usize,
+}
+
+impl VadUtteranceGate {
+    pub fn new(gated: bool) -> Self {
+        Self::with_limits(gated, PRE_ROLL_SAMPLES, MAX_RECORDING_SAMPLES)
+    }
+
+    pub fn with_limits(gated: bool, pre_roll_cap: usize, max_utterance_samples: usize) -> Self {
+        Self {
+            armed_waiting_speech: gated,
+            pre_roll_cap,
+            max_utterance_samples,
+            pre_roll: VecDeque::with_capacity(pre_roll_cap + 512),
+            utterance: Vec::with_capacity(if gated {
+                0
+            } else {
+                (TARGET_SAMPLE_RATE as usize) * 5
+            }),
+            consecutive_voiced_samples: 0,
+            voiced_samples: 0,
+        }
+    }
+
+    /// Processes a chunk of downsampled 16kHz mono samples and returns any newly committed
+    /// speech samples that should be forwarded to live streaming STT (empty while still armed).
+    pub fn push_16k_frame(&mut self, frame_16k: &[f32], speech_detected: bool) -> Vec<f32> {
+        if frame_16k.is_empty() {
+            return Vec::new();
+        }
+
+        if self.armed_waiting_speech {
+            for &s in frame_16k {
+                if self.pre_roll.len() >= self.pre_roll_cap {
+                    self.pre_roll.pop_front();
+                }
+                self.pre_roll.push_back(s);
+            }
+            if speech_detected {
+                self.consecutive_voiced_samples =
+                    self.consecutive_voiced_samples.saturating_add(frame_16k.len());
+                if self.consecutive_voiced_samples >= VAD_ARM_HOLD_SAMPLES {
+                    self.armed_waiting_speech = false;
+                    self.voiced_samples = self
+                        .voiced_samples
+                        .saturating_add(self.consecutive_voiced_samples);
+                    let mut committed = Vec::with_capacity(self.pre_roll.len());
+                    while let Some(s) = self.pre_roll.pop_front() {
+                        if self.utterance.len() < self.max_utterance_samples {
+                            self.utterance.push(s);
+                            committed.push(s);
+                        }
+                    }
+                    return committed;
+                }
+            } else {
+                self.consecutive_voiced_samples = 0;
+            }
+            return Vec::new();
+        }
+
+        if speech_detected {
+            self.voiced_samples = self.voiced_samples.saturating_add(frame_16k.len());
+        }
+        let remaining = self
+            .max_utterance_samples
+            .saturating_sub(self.utterance.len());
+        let take_n = remaining.min(frame_16k.len());
+        if take_n > 0 {
+            let slice = &frame_16k[..take_n];
+            self.utterance.extend_from_slice(slice);
+            return slice.to_vec();
+        }
+        Vec::new()
+    }
+
+    pub fn is_capturing(&self) -> bool {
+        !self.armed_waiting_speech
+    }
+
+    pub fn voiced_ms(&self) -> u64 {
+        ((self.voiced_samples as u64) * 1000) / (TARGET_SAMPLE_RATE as u64)
+    }
+
+    pub fn samples(&self) -> &[f32] {
+        &self.utterance
+    }
 }
 
 enum AudioCommand {
     Start {
         app: AppHandle,
         vad_threshold: f32,
-        live_stt: Option<Box<dyn LiveSpeechStream>>,
+        gated: bool,
+        live_stt_factory: Option<LiveSttFactory>,
         reply: Sender<Result<(), String>>,
     },
     Stop {
@@ -71,7 +181,8 @@ impl NativeAudioEngine {
         &self,
         app: AppHandle,
         vad_threshold: f32,
-        live_stt: Option<Box<dyn LiveSpeechStream>>,
+        gated: bool,
+        live_stt_factory: Option<LiveSttFactory>,
     ) -> Result<(), String> {
         let (reply_tx, reply_rx) = mpsc::channel();
         {
@@ -80,7 +191,8 @@ impl NativeAudioEngine {
                 .send(AudioCommand::Start {
                     app,
                     vad_threshold,
-                    live_stt,
+                    gated,
+                    live_stt_factory,
                     reply: reply_tx,
                 })
                 .map_err(|e| format!("Audio worker unavailable: {e}"))?;
@@ -154,7 +266,7 @@ impl LiveSttFeeder {
 
 struct ActiveCapture {
     _stream: cpal::Stream,
-    samples_16k: Arc<Mutex<Vec<f32>>>,
+    gate: Arc<Mutex<VadUtteranceGate>>,
     live_batch: Arc<Mutex<Vec<f32>>>,
     live_feeder: Option<LiveSttFeeder>,
 }
@@ -167,7 +279,8 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
             AudioCommand::Start {
                 app,
                 vad_threshold,
-                live_stt,
+                gated,
+                live_stt_factory,
                 reply,
             } => {
                 // Clean up any existing capture & streaming STT before opening a fresh one
@@ -177,7 +290,7 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
                         feeder.cancel();
                     }
                 }
-                match open_default_mic_stream(app, vad_threshold, live_stt) {
+                match open_default_mic_stream(app, vad_threshold, gated, live_stt_factory) {
                     Ok(capture) => {
                         active = Some(capture);
                         let _ = reply.send(Ok(()));
@@ -202,18 +315,23 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
                         }
                     }
                     let live_transcript = capture.live_feeder.and_then(|f| f.finish());
-                    let samples = capture
-                        .samples_16k
+                    let (samples, voiced_ms) = capture
+                        .gate
                         .lock()
-                        .map(|g| g.clone())
-                        .unwrap_or_default();
+                        .map(|g| (g.samples().to_vec(), g.voiced_ms()))
+                        .unwrap_or_else(|_| (Vec::new(), 0));
                     let duration_ms = ((samples.len() as u64) * 1000) / (TARGET_SAMPLE_RATE as u64);
-                    let wav_bytes = encode_wav_16khz_mono_i16(&samples);
-                    let wav_base64 = base64::engine::general_purpose::STANDARD.encode(wav_bytes);
+                    let wav_base64 = if samples.is_empty() {
+                        String::new()
+                    } else {
+                        let wav_bytes = encode_wav_16khz_mono_i16(&samples);
+                        base64::engine::general_purpose::STANDARD.encode(wav_bytes)
+                    };
                     let _ = reply.send(Ok(NativeRecordingResult {
                         wav_base64,
                         mime_type: "audio/wav".into(),
                         duration_ms,
+                        voiced_ms,
                         sample_count: samples.len(),
                         live_transcript,
                     }));
@@ -222,6 +340,7 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
                         wav_base64: String::new(),
                         mime_type: "audio/wav".into(),
                         duration_ms: 0,
+                        voiced_ms: 0,
                         sample_count: 0,
                         live_transcript: None,
                     }));
@@ -243,7 +362,8 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
 fn open_default_mic_stream(
     app: AppHandle,
     vad_threshold: f32,
-    live_stt: Option<Box<dyn LiveSpeechStream>>,
+    gated: bool,
+    live_stt_factory: Option<LiveSttFactory>,
 ) -> Result<ActiveCapture, String> {
     let host = cpal::default_host();
     let device = host
@@ -259,10 +379,8 @@ fn open_default_mic_stream(
     let sample_format = supported_cfg.sample_format();
     let config: cpal::StreamConfig = supported_cfg.into();
 
-    let samples_16k = Arc::new(Mutex::new(Vec::<f32>::with_capacity(
-        TARGET_SAMPLE_RATE as usize * 5,
-    )));
-    let buffer_ref = samples_16k.clone();
+    let gate = Arc::new(Mutex::new(VadUtteranceGate::new(gated)));
+    let gate_ref = gate.clone();
     let resampler_ratio = (sample_rate as f64) / (TARGET_SAMPLE_RATE as f64);
     let resample_cursor = Arc::new(Mutex::new(0.0f64));
     let cursor_ref = resample_cursor.clone();
@@ -274,23 +392,43 @@ fn open_default_mic_stream(
     let vad_state_ref = vad_state.clone();
     let max_trigger_threshold = vad_threshold.clamp(0.011, 0.022);
 
-    // Spawn non-blocking background feeder thread for live streaming OS speech recognition
-    let (live_tx_for_cb, live_feeder) = if let Some(mut stt) = live_stt {
-        let (tx, rx_chunks) = mpsc::sync_channel::<Vec<f32>>(96);
-        let tx_clone = tx.clone();
-        let join = thread::spawn(move || {
-            while let Ok(chunk) = rx_chunks.recv() {
-                stt.push_pcm_16k(&chunk);
-            }
-            Some(stt)
-        });
-        (
-            Some(tx_clone),
-            Some(LiveSttFeeder {
-                tx: Some(tx),
-                join: Some(join),
-            }),
-        )
+    // Spawn non-blocking background feeder thread for live streaming OS speech recognition.
+    // When `gated = true`, the OS speech recognizer is lazily initialized ONLY when the first
+    // real voiced chunk arrives (zero idle OS recognizer timeout or background cost).
+    let (live_tx_for_cb, live_feeder) = if let Some(factory) = live_stt_factory {
+        let (eager_stt, lazy_factory) = if gated {
+            (None, Some(factory))
+        } else {
+            (factory(), None)
+        };
+        if !gated && eager_stt.is_none() {
+            (None, None)
+        } else {
+            let (tx, rx_chunks) = mpsc::sync_channel::<Vec<f32>>(96);
+            let tx_clone = tx.clone();
+            let join = thread::spawn(move || {
+                let mut stt_opt = eager_stt;
+                let mut pending_factory = lazy_factory;
+                while let Ok(chunk) = rx_chunks.recv() {
+                    if stt_opt.is_none() {
+                        if let Some(f) = pending_factory.take() {
+                            stt_opt = f();
+                        }
+                    }
+                    if let Some(ref mut stt) = stt_opt {
+                        stt.push_pcm_16k(&chunk);
+                    }
+                }
+                stt_opt
+            });
+            (
+                Some(tx_clone),
+                Some(LiveSttFeeder {
+                    tx: Some(tx),
+                    join: Some(join),
+                }),
+            )
+        }
     } else {
         (None, None)
     };
@@ -363,21 +501,21 @@ fn open_default_mic_stream(
             },
         );
 
-        // Downsample to 16kHz mono for lightweight WAV STT upload and real-time streaming STT
-        if let (Ok(mut out), Ok(mut cursor)) = (buffer_ref.lock(), cursor_ref.lock()) {
-            let start_len = out.len();
-            if out.len() < MAX_RECORDING_SAMPLES {
-                let mut pos = *cursor;
-                while (pos as usize) < mono.len() && out.len() < MAX_RECORDING_SAMPLES {
-                    out.push(mono[pos as usize]);
-                    pos += resampler_ratio;
-                }
-                *cursor = pos - mono.len() as f64;
+        // Downsample to 16kHz mono and pass through local 500ms Ring-Buffer VAD gate
+        if let (Ok(mut gate_guard), Ok(mut cursor)) = (gate_ref.lock(), cursor_ref.lock()) {
+            let mut frame_16k = Vec::with_capacity(((mono.len() as f64) / resampler_ratio) as usize + 2);
+            let mut pos = *cursor;
+            while (pos as usize) < mono.len() {
+                frame_16k.push(mono[pos as usize]);
+                pos += resampler_ratio;
             }
-            if let Some(ref tx) = live_tx_for_cb {
-                if out.len() > start_len {
+            *cursor = pos - mono.len() as f64;
+
+            let committed = gate_guard.push_16k_frame(&frame_16k, speech_detected);
+            if !committed.is_empty() {
+                if let Some(ref tx) = live_tx_for_cb {
                     if let Ok(mut batch) = live_batch_ref.lock() {
-                        batch.extend_from_slice(&out[start_len..]);
+                        batch.extend_from_slice(&committed);
                         if batch.len() >= LIVE_STT_CHUNK_SAMPLES {
                             let to_send = std::mem::take(&mut *batch);
                             let _ = tx.try_send(to_send);
@@ -437,7 +575,7 @@ fn open_default_mic_stream(
 
     Ok(ActiveCapture {
         _stream: stream,
-        samples_16k,
+        gate,
         live_batch,
         live_feeder,
     })
@@ -488,7 +626,7 @@ pub fn encode_wav_16khz_mono_i16(samples: &[f32]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{encode_wav_16khz_mono_i16, NativeAudioEngine};
+    use super::{encode_wav_16khz_mono_i16, NativeAudioEngine, VadUtteranceGate, PRE_ROLL_SAMPLES};
 
     #[test]
     fn encodes_valid_16khz_pcm16_wav_header_and_payload() {
@@ -508,6 +646,35 @@ mod tests {
             .stop_recording()
             .expect("stop_recording when idle succeeds");
         assert_eq!(idle.sample_count, 0);
+        assert_eq!(idle.voiced_ms, 0);
         assert!(idle.live_transcript.is_none());
+    }
+
+    #[test]
+    fn vad_gate_discards_hours_of_silence_and_preserves_500ms_pre_roll_on_speech() {
+        let mut gate = VadUtteranceGate::new(true);
+        let silence_chunk = vec![0.001f32; 1600]; // 100ms
+        // Feed 120 seconds of silence (far beyond 60s max utterance cap)
+        for _ in 0..1200 {
+            let committed = gate.push_16k_frame(&silence_chunk, false);
+            assert!(committed.is_empty());
+        }
+        assert!(!gate.is_capturing());
+        assert_eq!(gate.samples().len(), 0);
+        assert_eq!(gate.voiced_ms(), 0);
+
+        // Single brief click (<100ms) followed by silence must NOT trigger capture
+        let short_click = vec![0.3f32; 400]; // 25ms
+        assert!(gate.push_16k_frame(&short_click, true).is_empty());
+        assert!(gate.push_16k_frame(&silence_chunk, false).is_empty());
+        assert!(!gate.is_capturing());
+
+        // Real speech (>=100ms) flushes the 500ms ring buffer pre-roll without dropping first word
+        let speech_chunk = vec![0.25f32; 1600]; // 100ms
+        let first_commit = gate.push_16k_frame(&speech_chunk, true);
+        assert!(gate.is_capturing());
+        assert_eq!(first_commit.len(), PRE_ROLL_SAMPLES);
+        assert_eq!(gate.samples().len(), PRE_ROLL_SAMPLES);
+        assert!(gate.voiced_ms() >= 100);
     }
 }
