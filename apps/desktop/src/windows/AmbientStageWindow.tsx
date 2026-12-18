@@ -39,6 +39,7 @@ import {
   type StageBackdropTone,
 } from "../bridge";
 import { applyDocumentLocale, getMessages } from "../i18n";
+import { computeAmbientStageTargetBounds } from "./ambientStageBounds";
 
 interface PendingStageApproval {
   actionId: string;
@@ -156,6 +157,9 @@ export function AmbientStageWindow(): React.ReactElement {
   const stageTtsRef = useRef<StreamingSpeechPlayer | null>(null);
   if (!stageTtsRef.current) stageTtsRef.current = new StreamingSpeechPlayer();
   const editorialScrollRef = useRef<HTMLDivElement | null>(null);
+  const canvasScrollRef = useRef<HTMLDivElement | null>(null);
+  const syncBoundsRef = useRef<((allowShow: boolean) => void) | null>(null);
+  const lastStreamSyncAtRef = useRef<number>(0);
 
   const deltaAccRef = useRef<string>("");
   const stagePresentedThisTurnRef = useRef<boolean>(false);
@@ -921,39 +925,30 @@ export function AmbientStageWindow(): React.ReactElement {
 
     const computeBounds = (allowFallback: boolean) => {
       const rect = el.getBoundingClientRect();
-      const naturalW = Math.max(rect.width, el.scrollWidth);
-      const naturalH = Math.max(rect.height, el.scrollHeight);
-      if (naturalW <= 4 || naturalH <= 4) {
+      const innerScrollEl =
+        visualStyle === "editorial"
+          ? editorialScrollRef.current
+          : visualStyle === "canvas_text"
+            ? canvasScrollRef.current
+            : null;
+      const measured = computeAmbientStageTargetBounds({
+        anchorWidth: rect.width,
+        anchorHeight: rect.height,
+        anchorScrollWidth: el.scrollWidth,
+        anchorScrollHeight: el.scrollHeight,
+        innerScrollHeight: innerScrollEl?.scrollHeight,
+        innerClientHeight: innerScrollEl?.clientHeight,
+        isClickThroughMode,
+        pendingApproval: Boolean(pendingApproval),
+        visualStyle,
+        maxWidthPx: presentation?.maxWidthPx,
+        screenAvailHeight:
+          typeof window !== "undefined" ? window.screen?.availHeight : undefined,
+      });
+      if (!measured) {
         return allowFallback ? estimateFallbackBounds() : null;
       }
-      const padW = isClickThroughMode ? 28 : 32;
-      const padH = isClickThroughMode ? 24 : 32;
-      const preferredMinW = pendingApproval
-        ? 640
-        : visualStyle === "editorial"
-          ? Math.min(920, presentation?.maxWidthPx ?? 640)
-          : visualStyle === "canvas_text"
-            ? Math.min(920, presentation?.maxWidthPx ?? 560)
-            : 260;
-      const maxStageH = Math.max(
-        480,
-        Math.min(
-          920,
-          Math.round(
-            ((typeof window !== "undefined" ? window.screen?.availHeight : 900) ||
-              900) * 0.78,
-          ),
-        ),
-      );
-      const desiredW = Math.max(
-        preferredMinW,
-        Math.min(1240, Math.ceil(naturalW) + padW),
-      );
-      const desiredH = Math.max(
-        pendingApproval ? 280 : visualStyle === "editorial" ? 180 : 62,
-        Math.min(maxStageH, Math.ceil(naturalH) + padH),
-      );
-      return { desiredW, desiredH };
+      return { desiredW: measured.desiredW, desiredH: measured.desiredH };
     };
 
     const syncBounds = (allowShow: boolean) => {
@@ -964,8 +959,8 @@ export function AmbientStageWindow(): React.ReactElement {
       const key = `${effectivePosition}:${presentation?.nx ?? ""}:${presentation?.ny ?? ""}:${isClickThroughMode ? 1 : 0}:${pendingApproval ? 1 : 0}:${effectiveAlwaysOnTop ? 1 : 0}`;
       if (
         !allowShow &&
-        Math.abs(desiredW - lastW) < 6 &&
-        Math.abs(desiredH - lastH) < 6 &&
+        Math.abs(desiredW - lastW) < 4 &&
+        Math.abs(desiredH - lastH) < 4 &&
         key === lastKey
       ) {
         return;
@@ -991,6 +986,8 @@ export function AmbientStageWindow(): React.ReactElement {
       }
     };
 
+    syncBoundsRef.current = syncBounds;
+
     // Use setTimeout (never suspended by hidden macOS WKWebView) for initial reveal,
     // followed by a settle pass once the window is visible and fonts finish laying out.
     showTimer = window.setTimeout(() => {
@@ -1000,16 +997,23 @@ export function AmbientStageWindow(): React.ReactElement {
       }, 110);
     }, 24);
 
-    const ro = new ResizeObserver(() => {
+    const scheduleResizeSync = () => {
       if (!stageWindowShownRef.current) return;
       window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(() => syncBounds(false), 20);
-    });
+      resizeTimer = window.setTimeout(() => syncBounds(false), 24);
+    };
+
+    const ro = new ResizeObserver(scheduleResizeSync);
     ro.observe(el);
+    window.addEventListener("resize", scheduleResizeSync);
 
     return () => {
       cancelled = true;
+      if (syncBoundsRef.current === syncBounds) {
+        syncBoundsRef.current = null;
+      }
       ro.disconnect();
+      window.removeEventListener("resize", scheduleResizeSync);
       window.clearTimeout(showTimer);
       window.clearTimeout(settleTimer);
       window.clearTimeout(resizeTimer);
@@ -1028,6 +1032,33 @@ export function AmbientStageWindow(): React.ReactElement {
     backdropToneReady,
   ]);
 
+  // Grow the native stage window continuously while typewriter streaming appends text
+  // (true leading/trailing throttle so 20ms typewriter ticks never starve resizes),
+  // and perform a crisp final fit as soon as streaming completes.
+  useEffect(() => {
+    if (!isTauriRuntime() || !stageWindowShownRef.current || fadingOut) return;
+    if (!presentation && !pendingApproval) return;
+    if (!isStreaming) {
+      lastStreamSyncAtRef.current = 0;
+      const timer = window.setTimeout(() => {
+        syncBoundsRef.current?.(false);
+      }, 16);
+      return () => window.clearTimeout(timer);
+    }
+    const now = performance.now();
+    if (now - lastStreamSyncAtRef.current >= 55) {
+      lastStreamSyncAtRef.current = now;
+      syncBoundsRef.current?.(false);
+      return;
+    }
+    const remaining = Math.max(16, 55 - (now - lastStreamSyncAtRef.current));
+    const timer = window.setTimeout(() => {
+      lastStreamSyncAtRef.current = performance.now();
+      syncBoundsRef.current?.(false);
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [renderedText, isStreaming, fadingOut, presentation, pendingApproval]);
+
   const syncScrollHint = useCallback(() => {
     const node = editorialScrollRef.current;
     if (!node) {
@@ -1044,7 +1075,11 @@ export function AmbientStageWindow(): React.ReactElement {
       return;
     }
     const timer = window.setTimeout(syncScrollHint, 60);
-    return () => window.clearTimeout(timer);
+    window.addEventListener("resize", syncScrollHint);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", syncScrollHint);
+    };
   }, [visualStyle, presentation, renderedText, syncScrollHint]);
 
   const sendFollowUp = useCallback(async () => {
@@ -1322,6 +1357,7 @@ export function AmbientStageWindow(): React.ReactElement {
             {/* Mode B: Adaptive Frameless Spatial Typography (0-LLM screen-tone aware) */}
             {visualStyle === "canvas_text" && (
               <div
+                ref={canvasScrollRef}
                 className={[
                   "spatial-canvas-text",
                   isFramelessSurface ? "surface-frameless" : "",

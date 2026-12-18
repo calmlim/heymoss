@@ -56,11 +56,41 @@
 }
 
 /* In real Tauri non-fullscreen windows, Rust already positions the window on screen:
-   collapse outer padding to near-zero so invisible margins never steal desktop clicks. */
+   collapse outer padding to near-zero so invisible margins never steal desktop clicks,
+   and wire a full-height flex chain so inner sheets expand freely to fit content without
+   the `72vh` self-shrinking deadlock against a small native window viewport. */
 .spatial-stage-root.tauri-compact-host {
   padding: 6px 8px !important;
   justify-content: center;
   align-items: center;
+}
+
+.spatial-stage-root.tauri-compact-host .spatial-content-anchor {
+  max-height: 100%;
+  min-height: 0;
+}
+
+.spatial-stage-root.tauri-compact-host .spatial-output-wrap {
+  flex: 0 1 auto;
+  max-height: 100%;
+  min-height: 0;
+}
+
+.spatial-stage-root.tauri-compact-host .spatial-editorial-frame {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+.spatial-stage-root.tauri-compact-host .spatial-editorial-sheet,
+.spatial-stage-root.tauri-compact-host .spatial-canvas-text {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.spatial-stage-root.tauri-compact-host .spatial-hover-drawer,
+.spatial-stage-root.tauri-compact-host .spatial-hover-reply {
+  flex-shrink: 0;
 }
 
 .spatial-stage-root.fading-out {
