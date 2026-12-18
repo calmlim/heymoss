@@ -1,7 +1,12 @@
+#[allow(dead_code)]
+mod helpers;
+
 #[cfg(target_os = "windows")]
 use std::ffi::c_void;
 #[cfg(target_os = "windows")]
 use std::fs;
+#[cfg(target_os = "windows")]
+use std::io::{BufRead, BufReader, Write};
 #[cfg(target_os = "windows")]
 use std::mem::size_of;
 #[cfg(target_os = "windows")]
@@ -9,14 +14,14 @@ use std::os::windows::process::CommandExt;
 #[cfg(target_os = "windows")]
 use std::path::PathBuf;
 #[cfg(target_os = "windows")]
-use std::process::Command;
+use std::process::{Child, ChildStdin, Command, Stdio};
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[cfg(target_os = "windows")]
-use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering};
 #[cfg(target_os = "windows")]
-use std::sync::RwLock;
+use std::sync::{mpsc, Arc, Mutex, RwLock};
 #[cfg(target_os = "windows")]
 use std::thread;
 #[cfg(target_os = "windows")]
@@ -27,10 +32,15 @@ use super::traits::{
     select_display_for_rect, validate_http_url, AccessibilityProvider, ApplicationLauncher,
     CapturedScreenFrame, DesktopPlatform, DesktopWindowInfo, DisplayBoundsInfo,
     DisplayNormalizedCoord, ExternalWindowRef, FocusTracker, ForegroundAppInfo, InputController,
-    InstalledAppInfo, MediaAction, MouseButton, OcrScreenResult, OcrTextBlock, PermissionManager,
-    PermissionStatus, PlatformError, PlatformResult, PrivacyMonitor, ScreenPerceptionProvider,
-    SecretProtectionProvider, SpeechRecognizerProvider, SpeechTranscriptionResult,
-    SystemPermissionCheck, TrayIconStyle, UiTreeSnapshot,
+    InstalledAppInfo, LiveSpeechStream, MediaAction, MouseButton, OcrScreenResult, OcrTextBlock,
+    PermissionManager, PermissionStatus, PlatformError, PlatformResult, PrivacyMonitor,
+    ScreenPerceptionProvider, SecretProtectionProvider, SpeechRecognizerProvider,
+    SpeechTranscriptionResult, SystemPermissionCheck, TrayIconStyle, UiTreeSnapshot,
+};
+#[cfg(target_os = "windows")]
+use helpers::{
+    compute_scaled_capture_dimensions, f32_pcm_to_i16_le_bytes, parse_live_speech_line,
+    parse_win_capture_payload, WinSpeechStreamEvent, WinSpeechTranscriptAccumulator,
 };
 
 #[cfg(target_os = "windows")]
@@ -1151,10 +1161,94 @@ impl ScreenPerceptionProvider for WindowsPlatform {
         "main".into()
     }
 
-    fn capture_active_screen(&self, _max_dimension_px: u32) -> PlatformResult<CapturedScreenFrame> {
-        Err(PlatformError::PermissionDenied(
-            "windows_screen_capture_not_enabled".into(),
-        ))
+    fn capture_active_screen(&self, max_dimension_px: u32) -> PlatformResult<CapturedScreenFrame> {
+        self.capture_display_screen(max_dimension_px, None)
+    }
+
+    fn capture_display_screen(
+        &self,
+        max_dimension_px: u32,
+        display_id: Option<&str>,
+    ) -> PlatformResult<CapturedScreenFrame> {
+        let target_did = display_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| self.resolve_display_for_target(None));
+        let disp = win32_resolve_display(&target_did);
+        let src_w = disp.width.round().max(1.0) as u32;
+        let src_h = disp.height.round().max(1.0) as u32;
+        let (dst_w, dst_h) = compute_scaled_capture_dimensions(src_w, src_h, max_dimension_px);
+
+        let script = r#"
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Drawing
+$ox = [int]$env:HEYMOSS_CAP_X
+$oy = [int]$env:HEYMOSS_CAP_Y
+$sw = [Math]::Max(1, [int]$env:HEYMOSS_CAP_SW)
+$sh = [Math]::Max(1, [int]$env:HEYMOSS_CAP_SH)
+$dw = [Math]::Max(1, [int]$env:HEYMOSS_CAP_DW)
+$dh = [Math]::Max(1, [int]$env:HEYMOSS_CAP_DH)
+$src = New-Object System.Drawing.Bitmap($sw, $sh)
+$g = [System.Drawing.Graphics]::FromImage($src)
+$g.CopyFromScreen((New-Object System.Drawing.Point($ox, $oy)), [System.Drawing.Point]::Empty, (New-Object System.Drawing.Size($sw, $sh)))
+$g.Dispose()
+$target = $src
+if ($dw -ne $sw -or $dh -ne $sh) {
+  $resized = New-Object System.Drawing.Bitmap($dw, $dh)
+  $rg = [System.Drawing.Graphics]::FromImage($resized)
+  $rg.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+  $rg.DrawImage($src, 0, 0, $dw, $dh)
+  $rg.Dispose()
+  $src.Dispose()
+  $target = $resized
+}
+$ms = New-Object System.IO.MemoryStream
+$codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+if ($codec) {
+  $enc = New-Object System.Drawing.Imaging.EncoderParameters(1)
+  $enc.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]78)
+  $target.Save($ms, $codec, $enc)
+  $enc.Dispose()
+} else {
+  $target.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+}
+$b64 = [Convert]::ToBase64String($ms.ToArray())
+$ms.Dispose()
+$target.Dispose()
+[Console]::Out.Write((@{ base64 = $b64; width = $dw; height = $dh } | ConvertTo-Json -Compress))
+"#;
+
+        let out = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script,
+            ])
+            .env("HEYMOSS_CAP_X", (disp.origin_x.round() as i32).to_string())
+            .env("HEYMOSS_CAP_Y", (disp.origin_y.round() as i32).to_string())
+            .env("HEYMOSS_CAP_SW", src_w.to_string())
+            .env("HEYMOSS_CAP_SH", src_h.to_string())
+            .env("HEYMOSS_CAP_DW", dst_w.to_string())
+            .env("HEYMOSS_CAP_DH", dst_h.to_string())
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| {
+                PlatformError::Internal(format!("Windows screen capture invocation failed: {e}"))
+            })?;
+
+        if !out.status.success() {
+            return Err(PlatformError::Internal(format!(
+                "Windows native screen capture error: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        parse_win_capture_payload(&stdout, disp.display_id)
     }
 
     fn ocr_active_screen(&self, language: &str) -> PlatformResult<OcrScreenResult> {
@@ -1389,6 +1483,312 @@ $engine.Dispose()
             latency_ms: started.elapsed().as_millis() as u64,
             engine: "windows_system_speech".into(),
         })
+    }
+
+    fn start_live_speech_stream(
+        &self,
+        language: &str,
+        on_partial: Box<dyn Fn(String, bool) + Send + Sync>,
+    ) -> PlatformResult<Option<Box<dyn LiveSpeechStream>>> {
+        WindowsLiveSpeechStream::start(language, on_partial)
+    }
+}
+
+#[cfg(target_os = "windows")]
+struct WindowsLiveSpeechStream {
+    child: Option<Child>,
+    stdin: Option<ChildStdin>,
+    pcm_scratch: Vec<u8>,
+    broken_pipe: bool,
+    cancelled: Arc<AtomicBool>,
+    acc: Arc<Mutex<WinSpeechTranscriptAccumulator>>,
+    reader_handle: Option<thread::JoinHandle<()>>,
+}
+
+#[cfg(target_os = "windows")]
+impl WindowsLiveSpeechStream {
+    fn start(
+        language: &str,
+        on_partial: Box<dyn Fn(String, bool) + Send + Sync>,
+    ) -> PlatformResult<Option<Box<dyn LiveSpeechStream>>> {
+        // Inline C# runner compiled in-memory by .NET using Windows built-in System.Speech
+        // (zero Python, zero external DLLs). Reads raw 16kHz mono PCM16 bytes from stdin
+        // and streams PARTIAL:/FINAL: UTF-8 lines over stdout in real time.
+        let script = r#"
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Speech
+$code = @'
+using System;
+using System.IO;
+using System.Threading;
+using System.Speech.AudioFormat;
+using System.Speech.Recognition;
+
+public sealed class HeyMossStdinPcmStream : Stream {
+    private readonly Stream _inner;
+    public HeyMossStdinPcmStream(Stream inner) { _inner = inner; }
+    public override bool CanRead { get { return true; } }
+    public override bool CanSeek { get { return false; } }
+    public override bool CanWrite { get { return false; } }
+    public override long Length { get { throw new NotSupportedException(); } }
+    public override long Position {
+        get { throw new NotSupportedException(); }
+        set { throw new NotSupportedException(); }
+    }
+    public override void Flush() {}
+    public override long Seek(long offset, SeekOrigin origin) { throw new NotSupportedException(); }
+    public override void SetLength(long value) { throw new NotSupportedException(); }
+    public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
+    public override int Read(byte[] buffer, int offset, int count) {
+        if (count <= 0) return 0;
+        int n = _inner.Read(buffer, offset, count);
+        return n < 0 ? 0 : n;
+    }
+}
+
+public static class HeyMossLiveSpeechRunner {
+    public static int Run(string wantLocale) {
+        var installed = SpeechRecognitionEngine.InstalledRecognizers();
+        if (installed == null || installed.Count == 0) {
+            Console.Out.WriteLine("ERR:NO_WINDOWS_SPEECH_PACK");
+            Console.Out.Flush();
+            return 2;
+        }
+        RecognizerInfo picked = null;
+        if (!string.IsNullOrWhiteSpace(wantLocale)) {
+            foreach (var info in installed) {
+                if (string.Equals(info.Culture.Name, wantLocale, StringComparison.OrdinalIgnoreCase)) {
+                    picked = info;
+                    break;
+                }
+            }
+            if (picked == null) {
+                var prefix = wantLocale.Split('-')[0];
+                foreach (var info in installed) {
+                    if (string.Equals(info.Culture.TwoLetterISOLanguageName, prefix, StringComparison.OrdinalIgnoreCase)) {
+                        picked = info;
+                        break;
+                    }
+                }
+            }
+        }
+        if (picked == null) picked = installed[0];
+
+        using (var engine = new SpeechRecognitionEngine(picked.Id))
+        using (var done = new ManualResetEventSlim(false)) {
+            engine.LoadGrammar(new DictationGrammar());
+            engine.SpeechHypothesized += (s, e) => {
+                var txt = (e.Result != null ? e.Result.Text : null);
+                if (!string.IsNullOrWhiteSpace(txt)) {
+                    Console.Out.WriteLine("PARTIAL:" + txt.Replace("\r", " ").Replace("\n", " ").Trim());
+                    Console.Out.Flush();
+                }
+            };
+            engine.SpeechRecognized += (s, e) => {
+                var txt = (e.Result != null ? e.Result.Text : null);
+                if (!string.IsNullOrWhiteSpace(txt)) {
+                    Console.Out.WriteLine("FINAL:" + txt.Replace("\r", " ").Replace("\n", " ").Trim());
+                    Console.Out.Flush();
+                }
+            };
+            engine.RecognizeCompleted += (s, e) => {
+                done.Set();
+            };
+
+            var fmt = new SpeechAudioFormatInfo(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono);
+            using (var rawStdin = Console.OpenStandardInput())
+            using (var pcmStream = new HeyMossStdinPcmStream(rawStdin)) {
+                engine.SetInputToAudioStream(pcmStream, fmt);
+                engine.RecognizeAsync(RecognizeMode.Multiple);
+                Console.Out.WriteLine("READY");
+                Console.Out.Flush();
+                done.Wait();
+            }
+        }
+        return 0;
+    }
+}
+'@
+Add-Type -TypeDefinition $code -ReferencedAssemblies @('System.Speech')
+[HeyMossLiveSpeechRunner]::Run($env:HEYMOSS_STT_LOCALE) | Out-Null
+"#;
+
+        let mut child = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .env("HEYMOSS_STT_LOCALE", language)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| {
+                PlatformError::Internal(format!("Windows live speech spawn failed: {e}"))
+            })?;
+
+        let stdin = child.stdin.take();
+        let Some(stdout) = child.stdout.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        };
+
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let acc = Arc::new(Mutex::new(WinSpeechTranscriptAccumulator::default()));
+        let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+
+        let cancelled_bg = cancelled.clone();
+        let acc_bg = acc.clone();
+        let reader_handle = thread::spawn(move || {
+            let mut ready_tx = Some(ready_tx);
+            let reader = BufReader::new(stdout);
+            for line_res in reader.lines() {
+                let Ok(line) = line_res else { break };
+                if cancelled_bg.load(AtomicOrdering::Relaxed) {
+                    break;
+                }
+                match parse_live_speech_line(&line) {
+                    Some(WinSpeechStreamEvent::Ready) => {
+                        if let Some(tx) = ready_tx.take() {
+                            let _ = tx.send(Ok(()));
+                        }
+                    }
+                    Some(WinSpeechStreamEvent::Error(err)) => {
+                        if let Some(tx) = ready_tx.take() {
+                            let _ = tx.send(Err(err));
+                        }
+                        break;
+                    }
+                    Some(WinSpeechStreamEvent::Partial(text)) => {
+                        if let Some(tx) = ready_tx.take() {
+                            let _ = tx.send(Ok(()));
+                        }
+                        let full = acc_bg
+                            .lock()
+                            .map(|mut g| g.push_partial(&text))
+                            .unwrap_or(text);
+                        if !full.is_empty() {
+                            on_partial(full, false);
+                        }
+                    }
+                    Some(WinSpeechStreamEvent::Final(text)) => {
+                        if let Some(tx) = ready_tx.take() {
+                            let _ = tx.send(Ok(()));
+                        }
+                        let full = acc_bg
+                            .lock()
+                            .map(|mut g| g.push_final(&text))
+                            .unwrap_or(text);
+                        if !full.is_empty() {
+                            on_partial(full, true);
+                        }
+                    }
+                    None => {}
+                }
+            }
+            if let Some(tx) = ready_tx.take() {
+                let _ = tx.send(Err("windows_live_speech_closed_before_ready".into()));
+            }
+        });
+
+        // Wait briefly for .NET engine startup; gracefully fall back to batch STT on missing pack/timeout
+        match ready_rx.recv_timeout(Duration::from_millis(3200)) {
+            Ok(Ok(())) => Ok(Some(Box::new(Self {
+                child: Some(child),
+                stdin,
+                pcm_scratch: Vec::with_capacity(4096),
+                broken_pipe: false,
+                cancelled,
+                acc,
+                reader_handle: Some(reader_handle),
+            }))),
+            Ok(Err(_)) | Err(_) => {
+                cancelled.store(true, AtomicOrdering::Relaxed);
+                drop(stdin);
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader_handle.join();
+                Ok(None)
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl LiveSpeechStream for WindowsLiveSpeechStream {
+    fn push_pcm_16k(&mut self, samples: &[f32]) {
+        if self.broken_pipe || samples.is_empty() {
+            return;
+        }
+        let Some(stdin) = self.stdin.as_mut() else {
+            return;
+        };
+        f32_pcm_to_i16_le_bytes(samples, &mut self.pcm_scratch);
+        if stdin.write_all(&self.pcm_scratch).is_err() {
+            self.broken_pipe = true;
+        }
+    }
+
+    fn finish(mut self: Box<Self>) -> PlatformResult<Option<String>> {
+        // Closing stdin signals EOF to HeyMossStdinPcmStream so SpeechRecognitionEngine
+        // commits the final utterance and emits RecognizeCompleted cleanly.
+        drop(self.stdin.take());
+        if let Some(mut child) = self.child.take() {
+            let deadline = Instant::now() + Duration::from_millis(2400);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(_)) => break,
+                    Ok(None) if Instant::now() < deadline => {
+                        thread::sleep(Duration::from_millis(25));
+                    }
+                    _ => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(handle) = self.reader_handle.take() {
+            let _ = handle.join();
+        }
+        let text = self
+            .acc
+            .lock()
+            .map(|g| g.combined())
+            .unwrap_or_default();
+        Ok(if text.is_empty() { None } else { Some(text) })
+    }
+
+    fn cancel(mut self: Box<Self>) {
+        self.cancelled.store(true, AtomicOrdering::Relaxed);
+        drop(self.stdin.take());
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(handle) = self.reader_handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for WindowsLiveSpeechStream {
+    fn drop(&mut self) {
+        self.cancelled.store(true, AtomicOrdering::Relaxed);
+        drop(self.stdin.take());
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
