@@ -7,7 +7,7 @@ use crate::host_bridge::{next_overlay_id, now_unix_ms, ActionOverlayEvent};
 use crate::perception::resolve_active_target_info;
 use crate::AppRuntimeState;
 
-pub(crate) const ORB_CAPSULE_EXTRA_H: f64 = 68.0;
+pub(crate) const ORB_CAPSULE_EXTRA_H: f64 = 52.0;
 pub(crate) const ORB_POPOVER_EXTRA_H: f64 = 236.0;
 pub(crate) const ORB_MENU_EXTRA_H: f64 = 244.0;
 

@@ -190,7 +190,7 @@ export function createBudgetPolicyForPreset(
       return {
         preset,
         maxStepsPerTask: 12,
-        maxTokensPerTask: 25_000,
+        maxTokensPerTask: 40_000,
         maxImageDimensionPx: 1024,
         keepRawVisualHistorySteps: 1,
         enablePromptCaching: true,
@@ -201,7 +201,7 @@ export function createBudgetPolicyForPreset(
       return {
         preset,
         maxStepsPerTask: 15,
-        maxTokensPerTask: 50_000,
+        maxTokensPerTask: 120_000,
         maxImageDimensionPx: 1280,
         keepRawVisualHistorySteps: 1,
         enablePromptCaching: true,
@@ -212,7 +212,7 @@ export function createBudgetPolicyForPreset(
       return {
         preset,
         maxStepsPerTask: 25,
-        maxTokensPerTask: 120_000,
+        maxTokensPerTask: 250_000,
         maxImageDimensionPx: 1600,
         keepRawVisualHistorySteps: 1,
         enablePromptCaching: true,

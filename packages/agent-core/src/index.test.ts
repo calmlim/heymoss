@@ -178,6 +178,36 @@ describe("@heymoss/agent-core", () => {
     expect(gem.cachedInputTokens).toBe(20);
   });
 
+  it("reads DeepSeek top-level prompt_cache_hit_tokens into cachedInputTokens", async () => {
+    const mock = await startMockServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({ choices: [{ delta: { content: "Cached DS" } }] })}\n\n`,
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          choices: [],
+          usage: {
+            prompt_tokens: 10000,
+            completion_tokens: 200,
+            prompt_cache_hit_tokens: 8500,
+          },
+        })}\n\n`,
+      );
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+    const client = new UnifiedLlmClient();
+    const res = await client.completeText({
+      profile: { providerId: "deepseek", model: "deepseek-chat", baseUrl: mock.url },
+      apiKey: "test-key",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.text).toBe("Cached DS");
+    expect(res.inputTokens).toBe(10000);
+    expect(res.cachedInputTokens).toBe(8500);
+  });
+
   it("evaluates bounded routing decisions via FastLlmDecisionFallback", async () => {
     const mock = await startMockServer((_req, res) => {
       res.writeHead(200, { "Content-Type": "text/event-stream" });

@@ -146,7 +146,7 @@ export function OrbOverlayPanel({
                 onClick={stopVoiceListening}
                 title={msg.orb.finishVoice}
               >
-                <CheckIcon size={11} />
+                <CheckIcon size={10} />
               </button>
               <button
                 type="button"
@@ -154,7 +154,7 @@ export function OrbOverlayPanel({
                 onClick={cancelVoiceListening}
                 title={msg.orb.cancelVoice}
               >
-                <CloseIcon size={11} />
+                <CloseIcon size={10} />
               </button>
             </div>
           )}

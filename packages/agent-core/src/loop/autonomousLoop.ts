@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  getProviderPreset,
   isActionOnlyUserIntent,
   wantsOneShotVoiceReply,
   type AmbientStageDirective,
@@ -18,7 +19,12 @@ import {
   GuardedToolExecutor,
   type RouteTarget,
 } from "@heymoss/drivers";
-import { LoopAndBudgetGuard, wrapUntrustedData } from "@heymoss/security-guard";
+import {
+  LoopAndBudgetGuard,
+  computeEffectiveBudgetTokens,
+  wrapUntrustedData,
+  type LoopGuardDecision,
+} from "@heymoss/security-guard";
 import {
   ContextCompactor,
   type AgentStepRecord,
@@ -131,6 +137,103 @@ interface NativeToolExchange {
  * - SteerableTaskQueue (mid-flight voice/text corrections without restart)
  * - GuardedToolExecutor (3-tier policy + unforgeable raw param approval + audit)
  */
+function resolveUserNoticeLang(
+  configLanguage: string | undefined,
+  turnText: string,
+): "zh-CN" | "zh-TW" | "ja" | "ko" | "en" {
+  const pref = (configLanguage ?? "").toLowerCase();
+  if (pref.startsWith("zh-tw") || pref.startsWith("zh-hk") || pref.startsWith("zh-hant")) {
+    return "zh-TW";
+  }
+  if (pref.startsWith("zh")) return "zh-CN";
+  if (pref.startsWith("ja")) return "ja";
+  if (pref.startsWith("ko")) return "ko";
+  if (pref && pref !== "auto") return "en";
+  if (/[\u3040-\u30ff]/.test(turnText)) return "ja";
+  if (/[\uac00-\ud7af]/.test(turnText)) return "ko";
+  if (/[\u4e00-\u9fff]/.test(turnText)) return "zh-CN";
+  return "en";
+}
+
+function formatLoopGuardPauseMessage(
+  guardCheck: LoopGuardDecision,
+  stepsExecuted: number,
+  maxTokensPerTask: number,
+  configLanguage: string | undefined,
+  turnText: string,
+): string {
+  const lang = resolveUserNoticeLang(configLanguage, turnText);
+  const budgetK = Math.max(1, Math.round(maxTokensPerTask / 1000));
+
+  if (guardCheck.code === "token_budget") {
+    switch (lang) {
+      case "zh-CN":
+        return `已完成前 ${stepsExecuted} 步，达到本次任务预算上限（约 ${budgetK}k 等效 Token），已自动暂停。说「继续」可接着执行，或在「设置 → 模型与预算」调高档位。`;
+      case "zh-TW":
+        return `已完成前 ${stepsExecuted} 步，達到本次任務預算上限（約 ${budgetK}k 等效 Token），已自動暫停。說「繼續」可接著執行，或在「設定 → 模型與預算」調高檔位。`;
+      case "ja":
+        return `${stepsExecuted}ステップ完了後、タスク予算上限（約${budgetK}k相当トークン）に達したため一時停止しました。「続けて」と伝えるか、設定で予算プリセットを上げてください。`;
+      case "ko":
+        return `${stepsExecuted}단계 완료 후 작업 토큰 예산(약 ${budgetK}k 환산 토큰)에 도달해 일시 중지했습니다. "계속"이라고 말하거나 설정에서 예산 프리셋을 높여 주세요.`;
+      default:
+        return `Paused after ${stepsExecuted} steps at the task budget cap (~${budgetK}k effective tokens). Say "continue" to resume, or raise the budget preset in Settings → Models.`;
+    }
+  }
+
+  if (guardCheck.code === "max_steps") {
+    switch (lang) {
+      case "zh-CN":
+        return `已连续执行 ${stepsExecuted} 步并自动暂停，防止任务失控。如需接着处理，直接说「继续」即可。`;
+      case "zh-TW":
+        return `已連續執行 ${stepsExecuted} 步並自動暫停，防止任務失控。如需接著處理，直接說「繼續」即可。`;
+      case "ja":
+        return `${stepsExecuted}ステップ連続実行したため安全のため一時停止しました。続ける場合は「続けて」と伝えてください。`;
+      case "ko":
+        return `${stepsExecuted}단계를 연속 실행한 뒤 안전하게 일시 중지했습니다. 이어서 진행하려면 "계속"이라고 말해 주세요.`;
+      default:
+        return `Paused safely after ${stepsExecuted} steps. Say "continue" if you want me to keep going.`;
+    }
+  }
+
+  if (guardCheck.code === "stagnation") {
+    switch (lang) {
+      case "zh-CN":
+        return `连续几步页面状态未变化，已自动暂停以免空转。你可以切换页面或给出更具体的下一步指令。`;
+      case "zh-TW":
+        return `連續幾步畫面狀態未變化，已自動暫停以免空轉。你可以切換頁面或給出更具體的下一步指令。`;
+      case "ja":
+        return `画面状態が連続して変化しなかったため一時停止しました。画面を切り替えるか、次の手順を具体的に指示してください。`;
+      case "ko":
+        return `화면 상태가 연속으로 변하지 않아 자동 일시 중지했습니다. 화면을 전환하거나 다음 지시를 구체적으로 알려 주세요.`;
+      default:
+        return `Paused automatically because the screen state stopped changing across consecutive steps. Adjust the window or give a more specific next step.`;
+    }
+  }
+
+  return lang === "zh-CN"
+    ? `任务已安全暂停：${guardCheck.reason ?? "达到安全上限"}`
+    : `Task paused safely: ${guardCheck.reason ?? "safety limit reached"}`;
+}
+
+function formatUserAbortMessage(
+  configLanguage: string | undefined,
+  turnText: string,
+): string {
+  const lang = resolveUserNoticeLang(configLanguage, turnText);
+  switch (lang) {
+    case "zh-CN":
+      return "已按你的指令中止当前任务。";
+    case "zh-TW":
+      return "已依你的指令中止目前任務。";
+    case "ja":
+      return "ご指示どおり現在のタスクを中止しました。";
+    case "ko":
+      return "요청에 따라 현재 작업을 중지했습니다.";
+    default:
+      return "Stopped the current task as requested.";
+  }
+}
+
 export class AutonomousAgentLoop {
   private readonly compactor = new ContextCompactor();
 
@@ -202,7 +305,7 @@ export class AutonomousAgentLoop {
           disposition: "abort",
           instruction: abortInstruction,
         });
-        const abortMsg = "已按你的指令中止当前任务。";
+        const abortMsg = formatUserAbortMessage(config.language, turn.text);
         emit({
           type: "delta",
           turnId: turn.turnId,
@@ -418,9 +521,18 @@ export class AutonomousAgentLoop {
         }
       }
 
+      const effectiveProtocol =
+        profile.protocol ?? getProviderPreset(profile.providerId).protocol;
+      const effectiveUsageTokens = computeEffectiveBudgetTokens({
+        inputTokens: completion.inputTokens,
+        outputTokens: completion.outputTokens,
+        cachedInputTokens: completion.cachedInputTokens,
+        cachedIncludedInInput: effectiveProtocol !== "anthropic",
+      });
       const usedTokens =
-        completion.inputTokens + completion.outputTokens ||
-        Math.ceil((turn.text.length + completion.text.length) / 3);
+        effectiveUsageTokens > 0
+          ? effectiveUsageTokens
+          : Math.ceil((turn.text.length + completion.text.length) / 3);
 
       if (completion.inputTokens > 0 || completion.outputTokens > 0) {
         emit({
@@ -614,7 +726,7 @@ export class AutonomousAgentLoop {
             disposition: "abort",
             instruction: abortInstruction,
           });
-          const abortMsg = "已按你的指令中止后续操作。";
+          const abortMsg = formatUserAbortMessage(config.language, turn.text);
           emit({ type: "delta", turnId: turn.turnId, text: abortMsg });
           return {
             completed: false,
@@ -851,7 +963,13 @@ export class AutonomousAgentLoop {
 
       const guardCheck = budgetGuard.recordStep(usedTokens, stateHash);
       if (!guardCheck.allowed) {
-        const msg = `任务已自动安全暂停：${guardCheck.reason}`;
+        const msg = formatLoopGuardPauseMessage(
+          guardCheck,
+          stepCounter,
+          config.costPolicy.maxTokensPerTask,
+          config.language,
+          turn.text,
+        );
         emit({
           type: "stage_present",
           turnId: turn.turnId,

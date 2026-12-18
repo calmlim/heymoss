@@ -249,7 +249,7 @@ impl Default for HeyMossConfig {
             cost_policy: TokenBudgetPolicy {
                 preset: "balanced".into(),
                 max_steps_per_task: 15,
-                max_tokens_per_task: 50_000,
+                max_tokens_per_task: 120_000,
                 max_image_dimension_px: 1280,
                 keep_raw_visual_history_steps: 1,
                 enable_prompt_caching: true,
@@ -299,11 +299,25 @@ pub fn config_file_path() -> Result<PathBuf, String> {
     Ok(target)
 }
 
+fn upgrade_legacy_token_budget(cfg: &mut HeyMossConfig) {
+    match (
+        cfg.cost_policy.preset.as_str(),
+        cfg.cost_policy.max_tokens_per_task,
+    ) {
+        ("eco", 25_000) => cfg.cost_policy.max_tokens_per_task = 40_000,
+        ("balanced", 50_000) => cfg.cost_policy.max_tokens_per_task = 120_000,
+        ("performance", 120_000) => cfg.cost_policy.max_tokens_per_task = 250_000,
+        _ => {}
+    }
+}
+
 pub fn load_config_from_path(path: &PathBuf) -> HeyMossConfig {
     let Ok(raw) = fs::read_to_string(path) else {
         return HeyMossConfig::default();
     };
-    serde_json::from_str::<HeyMossConfig>(&raw).unwrap_or_default()
+    let mut cfg = serde_json::from_str::<HeyMossConfig>(&raw).unwrap_or_default();
+    upgrade_legacy_token_budget(&mut cfg);
+    cfg
 }
 
 pub fn save_config_to_path(path: &PathBuf, cfg: &HeyMossConfig) -> Result<(), String> {
@@ -356,6 +370,30 @@ mod tests {
         assert_eq!(loaded.execution_mode, "virtual_stage");
         assert_eq!(loaded.secret_storage_mode, "local_encrypted");
         assert!(loaded.companion_behavior.eye_tracking);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_token_budget_upgrades_preserving_custom_caps() {
+        let dir = std::env::temp_dir().join("heymoss_budget_upgrade_test");
+        let path = dir.join("config.json");
+
+        // Legacy balanced 50k auto-upgrades to 120k
+        let mut legacy = HeyMossConfig::default();
+        legacy.cost_policy.preset = "balanced".into();
+        legacy.cost_policy.max_tokens_per_task = 50_000;
+        save_config_to_path(&path, &legacy).unwrap();
+        let upgraded = load_config_from_path(&path);
+        assert_eq!(upgraded.cost_policy.max_tokens_per_task, 120_000);
+
+        // User-customized cap stays untouched
+        let mut custom = HeyMossConfig::default();
+        custom.cost_policy.preset = "balanced".into();
+        custom.cost_policy.max_tokens_per_task = 77_777;
+        save_config_to_path(&path, &custom).unwrap();
+        let preserved = load_config_from_path(&path);
+        assert_eq!(preserved.cost_policy.max_tokens_per_task, 77_777);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

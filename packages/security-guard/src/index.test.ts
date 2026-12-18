@@ -5,6 +5,7 @@ import {
   ApprovalGate,
   AuditTimeline,
   LoopAndBudgetGuard,
+  computeEffectiveBudgetTokens,
   wrapUntrustedData,
 } from "./index.js";
 
@@ -137,14 +138,50 @@ describe("@heymoss/security-guard", () => {
     expect(guard.recordStep(1000, "hash-a").allowed).toBe(true);
     const tripped = guard.recordStep(1000, "hash-a");
     expect(tripped.allowed).toBe(false);
+    expect(tripped.code).toBe("stagnation");
     expect(tripped.reason).toContain("stagnation loop");
 
     const budgetGuard = new LoopAndBudgetGuard(
       createBudgetPolicyForPreset("eco"),
     );
-    const over = budgetGuard.recordStep(30_000, "hash-1");
+    const over = budgetGuard.recordStep(45_000, "hash-1");
     expect(over.allowed).toBe(false);
+    expect(over.code).toBe("token_budget");
     expect(over.reason).toContain("token budget");
+  });
+
+  it("discounts prompt-cached input tokens when computing effective budget usage", () => {
+    // OpenAI / DeepSeek / Gemini: prompt_tokens includes cached_tokens (10k input, 8k cached, 500 output)
+    // Effective = (10000 - 8000) + 8000 * 0.2 + 500 = 2000 + 1600 + 500 = 4100
+    expect(
+      computeEffectiveBudgetTokens({
+        inputTokens: 10_000,
+        cachedInputTokens: 8_000,
+        outputTokens: 500,
+        cachedIncludedInInput: true,
+      }),
+    ).toBe(4_100);
+
+    // Anthropic: input_tokens excludes cache_read_input_tokens
+    // Effective = 2000 + 8000 * 0.2 + 500 = 4100
+    expect(
+      computeEffectiveBudgetTokens({
+        inputTokens: 2_000,
+        cachedInputTokens: 8_000,
+        outputTokens: 500,
+        cachedIncludedInInput: false,
+      }),
+    ).toBe(4_100);
+
+    // Defensive guard when cached exceeds input
+    expect(
+      computeEffectiveBudgetTokens({
+        inputTokens: 1_000,
+        cachedInputTokens: 5_000,
+        outputTokens: 200,
+        cachedIncludedInInput: true,
+      }),
+    ).toBe(400);
   });
 
   it("suspends mutating actions in ApprovalGate and records audit timeline entries", async () => {

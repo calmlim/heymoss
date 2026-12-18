@@ -175,6 +175,7 @@ export async function* streamOpenAiCompatible(
           prompt_tokens?: number;
           completion_tokens?: number;
           prompt_tokens_details?: { cached_tokens?: number };
+          prompt_cache_hit_tokens?: number;
         }
       | undefined;
     if (usage && typeof usage.prompt_tokens === "number") {
@@ -182,7 +183,10 @@ export async function* streamOpenAiCompatible(
         type: "usage",
         inputTokens: usage.prompt_tokens,
         outputTokens: usage.completion_tokens ?? 0,
-        cachedInputTokens: usage.prompt_tokens_details?.cached_tokens ?? 0,
+        cachedInputTokens:
+          usage.prompt_tokens_details?.cached_tokens ??
+          usage.prompt_cache_hit_tokens ??
+          0,
       };
     }
   }

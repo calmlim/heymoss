@@ -58,8 +58,8 @@ export const LiveVoiceWaveform: React.FC<LiveVoiceWaveformProps> = ({
       dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
       if (variant === "backdrop") {
         const rect = canvas.getBoundingClientRect();
-        cssW = Math.max(80, Math.round(rect.width || width));
-        cssH = Math.max(28, Math.round(rect.height || height));
+        cssW = Math.max(48, Math.round(rect.width || width));
+        cssH = Math.max(18, Math.round(rect.height || height));
       } else {
         cssW = width;
         cssH = height;
@@ -206,116 +206,112 @@ export const LiveVoiceWaveform: React.FC<LiveVoiceWaveformProps> = ({
       ctx.clearRect(0, 0, w, h);
 
       if (variant === "backdrop") {
-        // Subtle ambient bottom aurora mist that breathes with voice energy
-        const mistAlpha = (0.14 + smoothAmp * 0.24) * (1 - textDimBlend * 0.28);
+        const compactIdle = w <= 108 && textDimBlend < 0.35;
+        // Subtle inner aurora bloom that breathes softly without muddying the glass pill
+        const mistAlpha =
+          (compactIdle ? 0.1 + smoothAmp * 0.2 : 0.11 + smoothAmp * 0.18) *
+          (1 - textDimBlend * 0.45);
         const aura = ctx.createRadialGradient(
           w * (0.5 + Math.sin(phase * 0.22) * 0.14),
-          h * (0.78 + textDimBlend * 0.12),
-          2,
+          h * (0.64 + textDimBlend * 0.2),
+          1,
           w * 0.5,
-          h * 0.72,
-          w * 0.62,
+          h * 0.62,
+          w * 0.54,
         );
         if (liveModeRef.current) {
           aura.addColorStop(0, `rgba(47, 209, 157, ${mistAlpha.toFixed(3)})`);
           aura.addColorStop(
-            0.52,
-            `rgba(56, 189, 248, ${(mistAlpha * 0.55).toFixed(3)})`,
+            0.55,
+            `rgba(56, 189, 248, ${(mistAlpha * 0.48).toFixed(3)})`,
           );
           aura.addColorStop(1, "rgba(10, 16, 26, 0)");
         } else {
           aura.addColorStop(0, `rgba(56, 189, 248, ${mistAlpha.toFixed(3)})`);
           aura.addColorStop(
-            0.52,
-            `rgba(47, 209, 157, ${(mistAlpha * 0.52).toFixed(3)})`,
+            0.55,
+            `rgba(47, 209, 157, ${(mistAlpha * 0.46).toFixed(3)})`,
           );
           aura.addColorStop(1, "rgba(10, 16, 26, 0)");
         }
         ctx.fillStyle = aura;
         ctx.fillRect(0, 0, w, h);
 
-        // Shift waves slightly downward beneath transcript text while keeping silk ribbons clearly legible
-        const midY = h * (0.51 + textDimBlend * 0.14);
-        const visibility = 1 - textDimBlend * 0.22;
-        const maxReach = h * (0.37 - textDimBlend * 0.08);
-        const pts = Math.max(44, Math.min(88, Math.round(w / 4)));
+        // Keep idle micro-pill centered and crisp; recede subtly beneath streaming transcript text
+        const midY = h * (0.5 + textDimBlend * 0.2);
+        const visibility = 1 - textDimBlend * 0.52;
+        const maxReach = h * (compactIdle ? 0.33 : 0.34 - textDimBlend * 0.12);
+        const pts = Math.max(36, Math.min(84, Math.round(w / 3)));
 
         const lowAmp = Math.min(
           maxReach,
-          2.2 + smoothBands[0] * maxReach * 0.92,
+          (compactIdle ? 1.15 : 1.7) + smoothBands[0] * maxReach * 0.88,
         );
         const midAmp = Math.min(
           maxReach,
-          2.6 + smoothAmp * maxReach * 1.12,
+          (compactIdle ? 1.45 : 2.1) + smoothAmp * maxReach * 1.08,
         );
         const highAmp = Math.min(
           maxReach,
-          1.8 + smoothBands[2] * maxReach * 0.78,
+          (compactIdle ? 0.95 : 1.4) + smoothBands[2] * maxReach * 0.74,
         );
 
-        // Soft fill gradient under primary silk wave
         const fillGrad = ctx.createLinearGradient(0, midY - maxReach, 0, h);
         fillGrad.addColorStop(
           0,
-          `rgba(47, 209, 157, ${(0.22 * visibility).toFixed(3)})`,
+          `rgba(47, 209, 157, ${(0.16 * visibility).toFixed(3)})`,
         );
         fillGrad.addColorStop(
-          0.65,
-          `rgba(56, 189, 248, ${(0.1 * visibility).toFixed(3)})`,
+          0.7,
+          `rgba(56, 189, 248, ${(0.07 * visibility).toFixed(3)})`,
         );
         fillGrad.addColorStop(1, "rgba(12, 18, 28, 0)");
 
-        // Layer 1: Deep moss-emerald ambient ribbon + translucent under-fill
+        // Layer 1: Soft moss-emerald depth ribbon
         drawRibbon(
           w,
           h,
-          midY + 1.5,
+          midY + 0.8,
           pts,
           lowAmp,
-          2.3,
-          -phase * 1.32,
+          compactIdle ? 2.1 : 2.4,
+          -phase * 1.28,
           0.22,
-          `rgba(45, 212, 160, ${(0.34 * visibility).toFixed(3)})`,
-          1.25,
+          `rgba(45, 212, 160, ${(0.32 * visibility).toFixed(3)})`,
+          compactIdle ? 0.9 : 1.1,
           fillGrad,
         );
 
-        // Layer 2: Cyan-sky harmonic silk ribbon
+        // Layer 2: Fine cyan harmonic silk ribbon
         drawRibbon(
           w,
           h,
-          midY - 0.5,
+          midY - 0.3,
           pts,
           highAmp,
-          3.6,
+          compactIdle ? 3.2 : 3.6,
           1.45,
-          0.35,
-          `rgba(97, 221, 230, ${(0.44 * visibility).toFixed(3)})`,
-          1.15,
+          0.34,
+          `rgba(97, 221, 230, ${(0.4 * visibility).toFixed(3)})`,
+          compactIdle ? 0.85 : 1.0,
         );
 
-        // Layer 3: Luminous primary aurora crest
+        // Layer 3: Crisp luminous aurora crest tapering smoothly into both pill caps
         const strokeGrad = ctx.createLinearGradient(0, 0, w, 0);
+        strokeGrad.addColorStop(0, "rgba(47, 209, 157, 0)");
         strokeGrad.addColorStop(
-          0,
-          `rgba(47, 209, 157, ${(0.08 * visibility).toFixed(3)})`,
-        );
-        strokeGrad.addColorStop(
-          0.22,
-          `rgba(47, 209, 157, ${(0.76 * visibility).toFixed(3)})`,
+          0.18,
+          `rgba(47, 209, 157, ${(0.72 * visibility).toFixed(3)})`,
         );
         strokeGrad.addColorStop(
           0.5,
-          `rgba(125, 235, 245, ${(0.95 * visibility).toFixed(3)})`,
+          `rgba(150, 242, 250, ${(0.96 * visibility).toFixed(3)})`,
         );
         strokeGrad.addColorStop(
-          0.78,
-          `rgba(56, 189, 248, ${(0.76 * visibility).toFixed(3)})`,
+          0.82,
+          `rgba(56, 189, 248, ${(0.72 * visibility).toFixed(3)})`,
         );
-        strokeGrad.addColorStop(
-          1,
-          `rgba(56, 189, 248, ${(0.08 * visibility).toFixed(3)})`,
-        );
+        strokeGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
 
         drawRibbon(
           w,
@@ -323,14 +319,14 @@ export const LiveVoiceWaveform: React.FC<LiveVoiceWaveformProps> = ({
           midY,
           pts,
           midAmp,
-          2.9,
+          compactIdle ? 2.6 : 2.9,
           0,
-          0.26,
+          0.25,
           strokeGrad,
-          1.7,
+          compactIdle ? 1.35 : 1.5,
           undefined,
-          `rgba(97, 221, 230, ${(0.52 * visibility).toFixed(3)})`,
-          8,
+          `rgba(97, 221, 230, ${(0.48 * visibility).toFixed(3)})`,
+          compactIdle ? 4.5 : 6.5,
         );
       } else {
         const midY = h / 2;

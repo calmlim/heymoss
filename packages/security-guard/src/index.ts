@@ -258,8 +258,49 @@ export class ActionSecurityGuard {
   }
 }
 
+export const CACHED_INPUT_TOKEN_WEIGHT = 0.2;
+
+export interface EffectiveTokenUsageInput {
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens?: number;
+  /**
+   * True for OpenAI / DeepSeek / Gemini where `inputTokens` already includes
+   * `cachedInputTokens`; false for Anthropic where `cache_read_input_tokens`
+   * is reported separately from `input_tokens`.
+   */
+  cachedIncludedInInput?: boolean;
+}
+
+/**
+ * Computes billable-equivalent tokens for LoopAndBudgetGuard so high Prompt Cache
+ * hit rates on multi-step autonomous tasks do not prematurely trip the token cap.
+ */
+export function computeEffectiveBudgetTokens(
+  usage: EffectiveTokenUsageInput,
+): number {
+  const safeInput = Math.max(0, usage.inputTokens || 0);
+  const safeOutput = Math.max(0, usage.outputTokens || 0);
+  const safeCached = Math.max(0, usage.cachedInputTokens || 0);
+  const includedInInput = usage.cachedIncludedInInput !== false;
+
+  if (includedInInput) {
+    const clampedCached = Math.min(safeInput, safeCached);
+    const uncachedInput = Math.max(0, safeInput - clampedCached);
+    return Math.ceil(
+      uncachedInput + clampedCached * CACHED_INPUT_TOKEN_WEIGHT + safeOutput,
+    );
+  }
+  return Math.ceil(
+    safeInput + safeCached * CACHED_INPUT_TOKEN_WEIGHT + safeOutput,
+  );
+}
+
+export type LoopGuardStopCode = "max_steps" | "token_budget" | "stagnation";
+
 export interface LoopGuardDecision {
   allowed: boolean;
+  code?: LoopGuardStopCode;
   reason?: string;
 }
 
@@ -285,6 +326,7 @@ export class LoopAndBudgetGuard {
     if (this.steps > this.policy.maxStepsPerTask) {
       return {
         allowed: false,
+        code: "max_steps",
         reason: `Exceeded max steps per task (${this.policy.maxStepsPerTask}).`,
       };
     }
@@ -292,6 +334,7 @@ export class LoopAndBudgetGuard {
     if (this.totalTokens > this.policy.maxTokensPerTask) {
       return {
         allowed: false,
+        code: "token_budget",
         reason: `Exceeded task token budget (${this.totalTokens} > ${this.policy.maxTokensPerTask}).`,
       };
     }
@@ -299,6 +342,7 @@ export class LoopAndBudgetGuard {
     if (this.stagnantSteps >= this.policy.maxLoopStagnationSteps) {
       return {
         allowed: false,
+        code: "stagnation",
         reason: `Detected stagnation loop (${this.stagnantSteps} consecutive unchanged states).`,
       };
     }

@@ -1855,9 +1855,25 @@ export function OrbWindow(): React.ReactElement {
   const windowClass = hasExpandedOverlay
     ? `orb-window expanded-${popoverPlacement}`
     : "orb-window";
+  const sameSideQuickDock =
+    (popoverPlacement === "above" && quickDockPlacement === "top") ||
+    (popoverPlacement === "below" && quickDockPlacement === "bottom");
+  const pillPullPx = sameSideQuickDock
+    ? 0
+    : Math.round(
+        Math.max(
+          10,
+          (canvasSize - orbSizePx) * (popoverPlacement === "above" ? 0.42 : 0.34),
+        ),
+      );
+  const idlePillWidthPx = Math.round(Math.max(60, Math.min(84, orbSizePx * 0.96)));
+  const orbWindowStyle = {
+    "--orb-pill-pull": `${pillPullPx}px`,
+    "--orb-idle-pill-w": `${idlePillWidthPx}px`,
+  } as React.CSSProperties;
 
   return (
-    <div className={windowClass}>
+    <div className={windowClass} style={orbWindowStyle}>
       {companionStage}
       {contextMenu ? (
         <OrbContextMenu
