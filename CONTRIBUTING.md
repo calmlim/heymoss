@@ -3,7 +3,7 @@
 欢迎参与 **HeyMoss**（`https://github.com/calmlim/heymoss`）开源社区共建！
 
 ## 1. 工程规范与架构红线
-提交代码前，请务必阅读 [AGENTS.md](./AGENTS.md) 与 [docs/AI_CODING_GUIDE.md](./docs/AI_CODING_GUIDE.md)，严格遵守 11 条工程红线（跨平台 Trait 隔离、安全护栏、防提示词注入、Token 节流与杀软友好原则）。
+提交代码前，请务必阅读 [AGENTS.md](./AGENTS.md)，严格遵守 11 条工程红线（跨平台 Trait 隔离、安全护栏、防提示词注入、Token 节流与杀软友好原则）。
 
 ## 2. 贡献者许可协议（CLA）
 为了保障 HeyMoss 社区的可持续发展与合法商业再授权弹性，向本仓库提交首个 Pull Request 时，贡献者需确认同意 **HeyMoss CLA（Contributor License Agreement）**：

@@ -1,6 +1,6 @@
 # AGENTS.md — HeyMoss AI Coding 工程宪法
 
-任何在本仓库工作的 AI 编程助手与开发者必须严格遵守以下规范。完整背景见 `docs/AI_CODING_GUIDE.md` 与 `docs/TECHNICAL_ARCHITECTURE.md`。
+任何在本仓库工作的 AI 编程助手与开发者必须严格遵守以下工程规范。
 
 ## 不可违背的 11 条工程红线
 
