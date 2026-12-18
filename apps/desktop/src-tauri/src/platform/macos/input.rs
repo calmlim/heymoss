@@ -1,0 +1,387 @@
+use super::*;
+
+#[cfg(target_os = "macos")]
+pub(super) fn macos_keycode_for_name(key: &str) -> Option<u16> {
+    match key.trim().to_lowercase().as_str() {
+        "a" => Some(0x00),
+        "s" => Some(0x01),
+        "d" => Some(0x02),
+        "f" => Some(0x03),
+        "h" => Some(0x04),
+        "g" => Some(0x05),
+        "z" => Some(0x06),
+        "x" => Some(0x07),
+        "c" => Some(0x08),
+        "v" => Some(0x09),
+        "b" => Some(0x0B),
+        "q" => Some(0x0C),
+        "w" => Some(0x0D),
+        "e" => Some(0x0E),
+        "r" => Some(0x0F),
+        "y" => Some(0x10),
+        "t" => Some(0x11),
+        "1" => Some(0x12),
+        "2" => Some(0x13),
+        "3" => Some(0x14),
+        "4" => Some(0x15),
+        "6" => Some(0x16),
+        "5" => Some(0x17),
+        "=" | "equal" => Some(0x18),
+        "9" => Some(0x19),
+        "7" => Some(0x1A),
+        "-" | "minus" => Some(0x1B),
+        "8" => Some(0x1C),
+        "0" => Some(0x1D),
+        "]" => Some(0x1E),
+        "o" => Some(0x1F),
+        "u" => Some(0x20),
+        "[" => Some(0x21),
+        "i" => Some(0x22),
+        "p" => Some(0x23),
+        "return" | "enter" => Some(0x24),
+        "l" => Some(0x25),
+        "j" => Some(0x26),
+        "'" => Some(0x27),
+        "k" => Some(0x28),
+        ";" => Some(0x29),
+        "\\" => Some(0x2A),
+        "," | "comma" => Some(0x2B),
+        "/" | "slash" => Some(0x2C),
+        "n" => Some(0x2D),
+        "m" => Some(0x2E),
+        "." | "period" => Some(0x2F),
+        "tab" => Some(0x30),
+        "space" | " " => Some(0x31),
+        "`" => Some(0x32),
+        "backspace" | "delete" => Some(0x33),
+        "escape" | "esc" => Some(0x35),
+        "f1" => Some(0x7A),
+        "f2" => Some(0x78),
+        "f3" => Some(0x63),
+        "f4" => Some(0x76),
+        "f5" => Some(0x60),
+        "f6" => Some(0x61),
+        "f7" => Some(0x62),
+        "f8" => Some(0x64),
+        "f9" => Some(0x65),
+        "f10" => Some(0x6D),
+        "f11" => Some(0x67),
+        "f12" => Some(0x6F),
+        "left" | "arrowleft" => Some(0x7B),
+        "right" | "arrowright" => Some(0x7C),
+        "down" | "arrowdown" => Some(0x7D),
+        "up" | "arrowup" => Some(0x7E),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn macos_modifier_flags(modifiers: &[String]) -> u64 {
+    use native_cg::*;
+    let mut flags = 0u64;
+    for m in modifiers {
+        match m.trim().to_lowercase().as_str() {
+            "cmd" | "command" | "meta" | "super" => flags |= K_CG_EVENT_FLAG_MASK_COMMAND,
+            "ctrl" | "control" => flags |= K_CG_EVENT_FLAG_MASK_CONTROL,
+            "alt" | "option" | "opt" => flags |= K_CG_EVENT_FLAG_MASK_ALTERNATE,
+            "shift" => flags |= K_CG_EVENT_FLAG_MASK_SHIFT,
+            _ => {}
+        }
+    }
+    flags
+}
+
+
+#[cfg(target_os = "macos")]
+impl InputController for MacOsPlatform {
+    fn click(
+        &self,
+        coord: &DisplayNormalizedCoord,
+        button: MouseButton,
+        count: u8,
+    ) -> PlatformResult<()> {
+        use native_cg::*;
+
+        coord.validate()?;
+        if !has_accessibility_permission() {
+            return Err(PlatformError::PermissionDenied("accessibility".into()));
+        }
+
+        let (_, _, disp) = resolve_display_by_id(&coord.display_id);
+        let (x, y) =
+            coord.to_logical_pixels(disp.origin_x, disp.origin_y, disp.width, disp.height)?;
+        let pt = CGPoint { x, y };
+        let src = create_private_event_source();
+        let src_ptr = src.as_ref().map_or(std::ptr::null(), OwnedCf::as_ptr);
+
+        let (down_type, up_type, cg_btn) = match button {
+            MouseButton::Left => (
+                K_CG_EVENT_LEFT_MOUSE_DOWN,
+                K_CG_EVENT_LEFT_MOUSE_UP,
+                K_CG_MOUSE_BUTTON_LEFT,
+            ),
+            MouseButton::Right => (
+                K_CG_EVENT_RIGHT_MOUSE_DOWN,
+                K_CG_EVENT_RIGHT_MOUSE_UP,
+                K_CG_MOUSE_BUTTON_RIGHT,
+            ),
+            MouseButton::Middle => (
+                K_CG_EVENT_OTHER_MOUSE_DOWN,
+                K_CG_EVENT_OTHER_MOUSE_UP,
+                K_CG_MOUSE_BUTTON_CENTER,
+            ),
+        };
+
+        if let Some(mv) = OwnedCf::from_raw(unsafe {
+            CGEventCreateMouseEvent(src_ptr, K_CG_EVENT_MOUSE_MOVED, pt, cg_btn)
+        }) {
+            unsafe { CGEventPost(K_CG_HID_EVENT_TAP, mv.as_ptr()) };
+        }
+        thread::sleep(Duration::from_millis(18));
+
+        let clicks = count.clamp(1, 3);
+        for click_state in 1..=clicks {
+            let down = OwnedCf::from_raw(unsafe {
+                CGEventCreateMouseEvent(src_ptr, down_type, pt, cg_btn)
+            })
+            .ok_or_else(|| PlatformError::Internal("failed creating CGEvent mouse down".into()))?;
+            let up =
+                OwnedCf::from_raw(unsafe { CGEventCreateMouseEvent(src_ptr, up_type, pt, cg_btn) })
+                    .ok_or_else(|| {
+                        PlatformError::Internal("failed creating CGEvent mouse up".into())
+                    })?;
+
+            unsafe {
+                CGEventSetIntegerValueField(
+                    down.as_ptr(),
+                    K_CG_MOUSE_EVENT_CLICK_STATE,
+                    i64::from(click_state),
+                );
+                CGEventSetIntegerValueField(
+                    up.as_ptr(),
+                    K_CG_MOUSE_EVENT_CLICK_STATE,
+                    i64::from(click_state),
+                );
+                CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr());
+                thread::sleep(Duration::from_millis(16));
+                CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr());
+            }
+            if click_state < clicks {
+                thread::sleep(Duration::from_millis(32));
+            }
+        }
+        Ok(())
+    }
+
+    fn type_text(&self, text: &str) -> PlatformResult<()> {
+        use native_cg::*;
+
+        if !has_accessibility_permission() {
+            return Err(PlatformError::PermissionDenied("accessibility".into()));
+        }
+        if text.is_empty() {
+            return Ok(());
+        }
+
+        // Use a private CGEventSource and explicitly zero modifier flags so leftover
+        // Cmd/Ctrl state from a preceding shortcut (e.g. Cmd+T / Cmd+L) never corrupts
+        // text entry. Emit one Unicode scalar at a time without duplicating the string on
+        // keyUp, which Chromium/Electron Omnibox and Chinese IMEs drop or double-insert.
+        let src = create_private_event_source();
+        let src_ptr = src.as_ref().map_or(std::ptr::null(), OwnedCf::as_ptr);
+
+        let mut chars = text.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '\r' || ch == '\n' {
+                if ch == '\r' && chars.peek() == Some(&'\n') {
+                    let _ = chars.next();
+                }
+                let down = OwnedCf::from_raw(unsafe {
+                    CGEventCreateKeyboardEvent(src_ptr, 0x24, true)
+                })
+                .ok_or_else(|| PlatformError::Internal("failed creating Return down".into()))?;
+                let up =
+                    OwnedCf::from_raw(unsafe { CGEventCreateKeyboardEvent(src_ptr, 0x24, false) })
+                        .ok_or_else(|| {
+                            PlatformError::Internal("failed creating Return up".into())
+                        })?;
+                unsafe {
+                    CGEventSetFlags(down.as_ptr(), 0);
+                    CGEventSetFlags(up.as_ptr(), 0);
+                    CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr());
+                    thread::sleep(Duration::from_millis(10));
+                    CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr());
+                }
+                thread::sleep(Duration::from_millis(18));
+                continue;
+            }
+            if ch == '\t' {
+                let down =
+                    OwnedCf::from_raw(unsafe { CGEventCreateKeyboardEvent(src_ptr, 0x30, true) })
+                        .ok_or_else(|| PlatformError::Internal("failed creating Tab down".into()))?;
+                let up =
+                    OwnedCf::from_raw(unsafe { CGEventCreateKeyboardEvent(src_ptr, 0x30, false) })
+                        .ok_or_else(|| PlatformError::Internal("failed creating Tab up".into()))?;
+                unsafe {
+                    CGEventSetFlags(down.as_ptr(), 0);
+                    CGEventSetFlags(up.as_ptr(), 0);
+                    CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr());
+                    thread::sleep(Duration::from_millis(6));
+                    CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr());
+                }
+                thread::sleep(Duration::from_millis(8));
+                continue;
+            }
+
+            let mut utf16_buf = [0u16; 2];
+            let utf16_slice = ch.encode_utf16(&mut utf16_buf);
+            let down = OwnedCf::from_raw(unsafe { CGEventCreateKeyboardEvent(src_ptr, 0, true) })
+                .ok_or_else(|| {
+                PlatformError::Internal("failed creating CGEvent key down".into())
+            })?;
+            let up = OwnedCf::from_raw(unsafe { CGEventCreateKeyboardEvent(src_ptr, 0, false) })
+                .ok_or_else(|| PlatformError::Internal("failed creating CGEvent key up".into()))?;
+
+            unsafe {
+                CGEventSetFlags(down.as_ptr(), 0);
+                CGEventSetFlags(up.as_ptr(), 0);
+                CGEventKeyboardSetUnicodeString(
+                    down.as_ptr(),
+                    utf16_slice.len(),
+                    utf16_slice.as_ptr(),
+                );
+                CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr());
+                thread::sleep(Duration::from_millis(3));
+                CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+
+    fn press_hotkey(&self, modifiers: &[String], key: &str) -> PlatformResult<()> {
+        use native_cg::*;
+
+        if !has_accessibility_permission() {
+            return Err(PlatformError::PermissionDenied("accessibility".into()));
+        }
+        let keycode = macos_keycode_for_name(key)
+            .ok_or_else(|| PlatformError::Internal(format!("unsupported macOS key: {key}")))?;
+        let flags = macos_modifier_flags(modifiers);
+        let src = create_private_event_source();
+        let src_ptr = src.as_ref().map_or(std::ptr::null(), OwnedCf::as_ptr);
+
+        let down = OwnedCf::from_raw(unsafe { CGEventCreateKeyboardEvent(src_ptr, keycode, true) })
+            .ok_or_else(|| PlatformError::Internal("failed creating hotkey down".into()))?;
+        let up = OwnedCf::from_raw(unsafe { CGEventCreateKeyboardEvent(src_ptr, keycode, false) })
+            .ok_or_else(|| PlatformError::Internal("failed creating hotkey up".into()))?;
+
+        unsafe {
+            CGEventSetFlags(down.as_ptr(), flags);
+            CGEventSetFlags(up.as_ptr(), flags);
+            CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr());
+            thread::sleep(Duration::from_millis(18));
+            CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr());
+        }
+        Ok(())
+    }
+
+    fn scroll(
+        &self,
+        coord: Option<&DisplayNormalizedCoord>,
+        delta_x: i32,
+        delta_y: i32,
+    ) -> PlatformResult<()> {
+        use native_cg::*;
+
+        if !has_accessibility_permission() {
+            return Err(PlatformError::PermissionDenied("accessibility".into()));
+        }
+
+        let src = create_private_event_source();
+        let src_ptr = src.as_ref().map_or(std::ptr::null(), OwnedCf::as_ptr);
+
+        if let Some(c) = coord {
+            c.validate()?;
+            let (_, _, disp) = resolve_display_by_id(&c.display_id);
+            let (x, y) =
+                c.to_logical_pixels(disp.origin_x, disp.origin_y, disp.width, disp.height)?;
+            if let Some(mv) = OwnedCf::from_raw(unsafe {
+                CGEventCreateMouseEvent(
+                    src_ptr,
+                    K_CG_EVENT_MOUSE_MOVED,
+                    CGPoint { x, y },
+                    K_CG_MOUSE_BUTTON_LEFT,
+                )
+            }) {
+                unsafe { CGEventPost(K_CG_HID_EVENT_TAP, mv.as_ptr()) };
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let dy = delta_y.clamp(-40, 40);
+        let dx = delta_x.clamp(-40, 40);
+        let scroll_evt = OwnedCf::from_raw(unsafe {
+            CGEventCreateScrollWheelEvent(src_ptr, K_CG_SCROLL_EVENT_UNIT_LINE, 2, dy, dx)
+        })
+        .ok_or_else(|| PlatformError::Internal("failed creating scroll wheel event".into()))?;
+
+        unsafe { CGEventPost(K_CG_HID_EVENT_TAP, scroll_evt.as_ptr()) };
+        Ok(())
+    }
+
+    fn get_cursor_position(&self) -> PlatformResult<(f64, f64)> {
+        use native_cg::*;
+
+        let evt = OwnedCf::from_raw(unsafe { CGEventCreate(std::ptr::null()) })
+            .ok_or_else(|| PlatformError::Internal("failed querying cursor position".into()))?;
+        let pt = unsafe { CGEventGetLocation(evt.as_ptr()) };
+        Ok((pt.x, pt.y))
+    }
+
+    fn media_control(&self, action: MediaAction) -> PlatformResult<()> {
+        if !native_cg::has_accessibility_permission() {
+            return Err(PlatformError::PermissionDenied("accessibility".into()));
+        }
+        let nx_key = match action {
+            MediaAction::PlayPause => 16,
+            MediaAction::Next => 17,
+            MediaAction::Previous => 18,
+            MediaAction::VolumeUp => 0,
+            MediaAction::VolumeDown => 1,
+            MediaAction::Mute => 7,
+        };
+        native_vision::post_media_key(nx_key)
+    }
+
+    fn read_clipboard(&self) -> PlatformResult<String> {
+        let out = Command::new("/usr/bin/pbpaste")
+            .output()
+            .map_err(|e| PlatformError::Internal(format!("pbpaste failed: {e}")))?;
+        if !out.status.success() {
+            return Err(PlatformError::Internal("pbpaste returned non-zero".into()));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    fn write_clipboard(&self, text: &str) -> PlatformResult<()> {
+        let mut child = Command::new("/usr/bin/pbcopy")
+            .stdin(Stdio::piped())
+            .spawn()
+            .map_err(|e| PlatformError::Internal(format!("pbcopy failed: {e}")))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(text.as_bytes())
+                .map_err(|e| PlatformError::Internal(format!("pbcopy write failed: {e}")))?;
+        }
+        let status = child
+            .wait()
+            .map_err(|e| PlatformError::Internal(format!("pbcopy wait failed: {e}")))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(PlatformError::Internal("pbcopy returned non-zero".into()))
+        }
+    }
+}
+

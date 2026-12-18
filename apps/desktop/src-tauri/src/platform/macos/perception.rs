@@ -1,0 +1,692 @@
+use super::*;
+
+#[cfg(target_os = "macos")]
+pub(super) fn is_heymoss_process(app_name: &str, app_id: &str, pid: u32) -> bool {
+    if pid != 0 && pid == std::process::id() {
+        return true;
+    }
+    let lower_name = app_name.to_lowercase();
+    let lower_id = app_id.to_lowercase();
+    lower_id == "ai.heymoss.desktop"
+        || lower_name == "heymoss"
+        || lower_name == "heymoss-desktop"
+        || lower_name == "heymoss_desktop"
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn is_system_chrome_owner(owner_name: &str) -> bool {
+    matches!(
+        owner_name,
+        "Window Server"
+            | "Dock"
+            | "Control Center"
+            | "Notification Center"
+            | "SystemUIServer"
+            | "Spotlight"
+            | "Wallpaper"
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn query_visible_cg_windows(max_count: usize) -> Vec<DesktopWindowInfo> {
+    use native_cg::*;
+
+    let mut result = Vec::new();
+    let Some(list) = OwnedCf::from_raw(unsafe {
+        CGWindowListCopyWindowInfo(
+            K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS,
+            0,
+        )
+    }) else {
+        return result;
+    };
+
+    let (Some(k_layer), Some(k_owner), Some(k_pid), Some(k_name), Some(k_alpha), Some(k_bounds)) = (
+        cf_str("kCGWindowLayer"),
+        cf_str("kCGWindowOwnerName"),
+        cf_str("kCGWindowOwnerPID"),
+        cf_str("kCGWindowName"),
+        cf_str("kCGWindowAlpha"),
+        cf_str("kCGWindowBounds"),
+    ) else {
+        return result;
+    };
+    let (Some(k_width), Some(k_height)) = (cf_str("Width"), cf_str("Height")) else {
+        return result;
+    };
+
+    let count = unsafe { CFArrayGetCount(list.as_ptr()) };
+    for idx in 0..count {
+        if result.len() >= max_count {
+            break;
+        }
+        let dict = unsafe { CFArrayGetValueAtIndex(list.as_ptr(), idx) };
+        if dict.is_null() {
+            continue;
+        }
+
+        // Only normal application windows (layer 0) that are visible on screen
+        if dict_get_i64(dict, &k_layer).unwrap_or(-1) != 0 {
+            continue;
+        }
+        if dict_get_f64(dict, &k_alpha).unwrap_or(1.0) <= 0.01 {
+            continue;
+        }
+
+        let bounds_dict = unsafe { CFDictionaryGetValue(dict, k_bounds.as_ptr()) };
+        if !bounds_dict.is_null() {
+            let w = dict_get_f64(bounds_dict, &k_width).unwrap_or(0.0);
+            let h = dict_get_f64(bounds_dict, &k_height).unwrap_or(0.0);
+            if w < 80.0 || h < 50.0 {
+                continue;
+            }
+        }
+
+        let owner = dict_get_string(dict, &k_owner)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if owner.is_empty() || is_system_chrome_owner(&owner) {
+            continue;
+        }
+
+        let pid = dict_get_i64(dict, &k_pid)
+            .and_then(|v| u32::try_from(v).ok())
+            .unwrap_or(0);
+        if is_heymoss_process(&owner, "", pid) {
+            continue;
+        }
+
+        let title = dict_get_string(dict, &k_name)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+
+        // Deduplicate identical (owner, title) entries caused by helper child layers
+        let already_seen = result.iter().any(|w: &DesktopWindowInfo| {
+            w.app_name == owner && w.window_title == title && w.pid == Some(pid)
+        });
+        if already_seen {
+            continue;
+        }
+
+        result.push(DesktopWindowInfo {
+            app_name: owner,
+            app_id: String::new(),
+            window_title: title,
+            pid: if pid > 0 { Some(pid) } else { None },
+        });
+    }
+
+    result
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn parse_sips_dimensions(output: &str) -> (u32, u32) {
+    let mut width = 1280u32;
+    let mut height = 720u32;
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if let Some(val) = trimmed.strip_prefix("pixelWidth:") {
+            if let Ok(parsed) = val.trim().parse::<u32>() {
+                if parsed > 0 {
+                    width = parsed;
+                }
+            }
+        } else if let Some(val) = trimmed.strip_prefix("pixelHeight:") {
+            if let Ok(parsed) = val.trim().parse::<u32>() {
+                if parsed > 0 {
+                    height = parsed;
+                }
+            }
+        }
+    }
+    (width, height)
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn sanitize_app_arg(raw: &str) -> PlatformResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 80 || trimmed.contains([';', '&', '|', '`', '$', '\n'])
+    {
+        return Err(PlatformError::Internal(
+            "invalid application identifier".into(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+
+#[cfg(target_os = "macos")]
+pub(super) mod native_vision {
+    use super::{
+        c_char, CStr, CString, DisplayNormalizedCoord, InstalledAppInfo, OcrTextBlock, Path,
+        PlatformError, PlatformResult,
+    };
+
+    extern "C" {
+        fn heymoss_macos_ocr_image_file(
+            image_path: *const c_char,
+            locale_id: *const c_char,
+            out_json: *mut *mut c_char,
+            out_error: *mut *mut c_char,
+        ) -> i32;
+        fn heymoss_macos_list_installed_apps(out_json: *mut *mut c_char) -> i32;
+        fn heymoss_macos_post_media_key(nx_key_type: i32) -> i32;
+        fn heymoss_macos_vision_free_cstr(ptr: *mut c_char);
+    }
+
+    struct OwnedVisionStr(*mut c_char);
+
+    impl OwnedVisionStr {
+        fn into_string(self) -> String {
+            if self.0.is_null() {
+                return String::new();
+            }
+            unsafe { CStr::from_ptr(self.0).to_string_lossy().into_owned() }
+        }
+    }
+
+    impl Drop for OwnedVisionStr {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { heymoss_macos_vision_free_cstr(self.0) };
+            }
+        }
+    }
+
+    #[derive(serde::Deserialize)]
+    struct RawOcrItem {
+        text: String,
+        confidence: f32,
+        nx: f64,
+        ny: f64,
+    }
+
+    pub fn ocr_image_file(
+        image_path: &Path,
+        locale: &str,
+        display_id: &str,
+    ) -> PlatformResult<Vec<OcrTextBlock>> {
+        let path_str = image_path
+            .to_str()
+            .ok_or_else(|| PlatformError::Internal("invalid OCR image path".into()))?;
+        let c_path = CString::new(path_str)
+            .map_err(|_| PlatformError::Internal("OCR image path contains NUL".into()))?;
+        let c_locale = CString::new(if locale.trim().is_empty() {
+            "zh-Hans"
+        } else {
+            locale.trim()
+        })
+        .map_err(|_| PlatformError::Internal("OCR locale contains NUL".into()))?;
+
+        let mut raw_json: *mut c_char = std::ptr::null_mut();
+        let mut raw_err: *mut c_char = std::ptr::null_mut();
+        let code = unsafe {
+            heymoss_macos_ocr_image_file(
+                c_path.as_ptr(),
+                c_locale.as_ptr(),
+                &mut raw_json,
+                &mut raw_err,
+            )
+        };
+        let owned_json = OwnedVisionStr(raw_json);
+        let owned_err = OwnedVisionStr(raw_err);
+
+        if code != 0 {
+            let msg = owned_err.into_string();
+            return Err(PlatformError::Internal(if msg.is_empty() {
+                "macOS Vision OCR failed".into()
+            } else {
+                msg
+            }));
+        }
+
+        let json_str = owned_json.into_string();
+        let items: Vec<RawOcrItem> = serde_json::from_str(&json_str)
+            .map_err(|e| PlatformError::Internal(format!("invalid Vision OCR JSON: {e}")))?;
+
+        let target_display = if display_id.trim().is_empty() {
+            "main".to_string()
+        } else {
+            display_id.to_string()
+        };
+
+        Ok(items
+            .into_iter()
+            .map(|it| OcrTextBlock {
+                text: it.text,
+                confidence: it.confidence,
+                bounds: DisplayNormalizedCoord {
+                    display_id: target_display.clone(),
+                    nx: it.nx.clamp(0.0, 1.0),
+                    ny: it.ny.clamp(0.0, 1.0),
+                },
+            })
+            .collect())
+    }
+
+    pub fn list_installed_apps() -> Vec<InstalledAppInfo> {
+        let mut raw_json: *mut c_char = std::ptr::null_mut();
+        let code = unsafe { heymoss_macos_list_installed_apps(&mut raw_json) };
+        let owned = OwnedVisionStr(raw_json);
+        if code != 0 {
+            return Vec::new();
+        }
+        serde_json::from_str::<Vec<InstalledAppInfo>>(&owned.into_string()).unwrap_or_default()
+    }
+
+    pub fn post_media_key(nx_key_type: i32) -> PlatformResult<()> {
+        let code = unsafe { heymoss_macos_post_media_key(nx_key_type) };
+        if code == 0 {
+            Ok(())
+        } else {
+            Err(PlatformError::Internal(format!(
+                "failed posting macOS media key ({nx_key_type})"
+            )))
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn canonicalize_macos_app_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    match trimmed.to_lowercase().as_str() {
+        "备忘录" | "notes" | "apple notes" => "Notes".into(),
+        "计算器" | "calculator" => "Calculator".into(),
+        "日历" | "calendar" => "Calendar".into(),
+        "提醒" | "提醒事项" | "reminders" => "Reminders".into(),
+        "邮件" | "mail" => "Mail".into(),
+        "访达" | "finder" => "Finder".into(),
+        "终端" | "terminal" => "Terminal".into(),
+        "微信" | "wechat" => "WeChat".into(),
+        "网易云音乐" | "网易云" | "netease music" | "netease cloud music" | "neteasemusic" => {
+            "NeteaseMusic".into()
+        }
+        "qq音乐" | "qq music" | "qqmusic" => "QQMusic".into(),
+        "微信读书" => "微信读书".into(),
+        "反重力" | "antigravity" => "Antigravity".into(),
+        "浏览器" | "谷歌浏览器" | "google chrome" | "chrome" | "chrome浏览器" => {
+            "Google Chrome".into()
+        }
+        "safari" | "safari浏览器" => "Safari".into(),
+        "系统设置" | "设置" | "system settings" | "system preferences" => {
+            "System Settings".into()
+        }
+        "音乐" | "music" => "Music".into(),
+        "飞书" | "lark" => "Lark".into(),
+        "钉钉" | "dingtalk" => "DingTalk".into(),
+        "企业微信" | "wecom" => "WeCom".into(),
+        "vs code" | "vscode" => "Visual Studio Code".into(),
+        _ => trimmed.to_string(),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_installed_macos_app(query: &str) -> Option<InstalledAppInfo> {
+    let q_raw = query.trim();
+    if q_raw.is_empty() {
+        return None;
+    }
+    let q_canon = canonicalize_macos_app_name(q_raw);
+    let q1 = q_raw.to_lowercase();
+    let q2 = q_canon.to_lowercase();
+    let apps = native_vision::list_installed_apps();
+
+    // Pass 1: exact match on canonical name, localized display name, or bundleId
+    if let Some(hit) = apps.iter().find(|a| {
+        let n = a.name.to_lowercase();
+        let l = a.localized_name.to_lowercase();
+        let b = a.bundle_id.to_lowercase();
+        n == q1 || l == q1 || b == q1 || n == q2 || l == q2 || b == q2
+    }) {
+        return Some(hit.clone());
+    }
+
+    // Pass 2: substring fuzzy match (handles e.g. "网易云" -> "网易云音乐", "Chrome" -> "Google Chrome")
+    apps.into_iter().find(|a| {
+        let n = a.name.to_lowercase();
+        let l = a.localized_name.to_lowercase();
+        n.contains(&q1)
+            || l.contains(&q1)
+            || n.contains(&q2)
+            || l.contains(&q2)
+            || (q1.chars().count() >= 2 && (q1.contains(&n) || (!l.is_empty() && q1.contains(&l))))
+    })
+}
+
+#[cfg(target_os = "macos")]
+impl ApplicationLauncher for MacOsPlatform {
+    fn launch_app(&self, app_name: &str) -> PlatformResult<()> {
+        if let Some(matched) = resolve_installed_macos_app(app_name) {
+            let status = Command::new("/usr/bin/open")
+                .arg(&matched.path)
+                .status()
+                .map_err(|e| PlatformError::Internal(e.to_string()))?;
+            if status.success() {
+                return Ok(());
+            }
+        }
+
+        let canonical = canonicalize_macos_app_name(app_name);
+        let trimmed = sanitize_app_arg(&canonical)?;
+        let status = Command::new("/usr/bin/open")
+            .arg("-a")
+            .arg(&trimmed)
+            .status()
+            .map_err(|e| PlatformError::Internal(e.to_string()))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(PlatformError::Internal(format!(
+                "failed to launch macOS application: {trimmed}"
+            )))
+        }
+    }
+
+    fn open_url(&self, url: &str, app_name: Option<&str>) -> PlatformResult<()> {
+        let safe_url = validate_http_url(url)?;
+        if let Some(raw_app) = app_name.map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(matched) = resolve_installed_macos_app(raw_app) {
+                let status = Command::new("/usr/bin/open")
+                    .arg("-a")
+                    .arg(&matched.path)
+                    .arg(&safe_url)
+                    .status()
+                    .map_err(|e| PlatformError::Internal(e.to_string()))?;
+                if status.success() {
+                    return Ok(());
+                }
+            }
+            let canonical = canonicalize_macos_app_name(raw_app);
+            let trimmed = sanitize_app_arg(&canonical)?;
+            let status = Command::new("/usr/bin/open")
+                .arg("-a")
+                .arg(&trimmed)
+                .arg(&safe_url)
+                .status()
+                .map_err(|e| PlatformError::Internal(e.to_string()))?;
+            if status.success() {
+                return Ok(());
+            }
+            return Err(PlatformError::Internal(format!(
+                "failed to open URL in macOS application '{trimmed}'"
+            )));
+        }
+
+        let status = Command::new("/usr/bin/open")
+            .arg(&safe_url)
+            .status()
+            .map_err(|e| PlatformError::Internal(e.to_string()))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(PlatformError::Internal(
+                "failed to open URL in default macOS browser".into(),
+            ))
+        }
+    }
+
+    fn list_installed_apps(&self) -> PlatformResult<Vec<InstalledAppInfo>> {
+        Ok(native_vision::list_installed_apps())
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl MacOsPlatform {
+    fn resolve_target_display_info(
+        &self,
+        target: Option<&ExternalWindowRef>,
+    ) -> (u32, usize, DisplayBoundsInfo) {
+        let all = native_cg::list_active_displays();
+        let infos: Vec<DisplayBoundsInfo> = all.iter().map(|(_, _, info)| info.clone()).collect();
+
+        // 1. Explicit target window
+        if let Some(t) = target {
+            if let Some(rect) = native_cg::find_window_bounds_cg(t.pid, &t.app_name) {
+                if let Some(hit) = select_display_for_rect(
+                    &infos,
+                    rect.origin.x,
+                    rect.origin.y,
+                    rect.size.width,
+                    rect.size.height,
+                ) {
+                    return native_cg::resolve_display_by_id(&hit.display_id);
+                }
+            }
+        }
+
+        // 2. Current foreground external app (when user is not focused on HeyMoss)
+        if let Ok(fg) = self.get_foreground_app() {
+            if !fg.is_heymoss_self && !fg.app_name.is_empty() {
+                if let Some(rect) = native_cg::find_window_bounds_cg(fg.pid, &fg.app_name) {
+                    if let Some(hit) = select_display_for_rect(
+                        &infos,
+                        rect.origin.x,
+                        rect.origin.y,
+                        rect.size.width,
+                        rect.size.height,
+                    ) {
+                        return native_cg::resolve_display_by_id(&hit.display_id);
+                    }
+                }
+            }
+        }
+
+        // 3. Last recorded external target (e.g. Chrome on a secondary monitor)
+        if let Ok(last) = self.get_last_external_target() {
+            if let Some(rect) = native_cg::find_window_bounds_cg(last.pid, &last.app_name) {
+                if let Some(hit) = select_display_for_rect(
+                    &infos,
+                    rect.origin.x,
+                    rect.origin.y,
+                    rect.size.width,
+                    rect.size.height,
+                ) {
+                    return native_cg::resolve_display_by_id(&hit.display_id);
+                }
+            }
+        }
+
+        // 4. Cursor location display fallback
+        if let Ok((cx, cy)) = self.get_cursor_position() {
+            if let Some(hit) = select_display_for_rect(&infos, cx, cy, 1.0, 1.0) {
+                return native_cg::resolve_display_by_id(&hit.display_id);
+            }
+        }
+
+        native_cg::resolve_display_by_id("main")
+    }
+
+    fn capture_display_to_file(
+        &self,
+        requested_display_id: Option<&str>,
+        format: &str,
+        out_path: &Path,
+    ) -> PlatformResult<DisplayBoundsInfo> {
+        let (_cg_id, disp_index, disp_info) = match requested_display_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(did) => native_cg::resolve_display_by_id(did),
+            None => self.resolve_target_display_info(None),
+        };
+
+        // Primary capture strategy: exact virtual-desktop rect (`-R{x},{y},{w},{h}` glued
+        // without space so negative origins on left-hand secondary monitors are never parsed
+        // as CLI flags). Works uniformly on both primary and any secondary monitor.
+        let rect_flag = format!(
+            "-R{},{},{},{}",
+            disp_info.origin_x.round() as i64,
+            disp_info.origin_y.round() as i64,
+            disp_info.width.round().max(1.0) as i64,
+            disp_info.height.round().max(1.0) as i64,
+        );
+        let rect_ok = Command::new("/usr/sbin/screencapture")
+            .args(["-x", &rect_flag, "-t", format])
+            .arg(out_path)
+            .status()
+            .map(|s| s.success() && out_path.exists())
+            .unwrap_or(false);
+        if rect_ok {
+            return Ok(disp_info);
+        }
+
+        // Secondary strategy: 1-based display index (`-D <index>`)
+        let idx_str = disp_index.to_string();
+        let disp_ok = Command::new("/usr/sbin/screencapture")
+            .args(["-x", "-D", &idx_str, "-t", format])
+            .arg(out_path)
+            .status()
+            .map(|s| s.success() && out_path.exists())
+            .unwrap_or(false);
+        if disp_ok {
+            return Ok(disp_info);
+        }
+
+        // Final fallback: main display (`-m`)
+        let main_ok = Command::new("/usr/sbin/screencapture")
+            .args(["-x", "-m", "-t", format])
+            .arg(out_path)
+            .status()
+            .map(|s| s.success() && out_path.exists())
+            .unwrap_or(false);
+        if main_ok {
+            let (_, _, main_info) = native_cg::resolve_display_by_id("main");
+            return Ok(main_info);
+        }
+
+        let _ = fs::remove_file(out_path);
+        Err(PlatformError::Internal(
+            "screencapture did not produce an image".into(),
+        ))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl ScreenPerceptionProvider for MacOsPlatform {
+    fn list_visible_windows(&self, max_count: usize) -> PlatformResult<Vec<DesktopWindowInfo>> {
+        Ok(query_visible_cg_windows(max_count.clamp(1, 16)))
+    }
+
+    fn list_displays(&self) -> Vec<DisplayBoundsInfo> {
+        native_cg::list_active_displays()
+            .into_iter()
+            .map(|(_, _, info)| info)
+            .collect()
+    }
+
+    fn resolve_display_for_target(&self, target: Option<&ExternalWindowRef>) -> String {
+        self.resolve_target_display_info(target).2.display_id
+    }
+
+    fn capture_active_screen(&self, max_dimension_px: u32) -> PlatformResult<CapturedScreenFrame> {
+        self.capture_display_screen(max_dimension_px, None)
+    }
+
+    fn capture_display_screen(
+        &self,
+        max_dimension_px: u32,
+        display_id: Option<&str>,
+    ) -> PlatformResult<CapturedScreenFrame> {
+        if !native_cg::has_screen_recording_permission() {
+            return Err(PlatformError::PermissionDenied("screen_recording".into()));
+        }
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let pid = std::process::id();
+        let raw_path = std::env::temp_dir().join(format!("heymoss-cap-{pid}-{stamp}.jpg"));
+        let scaled_path = std::env::temp_dir().join(format!("heymoss-cap-{pid}-{stamp}-s.jpg"));
+
+        let captured_disp = self.capture_display_to_file(display_id, "jpg", &raw_path)?;
+
+        let max_dim = max_dimension_px.clamp(640, 1600);
+        let scale_ok = Command::new("/usr/bin/sips")
+            .args([
+                "-Z",
+                &max_dim.to_string(),
+                "-s",
+                "format",
+                "jpeg",
+                "-s",
+                "formatOptions",
+                "72",
+            ])
+            .arg(&raw_path)
+            .arg("--out")
+            .arg(&scaled_path)
+            .output()
+            .map(|o| o.status.success() && scaled_path.exists())
+            .unwrap_or(false);
+
+        let final_path = if scale_ok { &scaled_path } else { &raw_path };
+        let dims_out = Command::new("/usr/bin/sips")
+            .args(["-g", "pixelWidth", "-g", "pixelHeight"])
+            .arg(final_path)
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        let (width, height) = parse_sips_dimensions(&dims_out);
+
+        let bytes = fs::read(final_path)
+            .map_err(|e| PlatformError::Internal(format!("failed reading screenshot: {e}")));
+        let _ = fs::remove_file(&raw_path);
+        let _ = fs::remove_file(&scaled_path);
+        let bytes = bytes?;
+
+        if bytes.is_empty() {
+            return Err(PlatformError::Internal(
+                "captured screenshot is empty".into(),
+            ));
+        }
+
+        Ok(CapturedScreenFrame {
+            mime_type: "image/jpeg".into(),
+            base64_data: base64::engine::general_purpose::STANDARD.encode(bytes),
+            width,
+            height,
+            display_id: captured_disp.display_id,
+        })
+    }
+
+    fn ocr_active_screen(&self, language: &str) -> PlatformResult<OcrScreenResult> {
+        self.ocr_display_screen(language, None)
+    }
+
+    fn ocr_display_screen(
+        &self,
+        language: &str,
+        display_id: Option<&str>,
+    ) -> PlatformResult<OcrScreenResult> {
+        if !native_cg::has_screen_recording_permission() {
+            return Err(PlatformError::PermissionDenied("screen_recording".into()));
+        }
+
+        let started = Instant::now();
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let pid = std::process::id();
+        let img_path = std::env::temp_dir().join(format!("heymoss-ocr-{pid}-{stamp}.png"));
+
+        let captured_disp = self.capture_display_to_file(display_id, "png", &img_path)?;
+
+        let blocks_res =
+            native_vision::ocr_image_file(&img_path, language, &captured_disp.display_id);
+        let _ = fs::remove_file(&img_path);
+        let blocks = blocks_res?;
+
+        Ok(OcrScreenResult {
+            blocks,
+            latency_ms: started.elapsed().as_millis() as u64,
+            engine: "macos_vision_framework".into(),
+            display_id: captured_disp.display_id,
+        })
+    }
+}
+
