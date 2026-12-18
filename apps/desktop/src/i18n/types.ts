@@ -325,14 +325,10 @@ export interface UiMessages {
     modeAuto: string;
     modeHost: string;
     modeVirtual: string;
-    cycleModeHint: string;
     targetLocked: string;
-    multiStep: string;
-    singleStep: string;
     send: string;
     steerSend: string;
     switchToVoice: string;
-    close: string;
   };
   pip: {
     titleClosed: string;

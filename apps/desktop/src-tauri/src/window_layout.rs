@@ -349,7 +349,13 @@ pub(crate) fn toggle_window_visibility(app: &AppHandle, label: &str) -> Result<b
             let _ = app.emit("heymoss://cancel-voice", ());
         }
         let _ = win.center();
+        if label != "settings" {
+            let _ = win.set_shadow(false);
+        }
         win.show().map_err(|e| e.to_string())?;
+        if label != "settings" {
+            let _ = win.set_shadow(false);
+        }
         let _ = win.set_focus();
         Ok(true)
     }
@@ -573,8 +579,8 @@ pub(crate) fn resize_command_bar(app: AppHandle, height_px: f64) -> Result<(), S
     let Some(win) = app.get_webview_window("command-bar") else {
         return Ok(());
     };
-    let target_h = height_px.clamp(98.0, 292.0);
-    let _ = win.set_size(Size::Logical(LogicalSize::new(640.0, target_h)));
+    let target_h = height_px.clamp(96.0, 296.0);
+    let _ = win.set_size(Size::Logical(LogicalSize::new(664.0, target_h)));
     let _ = win.set_shadow(false);
     Ok(())
 }

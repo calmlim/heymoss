@@ -1,4 +1,11 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   classifySteeringIntent,
   createDefaultConfig,
@@ -51,21 +58,51 @@ async function fileToAttachment(
   };
 }
 
+function parseSlashExecutionPrefix(raw: string): {
+  mode?: ExecutionMode;
+  cleanText: string;
+} {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("/host ")) {
+    return { mode: "host_native", cleanText: trimmed.slice(6).trim() };
+  }
+  if (trimmed.startsWith("/virtual ")) {
+    return { mode: "virtual_stage", cleanText: trimmed.slice(9).trim() };
+  }
+  if (trimmed.startsWith("/auto ")) {
+    return { mode: "auto", cleanText: trimmed.slice(6).trim() };
+  }
+  return { cleanText: trimmed };
+}
+
 export function CommandBarWindow(): React.ReactElement {
+  const previewDemo = useMemo(
+    () =>
+      import.meta.env.DEV
+        ? new URLSearchParams(window.location.search).get("demo")
+        : null,
+    [],
+  );
+
   const [config, setConfig] = useState<HeyMossConfig>(() => createDefaultConfig());
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
-  const [overrideMode, setOverrideMode] = useState<ExecutionMode | "default">(
-    "default",
-  );
-  const [autonomousMode, setAutonomousMode] = useState(false);
   const [agentOrbState, setAgentOrbState] = useState<OrbState>("idle");
-  const [targetApp, setTargetApp] = useState<ActiveTargetAppInfo | null>(null);
+  const [targetApp, setTargetApp] = useState<ActiveTargetAppInfo | null>(() =>
+    import.meta.env.DEV && previewDemo === "preview"
+      ? {
+          appName: "Antigravity",
+          windowTitle: "OpenAstra",
+          bundleOrProcess: "com.google.antigravity",
+          privacyLocked: false,
+        }
+      : null,
+  );
   const [sending, setSending] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [isMultiline, setIsMultiline] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const stageRef = useRef<HTMLDivElement | null>(null);
+  const pillRef = useRef<HTMLDivElement | null>(null);
   const lastWindowHRef = useRef<number>(0);
 
   const msg = useMemo(() => getMessages(config.language), [config.language]);
@@ -73,16 +110,36 @@ export function CommandBarWindow(): React.ReactElement {
   useEffect(() => {
     applyDocumentLocale(config.language);
   }, [config.language]);
+
   const isAgentBusy =
     agentOrbState === "thinking" ||
     agentOrbState === "acting" ||
     agentOrbState === "waiting_approval";
   const hasPayload = text.trim().length > 0 || attachments.length > 0;
+  const slashOverride = useMemo(
+    () => parseSlashExecutionPrefix(text).mode,
+    [text],
+  );
+
+  const syncWindowHeight = useCallback(() => {
+    const pill = pillRef.current;
+    if (!pill) return;
+    // Reserve generous transparent breathing room (18px top + 22px bottom + 4px guard)
+    // so the crisp tight shadow decays to alpha=0 well inside the frameless window edge.
+    const desiredH = Math.ceil(pill.getBoundingClientRect().height) + 44;
+    const clampedH = Math.max(96, Math.min(296, desiredH));
+    if (Math.abs(clampedH - lastWindowHRef.current) >= 2) {
+      lastWindowHRef.current = clampedH;
+      void resizeCommandBar(clampedH);
+    }
+  }, []);
 
   useEffect(() => {
     inputRef.current?.focus();
     void loadAppConfig().then(setConfig).catch(() => {});
-    void getActiveTargetApp().then(setTargetApp).catch(() => {});
+    if (!(import.meta.env.DEV && previewDemo === "preview")) {
+      void getActiveTargetApp().then(setTargetApp).catch(() => {});
+    }
     const unlistenCfg = subscribeAsync(() => listenConfigUpdated(setConfig));
     const unlistenState = subscribeAsync(() =>
       listenOrbState((st) => setAgentOrbState(st)),
@@ -98,6 +155,7 @@ export function CommandBarWindow(): React.ReactElement {
     const onFocus = () => {
       inputRef.current?.focus();
       void getActiveTargetApp().then(setTargetApp).catch(() => {});
+      window.setTimeout(syncWindowHeight, 24);
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("focus", onFocus);
@@ -108,7 +166,7 @@ export function CommandBarWindow(): React.ReactElement {
       unlistenState();
       unlistenTarget();
     };
-  }, []);
+  }, [previewDemo, syncWindowHeight]);
 
   // Auto-grow the single-line textarea smoothly and sync native window height
   useLayoutEffect(() => {
@@ -120,20 +178,10 @@ export function CommandBarWindow(): React.ReactElement {
       setIsMultiline(nextTaH > 32 || attachments.length > 0);
     }
 
-    const syncWindowH = () => {
-      const stage = stageRef.current;
-      if (!stage) return;
-      const desiredH = Math.ceil(stage.getBoundingClientRect().height) + 12;
-      const clampedH = Math.max(102, Math.min(286, desiredH));
-      if (Math.abs(clampedH - lastWindowHRef.current) >= 4) {
-        lastWindowHRef.current = clampedH;
-        void resizeCommandBar(clampedH);
-      }
-    };
-    syncWindowH();
-    const timer = window.setTimeout(syncWindowH, 32);
+    syncWindowHeight();
+    const timer = window.setTimeout(syncWindowHeight, 32);
     return () => window.clearTimeout(timer);
-  }, [text, attachments.length, targetApp]);
+  }, [text, attachments.length, targetApp, syncWindowHeight]);
 
   const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = Array.from(e.clipboardData.items);
@@ -167,19 +215,8 @@ export function CommandBarWindow(): React.ReactElement {
     if ((!trimmed && attachments.length === 0) || sending) return;
     setSending(true);
 
-    let effectiveOverride: ExecutionMode | undefined =
-      overrideMode === "default" ? undefined : overrideMode;
-    let cleanText = trimmed;
-    if (cleanText.startsWith("/host ")) {
-      effectiveOverride = "host_native";
-      cleanText = cleanText.slice(6).trim();
-    } else if (cleanText.startsWith("/virtual ")) {
-      effectiveOverride = "virtual_stage";
-      cleanText = cleanText.slice(9).trim();
-    } else if (cleanText.startsWith("/auto ")) {
-      effectiveOverride = "auto";
-      cleanText = cleanText.slice(6).trim();
-    }
+    const { mode: effectiveOverride, cleanText } =
+      parseSlashExecutionPrefix(trimmed);
 
     const payload = {
       turnId: `turn-${Date.now()}`,
@@ -190,13 +227,11 @@ export function CommandBarWindow(): React.ReactElement {
       timestamp: Date.now(),
     };
     const steerNow = isAgentBusy && attachments.length === 0 && Boolean(cleanText);
-    const useAutonomous = autonomousMode;
 
     // Immediately clear and hide the command bar BEFORE awaiting LLM streaming,
     // so the action feels instantaneous and OS focus returns to the target desktop app.
     setText("");
     setAttachments([]);
-    setOverrideMode("default");
     setSending(false);
     await hideDesktopWindow("command-bar");
 
@@ -206,10 +241,10 @@ export function CommandBarWindow(): React.ReactElement {
           const disposition = classifySteeringIntent(cleanText);
           const res = await steerAutonomousAgent(disposition, payload);
           if (res.appliedMode === "no_active_run" && disposition !== "abort") {
-            await submitUserTurn(payload, [], useAutonomous);
+            await submitUserTurn(payload, [], false);
           }
         } else {
-          await submitUserTurn(payload, [], useAutonomous);
+          await submitUserTurn(payload, [], false);
         }
       } catch {
         // Rust side emits heymoss://chat-stream error events directly to the stage/orb
@@ -217,31 +252,27 @@ export function CommandBarWindow(): React.ReactElement {
     })();
   };
 
-  const cycleExecutionMode = () => {
-    const order: Array<ExecutionMode | "default"> = [
-      "default",
-      "host_native",
-      "virtual_stage",
-    ];
-    const next =
-      order[(order.indexOf(overrideMode) + 1) % order.length] ?? "default";
-    setOverrideMode(next);
-  };
-
   const imeEnterHandlers = useImeSafeEnter(() => {
     void handleSend();
   });
 
-  const modeLabel =
-    overrideMode === "default"
-      ? msg.commandBar.modeAuto
-      : overrideMode === "host_native"
-        ? msg.commandBar.modeHost
-        : msg.commandBar.modeVirtual;
+  const slashModeLabel =
+    slashOverride === "host_native"
+      ? msg.commandBar.modeHost
+      : slashOverride === "virtual_stage"
+        ? msg.commandBar.modeVirtual
+        : slashOverride === "auto"
+          ? msg.commandBar.modeAuto
+          : null;
 
   return (
     <div
       className="spotlight-stage"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) {
+          void hideDesktopWindow("command-bar");
+        }
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         setDragOver(true);
@@ -249,151 +280,118 @@ export function CommandBarWindow(): React.ReactElement {
       onDragLeave={() => setDragOver(false)}
       onDrop={(e) => void handleDrop(e)}
     >
-      <div className="spotlight-stack" ref={stageRef}>
-        <div
-          className={[
-            "spotlight-glass-pill",
-            isMultiline ? "expanded" : "",
-            hasPayload ? "has-text" : "",
-            dragOver ? "drag-over" : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        >
-          <div className="spotlight-main-row">
-            <div
-              className="spotlight-brand-anchor"
-              data-tauri-drag-region
-              title="HeyMoss"
-            >
-              <BrandWispMark size={24} />
-            </div>
-
-            <textarea
-              ref={inputRef}
-              className="spotlight-input"
-              rows={1}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onPaste={(e) => void handlePaste(e)}
-              {...imeEnterHandlers}
-              placeholder={
-                isAgentBusy && attachments.length === 0
-                  ? msg.commandBar.steerPlaceholder
-                  : msg.commandBar.placeholder
-              }
-            />
-
-            <div className="spotlight-actions">
-              <button
-                type="button"
-                className="spotlight-circle-btn mic"
-                onClick={() => void triggerVoiceFromUi()}
-                title={msg.commandBar.switchToVoice}
-                aria-label={msg.commandBar.switchToVoice}
-              >
-                <MicIcon size={15} />
-              </button>
-              <button
-                type="button"
-                className={`spotlight-circle-btn send ${hasPayload ? "ready" : ""}`}
-                disabled={sending || !hasPayload}
-                onClick={() => void handleSend()}
-                title={
-                  isAgentBusy && attachments.length === 0
-                    ? msg.commandBar.steerSend
-                    : msg.commandBar.send
-                }
-                aria-label={msg.commandBar.send}
-              >
-                <ArrowUpIcon size={15} />
-              </button>
-            </div>
+      <div
+        ref={pillRef}
+        className={[
+          "spotlight-glass-pill",
+          isMultiline ? "expanded" : "",
+          hasPayload ? "has-text" : "",
+          dragOver ? "drag-over" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        <div className="spotlight-main-row">
+          <div
+            className="spotlight-brand-anchor"
+            data-tauri-drag-region
+            title="HeyMoss"
+          >
+            <BrandWispMark size={24} />
           </div>
 
-          {attachments.length > 0 && (
-            <div className="spotlight-attachments">
-              {attachments.map((att, idx) => (
-                <div key={att.id} className="spotlight-att-chip">
-                  <img
-                    src={`data:${att.mimeType};base64,${att.base64Data}`}
-                    alt="attachment"
-                  />
-                  <span>
-                    img_{idx + 1}.{att.mimeType.split("/")[1]}
-                  </span>
-                  <button
-                    type="button"
-                    className="spotlight-att-remove"
-                    onClick={() =>
-                      setAttachments((prev) => prev.filter((x) => x.id !== att.id))
-                    }
-                    aria-label="Remove attachment"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+          <textarea
+            ref={inputRef}
+            className="spotlight-input"
+            rows={1}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onPaste={(e) => void handlePaste(e)}
+            {...imeEnterHandlers}
+            placeholder={
+              isAgentBusy && attachments.length === 0
+                ? msg.commandBar.steerPlaceholder
+                : msg.commandBar.placeholder
+            }
+          />
 
-        {/* Floating Frameless Micro-Meta Line below the Pill */}
-        <div className="spotlight-subbar" data-tauri-drag-region>
-          <div className="spotlight-sub-left">
+          <div className="spotlight-inline-meta">
+            {slashModeLabel && (
+              <span className="spotlight-inline-chip mode">
+                {slashModeLabel}
+              </span>
+            )}
+
             {targetApp?.privacyLocked ? (
-              <span className="spotlight-meta-item locked">
+              <span
+                className="spotlight-inline-chip locked"
+                title={msg.commandBar.targetLocked}
+              >
                 🔒 {msg.commandBar.targetLocked}
               </span>
             ) : targetApp?.appName ? (
               <span
-                className="spotlight-meta-item target"
+                className="spotlight-inline-chip target"
                 title={targetApp.windowTitle || targetApp.appName}
               >
                 <span className="spotlight-meta-dot" aria-hidden="true" />
-                {targetApp.appName}
+                <span className="spotlight-chip-label">{targetApp.appName}</span>
               </span>
             ) : null}
-
-            {(targetApp?.privacyLocked || targetApp?.appName) && (
-              <span className="spotlight-meta-sep" aria-hidden="true">
-                ·
-              </span>
-            )}
-
-            <button
-              type="button"
-              className={`spotlight-meta-link ${overrideMode !== "default" ? "active" : ""}`}
-              onClick={cycleExecutionMode}
-              title={msg.commandBar.cycleModeHint}
-            >
-              {modeLabel}
-            </button>
-
-            <span className="spotlight-meta-sep" aria-hidden="true">
-              ·
-            </span>
-
-            <button
-              type="button"
-              className={`spotlight-meta-link ${autonomousMode ? "active" : ""}`}
-              onClick={() => setAutonomousMode((v) => !v)}
-            >
-              {autonomousMode
-                ? msg.commandBar.multiStep
-                : msg.commandBar.singleStep}
-            </button>
           </div>
 
-          <button
-            type="button"
-            className="spotlight-esc-hint"
-            onClick={() => void hideDesktopWindow("command-bar")}
-            title={msg.commandBar.close}
-          >
-            Esc
-          </button>
+          <div className="spotlight-actions">
+            <button
+              type="button"
+              className="spotlight-circle-btn mic"
+              onClick={() => void triggerVoiceFromUi()}
+              title={msg.commandBar.switchToVoice}
+              aria-label={msg.commandBar.switchToVoice}
+            >
+              <MicIcon size={15} />
+            </button>
+            <button
+              type="button"
+              className={`spotlight-circle-btn send ${hasPayload ? "ready" : ""}`}
+              disabled={sending || !hasPayload}
+              onClick={() => void handleSend()}
+              title={
+                isAgentBusy && attachments.length === 0
+                  ? msg.commandBar.steerSend
+                  : msg.commandBar.send
+              }
+              aria-label={msg.commandBar.send}
+            >
+              <ArrowUpIcon size={15} />
+            </button>
+          </div>
         </div>
+
+        {attachments.length > 0 && (
+          <div className="spotlight-attachments">
+            {attachments.map((att, idx) => (
+              <div key={att.id} className="spotlight-att-chip">
+                <img
+                  src={`data:${att.mimeType};base64,${att.base64Data}`}
+                  alt="attachment"
+                />
+                <span>
+                  img_{idx + 1}.{att.mimeType.split("/")[1]}
+                </span>
+                <button
+                  type="button"
+                  className="spotlight-att-remove"
+                  onClick={() =>
+                    setAttachments((prev) => prev.filter((x) => x.id !== att.id))
+                  }
+                  aria-label="Remove attachment"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
