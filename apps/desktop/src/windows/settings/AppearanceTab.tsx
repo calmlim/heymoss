@@ -1,0 +1,255 @@
+import React from "react";
+import { CompanionCanvas } from "../../components/CompanionCanvas";
+import { PRIMARY_COMPANION_FORMS, type AppearanceTabProps } from "./types";
+
+export function AppearanceTab({
+  config,
+  latestConfigRef,
+  locale,
+  msg,
+  persistConfig,
+  themes,
+  langOptions,
+}: AppearanceTabProps): React.ReactElement {
+  const behavior = config.companionBehavior ?? {
+    eyeTracking: true,
+    audioResonance: true,
+    idleSleepMinutes: 5,
+    quickDockPlacement: "hidden" as const,
+    voiceCapsulePlacement: "auto" as const,
+  };
+
+  return (
+          <section className="panel">
+            <div className="panel-header">
+              <h2>{msg.companion.appearanceTitle}</h2>
+            </div>
+
+            <div>
+              <div className="section-heading">{msg.companion.formSection}</div>
+              <div className="companion-form-grid">
+                {PRIMARY_COMPANION_FORMS.map((formId) => {
+                  const meta = themes.find((t) => t.id === formId);
+                  if (!meta) return null;
+                  const selected = config.orbThemeId === formId;
+                  return (
+                    <button
+                      key={formId}
+                      type="button"
+                      className={`companion-form-card ${selected ? "selected" : ""}`}
+                      onClick={() =>
+                        void persistConfig(
+                          { ...latestConfigRef.current, orbThemeId: formId },
+                          locale === "zh-CN" ? meta.chineseName : meta.name,
+                        )
+                      }
+                    >
+                      <CompanionCanvas
+                        themeId={formId}
+                        state="idle"
+                        size={74}
+                        eyeTracking={false}
+                        animateMode="hover"
+                      />
+                      <span className="companion-card-name">
+                        {locale === "zh-CN" ? meta.chineseName : meta.name}
+                      </span>
+                      <span className="companion-card-sub">
+                        {locale === "zh-CN" ? meta.name : meta.badge}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="obs-card">
+              <div className="control-list">
+                <div className="control-row">
+                  <span className="control-title">{msg.overview.language}</span>
+                  <div className="segmented-control">
+                    {langOptions.map(([langId, label]) => (
+                      <button
+                        key={langId}
+                        type="button"
+                        className={`seg-btn ${(config.language ?? "auto") === langId ? "active" : ""}`}
+                        onClick={() =>
+                          void persistConfig(
+                            { ...latestConfigRef.current, language: langId },
+                            label,
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="control-row">
+                  <span className="control-title">
+                    {msg.companion.floatingSize}
+                  </span>
+                  <div className="size-control-group">
+                    <div className="segmented-control">
+                      {(
+                        [
+                          [32, msg.companion.sizePresets[0]],
+                          [52, msg.companion.sizePresets[1]],
+                          [76, msg.companion.sizePresets[2]],
+                          [116, msg.companion.sizePresets[3]],
+                          [160, msg.companion.sizePresets[4]],
+                        ] as Array<[number, string]>
+                      ).map(([px, label]) => (
+                        <button
+                          key={px}
+                          type="button"
+                          className={`seg-btn ${Math.abs((config.orbSizePx || 76) - px) <= 6 ? "active" : ""}`}
+                          onClick={() =>
+                            void persistConfig(
+                              { ...latestConfigRef.current, orbSizePx: px },
+                              `${px}px`,
+                            )
+                          }
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="range"
+                      min={28}
+                      max={180}
+                      step={2}
+                      className="obs-slider"
+                      value={config.orbSizePx || 76}
+                      onChange={(e) =>
+                        void persistConfig({
+                          ...latestConfigRef.current,
+                          orbSizePx: Number(e.target.value),
+                        })
+                      }
+                    />
+                    <span className="size-px-readout">
+                      {config.orbSizePx || 76}px
+                    </span>
+                  </div>
+                </div>
+
+                <div className="control-row">
+                  <span className="control-title">
+                    {msg.companion.quickDockPlacement}
+                  </span>
+                  <div className="segmented-control">
+                    {(
+                      [
+                        ["hidden", msg.companion.quickDockHidden],
+                        ["top", msg.companion.quickDockTop],
+                        ["bottom", msg.companion.quickDockBottom],
+                      ] as const
+                    ).map(([pos, label]) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        className={`seg-btn ${behavior.quickDockPlacement === pos ? "active" : ""}`}
+                        onClick={() =>
+                          void persistConfig(
+                            {
+                              ...latestConfigRef.current,
+                              companionBehavior: {
+                                ...behavior,
+                                quickDockPlacement: pos,
+                              },
+                            },
+                            label,
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="control-row">
+                  <span className="control-title">
+                    {msg.companion.voiceCapsulePlacement}
+                  </span>
+                  <div className="segmented-control">
+                    {(
+                      [
+                        ["auto", msg.companion.capsuleAuto],
+                        ["top", msg.companion.capsuleTop],
+                        ["bottom", msg.companion.capsuleBottom],
+                      ] as const
+                    ).map(([pos, label]) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        className={`seg-btn ${behavior.voiceCapsulePlacement === pos ? "active" : ""}`}
+                        onClick={() =>
+                          void persistConfig(
+                            {
+                              ...latestConfigRef.current,
+                              companionBehavior: {
+                                ...behavior,
+                                voiceCapsulePlacement: pos,
+                              },
+                            },
+                            label,
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="control-row">
+                  <span className="control-title">
+                    {msg.companion.eyeTracking}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={behavior.eyeTracking}
+                    className={`obs-switch ${behavior.eyeTracking ? "on" : ""}`}
+                    onClick={() =>
+                      void persistConfig({
+                        ...latestConfigRef.current,
+                        companionBehavior: {
+                          ...behavior,
+                          eyeTracking: !behavior.eyeTracking,
+                        },
+                      })
+                    }
+                  />
+                </div>
+
+                <div className="control-row">
+                  <span className="control-title">
+                    {msg.companion.idleSleep}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={behavior.idleSleepMinutes > 0}
+                    className={`obs-switch ${behavior.idleSleepMinutes > 0 ? "on" : ""}`}
+                    onClick={() =>
+                      void persistConfig({
+                        ...latestConfigRef.current,
+                        companionBehavior: {
+                          ...behavior,
+                          idleSleepMinutes:
+                            behavior.idleSleepMinutes > 0 ? 0 : 5,
+                        },
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+  );
+}

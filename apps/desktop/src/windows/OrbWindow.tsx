@@ -11,21 +11,8 @@ import {
   type OrbState,
   type SystemNoticeKind,
 } from "@heymoss/shared";
-import {
-  CheckIcon,
-  CloseIcon,
-  CommandIcon,
-  MicIcon,
-  MoonSleepIcon,
-  PipIcon,
-  SettingsIcon,
-  StopSquareIcon,
-  VolumeOffIcon,
-} from "../components/Icons";
-import {
-  LiveVoiceWaveform,
-  type LiveVoiceAudioSample,
-} from "../components/LiveVoiceWaveform";
+import { StopSquareIcon } from "../components/Icons";
+import type { LiveVoiceAudioSample } from "../components/LiveVoiceWaveform";
 import { getMessages, resolveLocale } from "../i18n";
 import {
   hideDesktopWindow,
@@ -57,90 +44,16 @@ import {
   StreamingSpeechPlayer,
 } from "../voice/voiceEngine";
 import { playMicStartCue, playMicStopCue } from "../voice/soundCues";
-
-const STATE_LABELS: Record<OrbState, string> = {
-  idle: "IDLE",
-  listening: "LISTENING",
-  thinking: "THINKING",
-  acting: "ACTING",
-  waiting_approval: "APPROVAL",
-  privacy_locked: "PRIVACY LOCKED",
-};
-
-const QUICK_SKIN_IDS = [
-  "mist-wisp",
-  "obsidian-sprite",
-  "celadon-spirit",
-  "minimal-halo",
-] as const;
-
-function splitThinkingAndAnswer(raw: string): {
-  thinking: string;
-  answer: string;
-  inThink: boolean;
-} {
-  let thinking = "";
-  let answer = "";
-  let inThink = false;
-  let cursor = 0;
-
-  while (cursor < raw.length) {
-    const slice = raw.slice(cursor);
-    if (!inThink) {
-      const openMatch = slice.match(/<think(?:ing)?>/i);
-      if (!openMatch || openMatch.index === undefined) {
-        answer += slice;
-        break;
-      }
-      answer += slice.slice(0, openMatch.index);
-      cursor += openMatch.index + openMatch[0].length;
-      inThink = true;
-    } else {
-      const closeMatch = slice.match(/<\/think(?:ing)?>/i);
-      if (!closeMatch || closeMatch.index === undefined) {
-        thinking += slice;
-        break;
-      }
-      thinking += slice.slice(0, closeMatch.index);
-      cursor += closeMatch.index + closeMatch[0].length;
-      inThink = false;
-    }
-  }
-
-  return {
-    thinking: thinking.trim(),
-    answer: answer.replace(/^\s+/, ""),
-    inThink,
-  };
-}
-
-function shouldAutoSpeakReply(
-  cfg: HeyMossConfig,
-  lastChannel: "voice" | "text",
-): boolean {
-  if (cfg.outputMode === "silent_hud") return false;
-  if (cfg.outputMode === "voice_first") return true;
-  return cfg.outputMode === "smart_follow" && lastChannel === "voice";
-}
-
-interface CompactSystemNotice {
-  id: string;
-  kind: SystemNoticeKind;
-  tone: "amber" | "rose" | "teal" | "neutral";
-  message: string;
-  transient: boolean;
-  cta?: {
-    label: string;
-    action: "settings_security" | "settings_models" | "retry_voice";
-  };
-}
-
-function resolveOrbPreviewDemo(): string | null {
-  if (!import.meta.env.DEV || isTauriRuntime() || typeof window === "undefined") {
-    return null;
-  }
-  return new URLSearchParams(window.location.search).get("demo");
-}
+import { OrbContextMenu } from "./orb/OrbContextMenu";
+import { OrbOverlayPanel } from "./orb/OrbOverlayPanel";
+import { OrbQuickDock } from "./orb/OrbQuickDock";
+import {
+  STATE_LABELS,
+  resolveOrbPreviewDemo,
+  shouldAutoSpeakReply,
+  splitThinkingAndAnswer,
+  type CompactSystemNotice,
+} from "./orb/orbHelpers";
 
 export function OrbWindow(): React.ReactElement {
   const previewDemo = useMemo(
@@ -1482,212 +1395,29 @@ export function OrbWindow(): React.ReactElement {
     !systemNotice &&
     (orbState !== "idle" || idleAsleep);
 
-  const overlayPanel = (
-    <>
-      {/* Transient Single-Line Pill Toast (no speech / silent / canceled — never a heavy HUD box) */}
-      {systemNotice && systemNotice.transient && (
-        <div className={`orb-transient-notice tone-${systemNotice.tone}`}>
-          <span className="orb-transient-dot" />
-          <span className="orb-transient-text">{systemNotice.message}</span>
-          {systemNotice.cta && (
-            <button
-              type="button"
-              className="orb-transient-retry"
-              onClick={() => handleNoticeCta(systemNotice.cta!.action)}
-            >
-              {systemNotice.cta.label}
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Redesigned Minimal Actionable System Notice Card (zero legacy toolbar or reply box) */}
-      {systemNotice && !systemNotice.transient && (
-        <div className={`orb-notice-card tone-${systemNotice.tone}`}>
-          <div className="orb-notice-row">
-            <span className="orb-notice-dot" />
-            <div className="orb-notice-message">{systemNotice.message}</div>
-            <button
-              type="button"
-              className="orb-notice-close"
-              onClick={dismissSystemNotice}
-              title={msg.orb.close}
-            >
-              <CloseIcon size={12} />
-            </button>
-          </div>
-          {systemNotice.cta && (
-            <div className="orb-notice-actions">
-              <button
-                type="button"
-                className="orb-notice-cta"
-                onClick={() => handleNoticeCta(systemNotice.cta!.action)}
-              >
-                {systemNotice.cta.label}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Full-Bleed Ambient Waveform Listening Pill / Minimal Execution Ticker Pill */}
-      {showingVoiceOrTickerPill && (
-        <div
-          className={[
-            "process-ticker-pill",
-            isListening ? "listening-active" : "",
-            isListening && displayLiveSpeech ? "has-speech-text" : "",
-            isListening && liveVoiceSession ? "live-session" : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        >
-          {isListening && (
-            <LiveVoiceWaveform
-              audioRef={liveAudioSampleRef}
-              variant="backdrop"
-              hasText={Boolean(displayLiveSpeech)}
-              liveMode={liveVoiceSession}
-            />
-          )}
-          <button
-            type="button"
-            className="ticker-main-btn"
-            onClick={() => {
-              if (!isListening) setTraceExpanded(true);
-            }}
-            title={isListening ? msg.orb.finishVoice : msg.orb.expandTrace}
-          >
-            {isListening ? (
-              displayLiveSpeech ? (
-                <>
-                  {liveVoiceSession && <span className="ticker-live-dot" />}
-                  <span className="ticker-line-text">{displayLiveSpeech}</span>
-                </>
-              ) : null
-            ) : (
-              <>
-                <span className="ticker-pulse-dot" />
-                <span className="ticker-line-text">{processLine}</span>
-                {traceLines.length > 1 && (
-                  <span className="ticker-step-count">{traceLines.length}</span>
-                )}
-                <span className="ticker-chevron">▾</span>
-              </>
-            )}
-          </button>
-          {isListening && (
-            <div className="ticker-voice-actions">
-              <button
-                type="button"
-                className="ticker-mini-btn confirm"
-                onClick={stopVoiceListening}
-                title={msg.orb.finishVoice}
-              >
-                <CheckIcon size={11} />
-              </button>
-              <button
-                type="button"
-                className="ticker-mini-btn cancel"
-                onClick={cancelVoiceListening}
-                title={msg.orb.cancelVoice}
-              >
-                <CloseIcon size={11} />
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {!systemNotice && processLine && traceExpanded && (
-        <div className="floating-hud trace-drawer-card">
-          <div className="floating-hud-header">
-            <div className="hud-meta-pill">
-              <span className="ticker-pulse-dot" />
-              <span className="hud-meta-text">
-                {msg.orb.stepsCompleted(traceLines.length)}
-              </span>
-            </div>
-            <div className="hud-icon-actions">
-              <button
-                type="button"
-                className="icon-ghost-btn"
-                onClick={() => setTraceExpanded(false)}
-                title={msg.orb.collapseTrace}
-              >
-                ▴
-              </button>
-            </div>
-          </div>
-          <div className="trace-lines-list">
-            {traceLines.map((line, idx) => (
-              <div key={`${idx}-${line.slice(0, 12)}`} className="trace-line-item">
-                {line}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </>
-  );
 
   const isActiveWork =
     orbState === "thinking" ||
     orbState === "acting" ||
     orbState === "waiting_approval";
 
-  const quickDockBar = hasQuickDock ? (
-    <div
-      className={`micro-pill-dock pos-${quickDockPlacement}`}
-      role="toolbar"
-      aria-label="HeyMoss actions"
-    >
-      <button
-        type="button"
-        className={`micro-dock-btn ${isListening ? "active" : ""}`}
-        onClick={toggleVoiceClick}
-        title={isListening ? msg.orb.dockMicStop : msg.orb.dockMicStart}
-      >
-        <MicIcon size={14} />
-      </button>
-      <button
-        type="button"
-        className="micro-dock-btn"
-        onClick={openTextCommandBar}
-        title={msg.orb.dockCommand}
-      >
-        <CommandIcon size={14} />
-      </button>
-      <button
-        type="button"
-        className="micro-dock-btn"
-        onClick={() => void openDesktopWindow("pip-stage")}
-        title={msg.orb.dockPip}
-      >
-        <PipIcon size={14} />
-      </button>
-      <button
-        type="button"
-        className="micro-dock-btn"
-        onClick={() => void openDesktopWindow("settings")}
-        title={msg.orb.dockSettings}
-      >
-        <SettingsIcon size={14} />
-      </button>
-      <button
-        type="button"
-        className="micro-dock-btn danger"
-        onClick={() => {
-          ttsRef.current?.stop();
-          micRef.current?.cancel();
-          void triggerEmergencyStop();
-        }}
-        title={msg.orb.dockStop}
-      >
-        <StopSquareIcon size={13} />
-      </button>
-    </div>
-  ) : null;
+  const handleEmergencyStopClick = () => {
+    ttsRef.current?.stop();
+    micRef.current?.cancel();
+    void triggerEmergencyStop();
+  };
+
+  const quickDockBar =
+    quickDockPlacement === "top" || quickDockPlacement === "bottom" ? (
+      <OrbQuickDock
+        placement={quickDockPlacement}
+        isListening={isListening}
+        msg={msg}
+        onToggleVoice={toggleVoiceClick}
+        onOpenCommandBar={openTextCommandBar}
+        onEmergencyStop={handleEmergencyStopClick}
+      />
+    ) : null;
 
   const companionStage = (
     <div
@@ -1754,127 +1484,6 @@ export function OrbWindow(): React.ReactElement {
     </div>
   );
 
-  const contextMenuNode = contextMenu ? (
-    <div
-      className="orb-context-menu"
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      <div className="ctx-section-label">{msg.orb.ctxForm}</div>
-      {QUICK_SKIN_IDS.map((id) => {
-        const meta = themes.find((t) => t.id === id);
-        if (!meta) return null;
-        const selected = config.orbThemeId === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            className={`ctx-item ${selected ? "selected" : ""}`}
-            onClick={() => void handleSelectSkin(id)}
-          >
-            <span>{locale === "zh-CN" ? meta.chineseName : meta.name}</span>
-            {selected && <CheckIcon size={12} />}
-          </button>
-        );
-      })}
-      <div className="ctx-divider" />
-      <button
-        type="button"
-        className="ctx-item"
-        onClick={() => {
-          setContextMenu(null);
-          void toggleClickActionPref();
-        }}
-      >
-        <span>
-          {config.orbClickAction === "voice"
-            ? msg.orb.ctxClickToText
-            : msg.orb.ctxClickToVoice}
-        </span>
-        {config.orbClickAction === "voice" ? (
-          <CommandIcon size={13} />
-        ) : (
-          <MicIcon size={13} />
-        )}
-      </button>
-      <button
-        type="button"
-        className="ctx-item"
-        onClick={() => {
-          setContextMenu(null);
-          void toggleSilentMode();
-        }}
-      >
-        <span>
-          {config.outputMode === "silent_hud"
-            ? msg.orb.ctxSilentOff
-            : msg.orb.ctxSilentOn}
-        </span>
-        <VolumeOffIcon size={13} />
-      </button>
-      <button
-        type="button"
-        className="ctx-item"
-        onClick={() => {
-          setContextMenu(null);
-          togglePrivacyLock();
-        }}
-      >
-        <span>
-          {orbState === "privacy_locked"
-            ? msg.orb.ctxPrivacyOff
-            : msg.orb.ctxPrivacyOn}
-        </span>
-        <MoonSleepIcon size={13} />
-      </button>
-      <div className="ctx-divider" />
-      <button
-        type="button"
-        className="ctx-item"
-        onClick={() => {
-          setContextMenu(null);
-          openTextCommandBar();
-        }}
-      >
-        <span>{msg.orb.dockCommand}</span>
-        <CommandIcon size={13} />
-      </button>
-      <button
-        type="button"
-        className="ctx-item"
-        onClick={() => {
-          setContextMenu(null);
-          void openDesktopWindow("pip-stage");
-        }}
-      >
-        <span>{msg.orb.dockPip}</span>
-        <PipIcon size={13} />
-      </button>
-      <button
-        type="button"
-        className="ctx-item"
-        onClick={() => {
-          setContextMenu(null);
-          void openDesktopWindow("settings");
-        }}
-      >
-        <span>{msg.orb.ctxSettings}</span>
-        <SettingsIcon size={13} />
-      </button>
-      <button
-        type="button"
-        className="ctx-item danger"
-        onClick={() => {
-          setContextMenu(null);
-          ttsRef.current?.stop();
-          micRef.current?.cancel();
-          void triggerEmergencyStop();
-        }}
-      >
-        <span>{msg.orb.dockStop}</span>
-        <StopSquareIcon size={12} />
-      </button>
-    </div>
-  ) : null;
 
   const windowClass = hasExpandedOverlay
     ? `orb-window expanded-${popoverPlacement}`
@@ -1883,7 +1492,40 @@ export function OrbWindow(): React.ReactElement {
   return (
     <div className={windowClass}>
       {companionStage}
-      {contextMenu ? contextMenuNode : overlayPanel}
+      {contextMenu ? (
+        <OrbContextMenu
+          config={config}
+          orbState={orbState}
+          themes={themes}
+          locale={locale}
+          msg={msg}
+          onClose={() => setContextMenu(null)}
+          onSelectSkin={(id) => void handleSelectSkin(id)}
+          onToggleClickAction={() => void toggleClickActionPref()}
+          onToggleSilentMode={() => void toggleSilentMode()}
+          onTogglePrivacyLock={togglePrivacyLock}
+          onOpenCommandBar={openTextCommandBar}
+          onEmergencyStop={handleEmergencyStopClick}
+        />
+      ) : (
+        <OrbOverlayPanel
+          msg={msg}
+          systemNotice={systemNotice}
+          dismissSystemNotice={dismissSystemNotice}
+          handleNoticeCta={handleNoticeCta}
+          showingVoiceOrTickerPill={showingVoiceOrTickerPill}
+          isListening={isListening}
+          displayLiveSpeech={displayLiveSpeech}
+          liveVoiceSession={liveVoiceSession}
+          liveAudioSampleRef={liveAudioSampleRef}
+          processLine={processLine}
+          traceLines={traceLines}
+          traceExpanded={traceExpanded}
+          setTraceExpanded={setTraceExpanded}
+          stopVoiceListening={stopVoiceListening}
+          cancelVoiceListening={cancelVoiceListening}
+        />
+      )}
     </div>
   );
 }

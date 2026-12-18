@@ -1,0 +1,332 @@
+/* ============================================================================
+ * 2. Spotlight Glass Floating Command Pill (CommandBarWindow — Plan A)
+ * ========================================================================== */
+
+.spotlight-stage {
+  width: 100%;
+  height: 100%;
+  padding: 6px 12px 10px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  background: transparent;
+}
+
+.spotlight-stack {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.spotlight-glass-pill {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 28px;
+  background: rgba(10, 15, 24, 0.58);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  border: 1px solid rgba(103, 232, 249, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 32px rgba(2, 6, 16, 0.26);
+  overflow: hidden;
+  transition:
+    border-radius 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s ease,
+    background 0.18s ease,
+    box-shadow 0.2s ease;
+}
+
+.spotlight-glass-pill::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 34px;
+  right: 34px;
+  height: 1.3px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(47, 209, 157, 0.65) 32%,
+    rgba(97, 221, 230, 0.92) 50%,
+    rgba(47, 209, 157, 0.65) 68%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.spotlight-glass-pill.expanded {
+  border-radius: 22px;
+}
+
+.spotlight-glass-pill:focus-within,
+.spotlight-glass-pill.has-text {
+  background: rgba(10, 15, 24, 0.68);
+  border-color: rgba(47, 209, 157, 0.44);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 0 24px rgba(47, 209, 157, 0.14),
+    0 14px 36px rgba(2, 6, 16, 0.32);
+}
+
+.spotlight-glass-pill.drag-over {
+  border-color: rgba(97, 221, 230, 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgba(97, 221, 230, 0.35),
+    0 0 28px rgba(97, 221, 230, 0.24);
+}
+
+.spotlight-main-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 54px;
+  padding: 10px 10px 10px 16px;
+}
+
+.spotlight-glass-pill.expanded .spotlight-main-row {
+  align-items: flex-end;
+  padding-top: 13px;
+  padding-bottom: 12px;
+}
+
+.spotlight-brand-anchor {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: grab;
+  filter: drop-shadow(0 0 8px rgba(47, 209, 157, 0.3));
+}
+
+.spotlight-glass-pill.expanded .spotlight-brand-anchor {
+  margin-bottom: 3px;
+}
+
+.spotlight-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  max-height: 126px;
+  padding: 0;
+  margin: 0;
+  resize: none;
+  background: transparent;
+  border: none;
+  color: #f8fafc;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 24px;
+  letter-spacing: 0.005em;
+  outline: none;
+  overflow-y: auto;
+  text-shadow: 0 1px 6px rgba(2, 6, 16, 0.55);
+}
+
+.spotlight-input::placeholder {
+  color: rgba(226, 232, 240, 0.58);
+}
+
+.spotlight-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.spotlight-circle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(241, 245, 249, 0.84);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.spotlight-circle-btn.mic:hover {
+  background: rgba(47, 209, 157, 0.22);
+  border-color: rgba(47, 209, 157, 0.52);
+  color: #99f6e4;
+  transform: scale(1.04);
+}
+
+.spotlight-circle-btn.send {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: rgba(226, 232, 240, 0.38);
+}
+
+.spotlight-circle-btn.send.ready {
+  background: linear-gradient(135deg, #2fd19d 0%, #4ed8c9 55%, #67e8f9 100%);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #071216;
+  box-shadow: 0 0 16px rgba(47, 209, 157, 0.45);
+}
+
+.spotlight-circle-btn.send.ready:hover {
+  transform: translateY(-1px) scale(1.05);
+  box-shadow: 0 0 22px rgba(97, 221, 230, 0.62);
+}
+
+.spotlight-circle-btn:disabled {
+  cursor: default;
+}
+
+.spotlight-attachments {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 12px 54px;
+}
+
+.spotlight-att-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 24px 3px 4px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: rgba(241, 245, 249, 0.85);
+}
+
+.spotlight-att-chip img {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.spotlight-att-remove {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: rgba(226, 232, 240, 0.68);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.spotlight-att-remove:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+/* Frameless airy micro-meta bar floating underneath the glass pill */
+.spotlight-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  min-height: 24px;
+  font-size: 11.5px;
+  line-height: 1;
+}
+
+.spotlight-sub-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(10, 15, 24, 0.48);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(241, 245, 249, 0.9);
+  box-shadow: 0 4px 14px rgba(2, 6, 16, 0.16);
+}
+
+.spotlight-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: rgba(248, 250, 252, 0.95);
+}
+
+.spotlight-meta-item.locked {
+  color: #fde68a;
+}
+
+.spotlight-meta-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #2fd19d;
+  box-shadow: 0 0 8px rgba(47, 209, 157, 0.85);
+  flex-shrink: 0;
+}
+
+.spotlight-meta-sep {
+  opacity: 0.38;
+  user-select: none;
+}
+
+.spotlight-meta-link {
+  padding: 1px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(226, 232, 240, 0.86);
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.spotlight-meta-link:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.spotlight-meta-link.active {
+  color: #67e8f9;
+  font-weight: 600;
+}
+
+.spotlight-esc-hint {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(10, 15, 24, 0.44);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: rgba(226, 232, 240, 0.78);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(2, 6, 16, 0.14);
+  transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.spotlight-esc-hint:hover {
+  color: #ffffff;
+  background: rgba(10, 15, 24, 0.68);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
