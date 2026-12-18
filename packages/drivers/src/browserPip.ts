@@ -36,7 +36,15 @@ export function locateSystemBrowserExecutable(): string | null {
   if (envOverride && fs.existsSync(envOverride)) {
     return envOverride;
   }
-  for (const candidate of CANDIDATE_BROWSER_PATHS) {
+  const candidates: string[] = [...CANDIDATE_BROWSER_PATHS];
+  const localAppData = process.env["LOCALAPPDATA"]?.trim();
+  if (localAppData) {
+    candidates.push(
+      path.join(localAppData, "Google", "Chrome", "Application", "chrome.exe"),
+      path.join(localAppData, "Microsoft", "Edge", "Application", "msedge.exe"),
+    );
+  }
+  for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {
       return candidate;
     }
@@ -367,7 +375,7 @@ export class BrowserPipDriver {
         "--disable-gpu-sandbox",
         "about:blank",
       ],
-      { stdio: ["ignore", "pipe", "pipe"] },
+      { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
     );
     this.proc = child;
 

@@ -1,6 +1,48 @@
+import fs from "node:fs";
+import path from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { McpServerConfig, ToolDefinition } from "@heymoss/shared";
 import { wrapUntrustedData } from "@heymoss/security-guard";
+
+/**
+ * Resolves stdio spawn command/args safely without invoking a shell interpreter.
+ * On environments with `PATHEXT` (Windows), `npx` / `npm` wrappers (`.cmd`) fail under
+ * Node 22+ `spawn(..., { shell: false })` with `EINVAL` (CVE-2024-27980). When Node's
+ * bundled `npx-cli.js` / `npm-cli.js` sits beside `process.execPath`, invoke it directly
+ * via `process.execPath` for zero-shell, zero-console-window execution.
+ */
+export function resolveStdioSpawnSpec(
+  command: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env,
+  execPath: string = process.execPath,
+): { command: string; args: string[] } {
+  const trimmed = command.trim();
+  const hasPathExt = Boolean(env["PATHEXT"]?.trim());
+  if (!hasPathExt || trimmed.includes("/") || trimmed.includes("\\")) {
+    return { command: trimmed, args };
+  }
+  const lower = trimmed.toLowerCase();
+  const cliScript =
+    lower === "npx" || lower === "npx.cmd"
+      ? "npx-cli.js"
+      : lower === "npm" || lower === "npm.cmd"
+        ? "npm-cli.js"
+        : null;
+  if (cliScript) {
+    const candidate = path.join(
+      path.dirname(execPath),
+      "node_modules",
+      "npm",
+      "bin",
+      cliScript,
+    );
+    if (fs.existsSync(candidate)) {
+      return { command: execPath, args: [candidate, ...args] };
+    }
+  }
+  return { command: trimmed, args };
+}
 
 interface JsonRpcResponse {
   jsonrpc: "2.0";
@@ -34,10 +76,31 @@ export class McpStdioClient {
       throw new Error(`MCP server "${this.server.id}" is not a valid stdio config`);
     }
 
-    const child = spawn(this.server.command, this.server.args ?? [], {
+    const spec = resolveStdioSpawnSpec(
+      this.server.command,
+      this.server.args ?? [],
+    );
+    const child = spawn(spec.command, spec.args, {
       stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
     });
     this.proc = child;
+
+    const rejectAllPending = (err: Error) => {
+      for (const [id, req] of this.pending.entries()) {
+        clearTimeout(req.timer);
+        this.pending.delete(id);
+        req.reject(err);
+      }
+      this.proc = null;
+    };
+
+    child.on("error", (err) => {
+      rejectAllPending(
+        new Error(`MCP server "${this.server.id}" failed to start: ${err.message}`),
+      );
+    });
+    child.stdin.on("error", () => {});
 
     child.stdout.setEncoding("utf-8");
     child.stdout.on("data", (chunk: string) => {
@@ -54,12 +117,9 @@ export class McpStdioClient {
     });
 
     child.on("exit", (code) => {
-      for (const [id, req] of this.pending.entries()) {
-        clearTimeout(req.timer);
-        this.pending.delete(id);
-        req.reject(new Error(`MCP server "${this.server.id}" exited (code=${code})`));
-      }
-      this.proc = null;
+      rejectAllPending(
+        new Error(`MCP server "${this.server.id}" exited (code=${code})`),
+      );
     });
 
     await this.request(
@@ -145,7 +205,16 @@ export class McpStdioClient {
 
       this.pending.set(id, { resolve, reject, timer });
       const msg = JSON.stringify({ jsonrpc: "2.0", id, method, params });
-      this.proc?.stdin.write(`${msg}\n`);
+      this.proc?.stdin.write(`${msg}\n`, (writeErr) => {
+        if (writeErr && this.pending.delete(id)) {
+          clearTimeout(timer);
+          reject(
+            new Error(
+              `MCP server "${this.server.id}" stdin write failed: ${writeErr.message}`,
+            ),
+          );
+        }
+      });
     });
   }
 

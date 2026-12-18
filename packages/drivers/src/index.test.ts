@@ -19,6 +19,8 @@ import {
   selectRelevantTools,
   shouldAutoEscalateToAgentLoop,
 } from "./index.js";
+import { splitArgvSafe } from "./builtinTools.js";
+import { resolveStdioSpawnSpec } from "./mcp.js";
 
 describe("@heymoss/drivers", () => {
   const router = new ExecutionRouter();
@@ -509,5 +511,49 @@ describe("@heymoss/drivers", () => {
     expect(sawHardFlag).toBe(true);
     expect(sendRes.ok).toBe(false);
     expect(sendRes.decision).toBe("user_denied");
+  });
+
+  it("preserves Windows backslashes and UNC paths in splitArgvSafe while unescaping quotes", () => {
+    expect(
+      splitArgvSafe(String.raw`type "C:\Users\calml\My Docs\note.txt"`),
+    ).toEqual(["type", String.raw`C:\Users\calml\My Docs\note.txt`]);
+
+    expect(
+      splitArgvSafe(String.raw`copy "\\server\share\report.pdf" "D:\Out\report.pdf"`),
+    ).toEqual([
+      "copy",
+      String.raw`\\server\share\report.pdf`,
+      String.raw`D:\Out\report.pdf`,
+    ]);
+
+    expect(splitArgvSafe('echo "hello \\"world\\""')).toEqual([
+      "echo",
+      'hello "world"',
+    ]);
+  });
+
+  it("rejects cleanly on missing MCP binary and resolves npx wrapper when PATHEXT is set", async () => {
+    const missingClient = new McpStdioClient({
+      id: "missing-bin",
+      name: "Missing Binary MCP",
+      transport: "stdio",
+      enabled: true,
+      command: "heymoss-nonexistent-mcp-binary-xyz-999",
+      args: [],
+    });
+    await expect(missingClient.connect(2000)).rejects.toThrow(/failed to start|exited/i);
+
+    const noPathext = resolveStdioSpawnSpec("npx", ["-y", "demo"], { PATHEXT: "" });
+    expect(noPathext).toEqual({ command: "npx", args: ["-y", "demo"] });
+
+    const withPathext = resolveStdioSpawnSpec("npx", ["-y", "demo"], {
+      PATHEXT: ".COM;.EXE;.BAT;.CMD",
+    });
+    if (withPathext.command === process.execPath) {
+      expect(withPathext.args[0]).toMatch(/npx-cli\.js$/);
+      expect(withPathext.args.slice(1)).toEqual(["-y", "demo"]);
+    } else {
+      expect(withPathext.command).toBe("npx");
+    }
   });
 });

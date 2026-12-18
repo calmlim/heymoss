@@ -16,8 +16,10 @@ const execFileAsync = promisify(execFile);
 /**
  * Safely splits a command line string into argv tokens respecting single/double quotes
  * without ever spawning an intermediate shell interpreter.
+ * Only unescapes `\"` inside double quotes so Windows paths such as `"C:\Users\name\file.txt"`
+ * and UNC paths `"\\server\share"` preserve their backslashes intact.
  */
-function splitArgvSafe(raw: string): string[] {
+export function splitArgvSafe(raw: string): string[] {
   const tokens: string[] = [];
   let cur = "";
   let quote: "'" | '"' | null = null;
@@ -26,8 +28,13 @@ function splitArgvSafe(raw: string): string[] {
     if (quote) {
       if (ch === quote) {
         quote = null;
-      } else if (ch === "\\" && quote === '"' && i + 1 < raw.length) {
-        cur += raw[i + 1]!;
+      } else if (
+        ch === "\\" &&
+        quote === '"' &&
+        i + 1 < raw.length &&
+        raw[i + 1] === '"'
+      ) {
+        cur += '"';
         i += 1;
       } else {
         cur += ch;
@@ -213,6 +220,7 @@ export class GuardedToolExecutor {
             const { stdout, stderr } = await execFileAsync(program, args, {
               timeout: 15_000,
               maxBuffer: 1024 * 1024,
+              windowsHide: true,
             });
             return wrapUntrustedData(
               `shell:${program}`,
