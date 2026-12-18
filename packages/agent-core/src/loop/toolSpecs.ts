@@ -526,6 +526,59 @@ export function modelLikelySupportsVision(profile: ModelProfile): boolean {
   return true;
 }
 
+const FAST_FINISH_PROPERTIES: Record<string, unknown> = {
+  doneAfter: {
+    type: "boolean",
+    description:
+      "Set true when this action is the FINAL step of the user's request and no further screen reading or follow-up tool calls are needed. HeyMoss finishes immediately after execution succeeds without an extra summary LLM round-trip.",
+  },
+  doneSummary: {
+    type: "string",
+    description:
+      "Optional ultra-short 1-line confirmation shown when doneAfter=true (<= 15 Chinese chars or <= 10 English words, e.g. '✓ 已在 X 搜索 Gemini').",
+  },
+};
+
+const TERMINAL_ACTION_TOOL_NAMES = new Set<string>([
+  "desktop_open_url",
+  "desktop_launch_app",
+  "desktop_focus_app",
+  "desktop_click",
+  "desktop_type",
+  "desktop_hotkey",
+  "desktop_scroll",
+  "desktop_media_control",
+  "desktop_clipboard_write",
+  "browser_navigate",
+  "browser_click",
+  "browser_type",
+  "browser_scroll",
+  "browser_press_key",
+  "fs_write_file",
+  "fs_delete_file",
+]);
+
+function withFastFinishSchema(tools: LlmToolDefinition[]): LlmToolDefinition[] {
+  return tools.map((tool) => {
+    if (!TERMINAL_ACTION_TOOL_NAMES.has(tool.name)) return tool;
+    const rawProps = tool.parameters["properties"];
+    const props =
+      rawProps && typeof rawProps === "object" && !Array.isArray(rawProps)
+        ? (rawProps as Record<string, unknown>)
+        : {};
+    return {
+      ...tool,
+      parameters: {
+        ...tool.parameters,
+        properties: {
+          ...props,
+          ...FAST_FINISH_PROPERTIES,
+        },
+      },
+    };
+  });
+}
+
 export function selectNativeAgentTools(
   config: HeyMossConfig,
   turn: UserTurnInput,
@@ -535,9 +588,13 @@ export function selectNativeAgentTools(
 ): LlmToolDefinition[] {
   const effectiveMode = turn.overrideExecutionMode ?? config.executionMode;
   const allowVision = profile ? modelLikelySupportsVision(profile) : true;
-  const desktopTools = allowVision
-    ? DESKTOP_TOOLS
-    : DESKTOP_TOOLS.filter((t) => t.name !== "desktop_screenshot");
+  const desktopTools = withFastFinishSchema(
+    allowVision
+      ? DESKTOP_TOOLS
+      : DESKTOP_TOOLS.filter((t) => t.name !== "desktop_screenshot"),
+  );
+  const browserTools = withFastFinishSchema(BROWSER_TOOLS);
+  const systemTools = withFastFinishSchema(SYSTEM_TOOLS);
 
   const mcpDefs: LlmToolDefinition[] = mcpTools.map((t) => ({
     name: t.apiName,
@@ -549,15 +606,15 @@ export function selectNativeAgentTools(
   }));
 
   if (effectiveMode === "virtual_stage") {
-    return [...BROWSER_TOOLS, ...SYSTEM_TOOLS.slice(0, 3), ...HUD_TOOLS, ...mcpDefs];
+    return [...browserTools, ...systemTools.slice(0, 3), ...HUD_TOOLS, ...mcpDefs];
   }
   if (effectiveMode === "host_native") {
-    return [...desktopTools, ...SYSTEM_TOOLS, ...HUD_TOOLS, ...mcpDefs];
+    return [...desktopTools, ...systemTools, ...HUD_TOOLS, ...mcpDefs];
   }
   if (routeTarget === "virtual_browser") {
-    return [...BROWSER_TOOLS, ...SYSTEM_TOOLS.slice(0, 3), ...HUD_TOOLS, ...mcpDefs];
+    return [...browserTools, ...systemTools.slice(0, 3), ...HUD_TOOLS, ...mcpDefs];
   }
-  return [...desktopTools, ...BROWSER_TOOLS, ...SYSTEM_TOOLS, ...HUD_TOOLS, ...mcpDefs];
+  return [...desktopTools, ...browserTools, ...systemTools, ...HUD_TOOLS, ...mcpDefs];
 }
 
 export const NATIVE_AGENT_SYSTEM_PROMPT = [
@@ -566,12 +623,12 @@ export const NATIVE_AGENT_SYSTEM_PROMPT = [
   "For pure conversation or knowledge questions that need no computer actions, answer directly without calling tools.",
   "When the user asks to operate apps, browse/search the web, read screen content, control media, manage files, or draft/send messages, genuinely execute the task using native function-calling tools. NEVER fabricate pseudo-XML tags like <desktop.launch_app> or <｜DSML｜> in plain text.",
   "Dynamic app discovery: you can pass localized Chinese or English names directly to desktop_launch_app (e.g. 网易云音乐, 备忘录, 提醒事项, 谷歌浏览器, Safari, 邮件, 微信). If unsure of an app name, call desktop_list_apps first.",
-  "Primary browser workflow (Chrome / Safari / Edge): ALWAYS prefer `desktop_open_url` to open any website or search URL directly in ONE step (e.g. `desktop_open_url({ url: \"https://www.baidu.com\", appName: \"Google Chrome\" })` or search directly with `desktop_open_url({ url: \"https://www.baidu.com/s?wd=...\", appName: \"Google Chrome\" })`) instead of manually pressing Cmd+T/Cmd+L and typing URLs. When the user ONLY asks to open a site or run a search (and does NOT ask to read, summarize, or click inside the page), finish immediately after opening/submitting — do NOT waste extra steps calling `desktop_wait` or `desktop_inspect_ui` just to verify! When the user DOES ask to READ, SUMMARIZE, or CLICK content on an open browser webpage (even on a secondary monitor), call `desktop_inspect_ui({ appName: \"Google Chrome\" })` (which extracts the live Page Title, Page URL, document-order webpage body text, and clickable links/buttons/inputs with exact normalized coords); if the webpage is image/canvas-heavy or text is sparse, immediately follow with `desktop_ocr_screen({ targetApp: \"Google Chrome\" })` or `desktop_screenshot({ targetApp: \"Google Chrome\" })`. Only use virtual browser_* tools when the user asks for background research / PiP / not stealing cursor focus.",
+  "Primary browser workflow (Chrome / Safari / Edge): ALWAYS prefer `desktop_open_url` to open any website or search URL directly in ONE step (e.g. X/Twitter `https://x.com/search?q=...`, Google `https://www.google.com/search?q=...`, Baidu `https://www.baidu.com/s?wd=...`, GitHub `https://github.com/search?q=...`, YouTube `https://www.youtube.com/results?search_query=...`, Bilibili `https://search.bilibili.com/all?keyword=...`) instead of opening the homepage and clicking the search box or pressing Ctrl+T/Ctrl+L manually. When the user ONLY asks to open a site, run a search, or click a target (and does NOT ask to read or summarize page content), set `doneAfter: true` and a 1-line `doneSummary` on the final action tool call so HeyMoss finishes immediately without an extra summary LLM call or unnecessary `desktop_wait`/`desktop_inspect_ui` checks! When the user DOES ask to READ, SUMMARIZE, or CLICK content on an open browser webpage (even on a secondary monitor), call `desktop_inspect_ui({ appName: \"Google Chrome\" })` (which extracts the live Page Title, Page URL, document-order webpage body text, and clickable links/buttons/inputs with exact normalized coords); if the webpage is image/canvas-heavy or text is sparse, immediately follow with `desktop_ocr_screen({ targetApp: \"Google Chrome\" })` or `desktop_screenshot({ targetApp: \"Google Chrome\" })`. Only use virtual browser_* tools when the user asks for background research / PiP / not stealing cursor focus.",
   "Multi-monitor awareness: desktop_inspect_ui, desktop_ocr_screen, and desktop_screenshot automatically resolve the monitor hosting the target window and report `Display: <id>` in their output. Pass `displayId` (or `targetApp`) to desktop_click / desktop_scroll when operating windows on a secondary display.",
   "Visual / Electron / Canvas fallback: if desktop_inspect_ui returns sparse or empty controls (common in music players, Electron apps, or rich webpages), IMMEDIATELY call desktop_ocr_screen to read every visible text label with exact normalized (nx, ny) click coordinates, then desktop_click. Never repeat a failing desktop_inspect_ui more than twice.",
   "Media & Clipboard: use desktop_media_control for play/pause/next/previous/volume; use desktop_clipboard_read / desktop_clipboard_write when copying/pasting structured text.",
   "Irreversible external actions (sending emails/messages, deleting files): you may invoke the appropriate tool (e.g. Mail/MCP/script); HeyMoss's security guard will automatically present an unforgeable confirmation bar to the user before execution.",
-  "Batching & focus: you may batch 1-4 sequential tool calls per turn. Emit tool calls cleanly WITHOUT outputting internal English chain-of-thought.",
+  "Batching & fast finish: you may batch 1-4 sequential tool calls per turn. For pure action requests (opening a URL/app, searching, clicking a result, typing, hotkeys, media control), ALWAYS set `doneAfter: true` and a crisp `doneSummary` on the LAST action call so execution completes in a single round-trip. Emit tool calls cleanly WITHOUT outputting internal English chain-of-thought.",
   "Ambient spatial output: once done, reply concisely in the user's language (Markdown supported). HeyMoss automatically projects your final text reply onto the screen in an airy Skydive-style translucent overlay (translucent pill for 1-line acks, pure transparent frameless typography for short/medium lines, airy frosted glass for multi-item summaries) that gently auto-dismisses after reading. You ONLY need to call `hud_present` when you intentionally want custom screen position, `surfaceOpacity` (0 = 100% transparent text, 0.28-0.44 = frosted glass), `alwaysOnTop` (false for non-intrusive reference sheets), color, scale, or persistence.",
 ].join("\n");
 

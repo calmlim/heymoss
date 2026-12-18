@@ -47,6 +47,7 @@ import {
 import {
   MAX_BATCH_ACTIONS,
   canonicalizeToolName,
+  extractActionControlMeta,
   normalizeActionParams,
   parsePlannedActions,
   type PlannedAction,
@@ -232,6 +233,54 @@ function formatUserAbortMessage(
     default:
       return "Stopped the current task as requested.";
   }
+}
+
+const FAST_FINISH_CANONICAL_TOOLS = new Set<string>([
+  "desktop.open_url",
+  "desktop.launch_app",
+  "desktop.focus_app",
+  "desktop.click",
+  "desktop.type",
+  "desktop.hotkey",
+  "desktop.scroll",
+  "desktop.media_control",
+  "desktop.clipboard_write",
+  "browser.navigate",
+  "browser.click",
+  "browser.type",
+  "browser.scroll",
+  "browser.press_key",
+  "fs.write_file",
+  "fs.delete_file",
+]);
+
+function buildFastFinishSummary(
+  act: PlannedAction,
+  configLanguage: string | undefined,
+  turnText: string,
+): string {
+  if (act.doneSummary) {
+    const cleaned = sanitizeFinalUserSummary(act.doneSummary, turnText);
+    if (cleaned.length > 0) {
+      return cleaned;
+    }
+  }
+  const lang = resolveUserNoticeLang(configLanguage, turnText);
+  if (lang === "zh-CN" || lang === "zh-TW") {
+    if (act.tool === "desktop.open_url" || act.tool === "browser.navigate") {
+      return lang === "zh-TW" ? "✓ 已開啟頁面" : "✓ 已打开页面";
+    }
+    if (act.tool === "desktop.launch_app" || act.tool === "desktop.focus_app") {
+      const app = typeof act.params["appName"] === "string" ? act.params["appName"].trim() : "";
+      if (app) {
+        return lang === "zh-TW" ? `✓ 已開啟 ${app}` : `✓ 已打开 ${app}`;
+      }
+    }
+    return "✓ 已完成";
+  }
+  if (lang === "ja") return "✓ 完了しました";
+  if (lang === "ko") return "✓ 완료했습니다";
+  return "✓ Done";
 }
 
 export class AutonomousAgentLoop {
@@ -557,11 +606,14 @@ export class AutonomousAgentLoop {
             const canonical = mcpHit
               ? mcpHit.canonicalName
               : canonicalizeToolName(tc.name);
+            const meta = extractActionControlMeta(tc.arguments);
             return {
               tool: canonical,
-              params: normalizeActionParams(canonical, tc.arguments),
+              params: normalizeActionParams(canonical, meta.cleanParams),
               callId: tc.id,
               apiToolName: tc.name,
+              ...(meta.doneAfter ? { doneAfter: true } : {}),
+              ...(meta.doneSummary ? { doneSummary: meta.doneSummary } : {}),
             };
           });
       } else {
@@ -713,6 +765,7 @@ export class AutonomousAgentLoop {
       let latestScreenshot: ImageAttachment | undefined;
       let abortForUserTakeover: string | null = null;
       let interruptedBySteer = false;
+      let batchHadError = false;
 
       for (const act of plannedActions) {
         if (signal?.aborted || this.steeringQueue.hasAbortSignal()) {
@@ -805,6 +858,7 @@ export class AutonomousAgentLoop {
         const outcome = execResult.outcome;
         if (!outcome.ok) {
           hadToolError = true;
+          batchHadError = true;
         }
 
         if (execResult.screenshot) {
@@ -931,6 +985,46 @@ export class AutonomousAgentLoop {
         return {
           completed: true,
           finalText: lastPresentedContent,
+          stepsExecuted: stepCounter,
+          totalTokens: budgetGuard.getStats().totalTokens + usedTokens,
+          recordedSkillSteps,
+        };
+      }
+
+      // Fast-finish optimization (P0-2): when the model explicitly marks a terminal
+      // execution action with `doneAfter: true` and the entire batch succeeded cleanly,
+      // finish locally without paying for an extra trailing summary LLM round-trip.
+      if (
+        !interruptedBySteer &&
+        !abortForUserTakeover &&
+        !batchHadError &&
+        lastExecutedAction?.doneAfter === true &&
+        FAST_FINISH_CANONICAL_TOOLS.has(lastExecutedAction.tool)
+      ) {
+        const fastSummary = buildFastFinishSummary(
+          lastExecutedAction,
+          config.language,
+          turn.text,
+        );
+        if (wantsSilentActionFinish) {
+          return {
+            completed: true,
+            finalText: fastSummary,
+            stepsExecuted: stepCounter,
+            totalTokens: budgetGuard.getStats().totalTokens + usedTokens,
+            recordedSkillSteps,
+            silentAck: true,
+          };
+        }
+        emit({
+          type: "stage_present",
+          turnId: turn.turnId,
+          presentation: inferDefaultStagePresentation(fastSummary, turn.text),
+        });
+        emit({ type: "delta", turnId: turn.turnId, text: fastSummary });
+        return {
+          completed: true,
+          finalText: fastSummary,
           stepsExecuted: stepCounter,
           totalTokens: budgetGuard.getStats().totalTokens + usedTokens,
           recordedSkillSteps,

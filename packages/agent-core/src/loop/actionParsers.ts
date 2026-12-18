@@ -5,9 +5,45 @@ export interface PlannedAction {
   params: Record<string, unknown>;
   callId?: string;
   apiToolName?: string;
+  doneAfter?: boolean;
+  doneSummary?: string;
 }
 
 export const MAX_BATCH_ACTIONS = 4;
+
+/**
+ * Extracts and strips loop-control meta fields (`doneAfter`, `doneSummary`) from raw tool
+ * arguments so mechanical tool drivers and approval cards never receive non-mechanical keys.
+ */
+export function extractActionControlMeta(rawParams: Record<string, unknown>): {
+  cleanParams: Record<string, unknown>;
+  doneAfter?: boolean;
+  doneSummary?: string;
+} {
+  const cleanParams: Record<string, unknown> = { ...rawParams };
+  const rawDoneAfter = cleanParams["doneAfter"] ?? cleanParams["done_after"];
+  const rawDoneSummary =
+    cleanParams["doneSummary"] ?? cleanParams["done_summary"];
+  delete cleanParams["doneAfter"];
+  delete cleanParams["done_after"];
+  delete cleanParams["doneSummary"];
+  delete cleanParams["done_summary"];
+
+  const doneAfter =
+    rawDoneAfter === true ||
+    (typeof rawDoneAfter === "string" &&
+      rawDoneAfter.trim().toLowerCase() === "true");
+  const doneSummary =
+    typeof rawDoneSummary === "string" && rawDoneSummary.trim().length > 0
+      ? rawDoneSummary.trim().slice(0, 140)
+      : undefined;
+
+  return {
+    cleanParams,
+    ...(doneAfter ? { doneAfter: true } : {}),
+    ...(doneSummary ? { doneSummary } : {}),
+  };
+}
 
 
 export function canonicalizeToolName(rawName: string): string {
@@ -220,9 +256,12 @@ function normalizeParsedActionItem(item: unknown): PlannedAction | null {
     rawParams && typeof rawParams === "object" && !Array.isArray(rawParams)
       ? (rawParams as Record<string, unknown>)
       : {};
+  const meta = extractActionControlMeta(rawObj);
   return {
     tool: canonical,
-    params: normalizeActionParams(canonical, rawObj),
+    params: normalizeActionParams(canonical, meta.cleanParams),
+    ...(meta.doneAfter ? { doneAfter: true } : {}),
+    ...(meta.doneSummary ? { doneSummary: meta.doneSummary } : {}),
   };
 }
 
@@ -260,9 +299,12 @@ function parseDsmlActions(rawText: string): PlannedAction[] {
     }
 
     const canonical = canonicalizeToolName(rawToolName);
+    const meta = extractActionControlMeta(finalParams);
     actions.push({
       tool: canonical,
-      params: normalizeActionParams(canonical, finalParams),
+      params: normalizeActionParams(canonical, meta.cleanParams),
+      ...(meta.doneAfter ? { doneAfter: true } : {}),
+      ...(meta.doneSummary ? { doneSummary: meta.doneSummary } : {}),
     });
   }
   return actions;
@@ -313,9 +355,12 @@ function parseDirectToolTagActions(rawText: string): PlannedAction[] {
         // tolerate empty or non-JSON body
       }
     }
+    const meta = extractActionControlMeta(params);
     actions.push({
       tool: canonical,
-      params: normalizeActionParams(canonical, params),
+      params: normalizeActionParams(canonical, meta.cleanParams),
+      ...(meta.doneAfter ? { doneAfter: true } : {}),
+      ...(meta.doneSummary ? { doneSummary: meta.doneSummary } : {}),
     });
   }
   return actions;
