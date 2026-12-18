@@ -31,10 +31,12 @@ import {
   openSettingsTab,
   resizeAmbientStage,
   resolveToolApproval,
+  sampleStageBackdropTone,
   showAmbientStage,
   submitUserTurn,
   subscribeAsync,
   triggerVoiceFromUi,
+  type StageBackdropTone,
 } from "../bridge";
 import { applyDocumentLocale, getMessages } from "../i18n";
 
@@ -134,6 +136,19 @@ export function AmbientStageWindow(): React.ReactElement {
   const [remainingMs, setRemainingMs] = useState<number>(0);
   const [isReadingAloud, setIsReadingAloud] = useState(false);
   const [hasMoreScroll, setHasMoreScroll] = useState(false);
+  const [backdropTone, setBackdropTone] = useState<StageBackdropTone>(() => {
+    if (import.meta.env.DEV && !isTauriRuntime() && typeof window !== "undefined") {
+      const param = new URLSearchParams(window.location.search).get("tone");
+      if (param === "light" || param === "dark" || param === "mixed") {
+        return param;
+      }
+      const demo = new URLSearchParams(window.location.search).get("demo");
+      if (demo === "canvas_dark") return "dark";
+      if (demo === "canvas_mixed") return "mixed";
+      return "light";
+    }
+    return "mixed";
+  });
 
   const stageTtsRef = useRef<StreamingSpeechPlayer | null>(null);
   if (!stageTtsRef.current) stageTtsRef.current = new StreamingSpeechPlayer();
@@ -735,16 +750,59 @@ export function AmbientStageWindow(): React.ReactElement {
       )
     : "editorial";
 
-  const effectiveSurfaceOpacity =
+  const rawSurfaceOpacity =
     presentation?.surfaceOpacity !== undefined
-      ? Math.max(0, Math.min(0.85, presentation.surfaceOpacity))
+      ? Math.max(0, Math.min(0.94, presentation.surfaceOpacity))
       : visualStyle === "canvas_text"
         ? 0
         : visualStyle === "editorial"
-          ? 0.36
-          : 0.56;
+          ? 0.88
+          : 0.86;
+
+  // Keep non-frameless cards/pills in the cohesive deep obsidian range so they never wash out to flat gray on light webpages
+  const effectiveSurfaceOpacity =
+    rawSurfaceOpacity <= 0.02
+      ? 0
+      : visualStyle === "canvas_text"
+        ? rawSurfaceOpacity
+        : Math.max(0.84, rawSurfaceOpacity);
 
   const isFramelessSurface = effectiveSurfaceOpacity <= 0.02;
+
+  // One-shot 0-LLM local screen backdrop luminance sampling for frameless canvas typography
+  useEffect(() => {
+    if (
+      !isTauriRuntime() ||
+      pendingApproval ||
+      !presentation ||
+      visualStyle !== "canvas_text"
+    ) {
+      return;
+    }
+    if ((presentation.backdropDim ?? 0) > 0.01) {
+      setBackdropTone("dark");
+      return;
+    }
+    let alive = true;
+    void sampleStageBackdropTone(
+      effectivePosition,
+      presentation.nx,
+      presentation.ny,
+    ).then((tone) => {
+      if (alive) setBackdropTone(tone);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [
+    pendingApproval,
+    visualStyle,
+    effectivePosition,
+    presentation?.id,
+    presentation?.nx,
+    presentation?.ny,
+    presentation?.backdropDim,
+  ]);
 
   const effectiveAlwaysOnTop = pendingApproval
     ? true
@@ -1027,13 +1085,17 @@ export function AmbientStageWindow(): React.ReactElement {
           "--stage-accent": accentColor,
           "--stage-surface-opacity": String(effectiveSurfaceOpacity),
           "--stage-surface-hover-opacity": String(
-            Math.min(0.68, effectiveSurfaceOpacity + 0.14),
+            Math.min(0.95, Math.max(0.9, effectiveSurfaceOpacity + 0.06)),
           ),
           ...(customTextColor ? { "--stage-text-color": customTextColor } : {}),
           background:
             backdropDim > 0.01
               ? `radial-gradient(ellipse 74% 68% at 50% 50%, rgba(5, 8, 16, ${Math.min(0.84, backdropDim + 0.32)}) 0%, rgba(5, 8, 16, ${Math.min(0.68, backdropDim)}) 100%)`
-              : "transparent",
+              : import.meta.env.DEV && !isTauriRuntime() && previewDemo === "canvas_dark"
+                ? "#0e1420"
+                : import.meta.env.DEV && !isTauriRuntime() && previewDemo === "canvas_mixed"
+                  ? "linear-gradient(90deg, #0f172a 0%, #1e293b 46%, #f8fafc 54%, #ffffff 100%)"
+                  : "transparent",
         } as React.CSSProperties
       }
       onClick={(e) => {
@@ -1193,17 +1255,23 @@ export function AmbientStageWindow(): React.ReactElement {
               </button>
             </div>
 
-            {/* Mode A: Skydive Signature Crisp Black Pill + Living Companion Dot */}
+            {/* Mode A: Unified Deep Obsidian Pill with Internal Breathing Accent Dot */}
             {visualStyle === "pill" && (
               <div className="skydive-pill-row">
                 <div className="skydive-pill-bubble">
-                  <MarkdownRenderer
-                    content={renderedText}
-                    className="skydive-pill-md"
+                  <span
+                    className={`skydive-pill-dot tone-${presentation.tone}`}
+                    aria-hidden="true"
                   />
-                  {isStreaming && (
-                    <span className="spatial-stream-caret" aria-hidden="true" />
-                  )}
+                  <div className="skydive-pill-content">
+                    <MarkdownRenderer
+                      content={renderedText}
+                      className="skydive-pill-md"
+                    />
+                    {isStreaming && (
+                      <span className="spatial-stream-caret" aria-hidden="true" />
+                    )}
+                  </div>
                   {presentation.autoDismiss &&
                     presentation.durationMs > 0 &&
                     !isStreaming &&
@@ -1216,17 +1284,19 @@ export function AmbientStageWindow(): React.ReactElement {
                       </div>
                     )}
                 </div>
-                <span
-                  className={`skydive-pill-dot tone-${presentation.tone}`}
-                  aria-hidden="true"
-                />
               </div>
             )}
 
-            {/* Mode B: Pure Transparent Frameless Typography Directly on Desktop */}
+            {/* Mode B: Adaptive Frameless Spatial Typography (0-LLM screen-tone aware) */}
             {visualStyle === "canvas_text" && (
               <div
-                className={`spatial-canvas-text ${isFramelessSurface ? "surface-frameless" : ""}`}
+                className={[
+                  "spatial-canvas-text",
+                  isFramelessSurface ? "surface-frameless" : "",
+                  customTextColor ? "has-custom-text-color" : `backdrop-${backdropTone}`,
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
               >
                 {presentation.title && (
                   <div className="spatial-canvas-kicker">{presentation.title}</div>
@@ -1242,7 +1312,9 @@ export function AmbientStageWindow(): React.ReactElement {
                   presentation.durationMs > 0 &&
                   !isStreaming &&
                   !pinned && (
-                    <div className="spatial-hairline-track canvas-track">
+                    <div
+                      className={`spatial-hairline-track canvas-track backdrop-${backdropTone}`}
+                    >
                       <div
                         className={`spatial-hairline-fill ${pauseTimer ? "paused" : ""}`}
                         style={{ width: `${Math.round(progressRatio * 100)}%` }}

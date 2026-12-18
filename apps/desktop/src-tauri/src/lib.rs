@@ -625,6 +625,7 @@ pub fn run() {
             window_layout::show_ambient_stage,
             window_layout::resize_ambient_stage,
             window_layout::hide_ambient_stage,
+            perception::sample_stage_backdrop_tone,
             window_layout::sync_orb_window_layout,
             window_layout::open_window,
             open_settings_tab,

@@ -253,3 +253,34 @@ pub(crate) fn resolve_active_target_info(state: &AppRuntimeState) -> ActiveTarge
         privacy_locked: false,
     }
 }
+
+/// Samples a tiny one-shot thumbnail of the active display behind a frameless
+/// Ambient Stage placement (`light` / `dark` / `mixed`) with 0 LLM tokens.
+/// Never captures when a privacy-blacklisted app is focused or Screen Recording
+/// permission is not granted.
+#[tauri::command]
+pub(crate) async fn sample_stage_backdrop_tone(
+    state: tauri::State<'_, AppRuntimeState>,
+    position: String,
+    nx: Option<f64>,
+    ny: Option<f64>,
+) -> Result<String, String> {
+    let blacklist = state
+        .config
+        .read()
+        .map(|c| c.privacy_blacklist_apps.clone())
+        .unwrap_or_default();
+    if state
+        .platform
+        .is_privacy_locked(&blacklist)
+        .unwrap_or(false)
+    {
+        return Ok("mixed".into());
+    }
+    let roi = crate::platform::traits::resolve_stage_roi(&position, nx, ny);
+    let platform = state.platform.clone();
+    let tone = tokio::task::spawn_blocking(move || platform.sample_region_backdrop_tone(roi))
+        .await
+        .map_err(|e| format!("backdrop sampler panicked: {e}"))?;
+    Ok(tone.as_str().into())
+}

@@ -44,14 +44,14 @@ export function buildAmbientStagePreview(
   } else if (demo === "pill") {
     presentation = {
       style: "pill",
-      tone: "neutral",
+      tone: "emerald",
       fontScale: "md",
       position: "top",
       align: "center",
       content: "听到了，已为你打开网易云音乐并开始播放。",
       durationMs: 4800,
       autoDismiss: true,
-      surfaceOpacity: 0.56,
+      surfaceOpacity: 0.86,
       alwaysOnTop: true,
       backdropDim: 0,
     };
@@ -100,7 +100,24 @@ export function buildAmbientStagePreview(
         "### HeyMoss 架构要点\n\n- `apps/desktop`：Tauri v2 + macOS / Windows 隔离层\n- `packages/agent-core`：Tool-First 循环 + MCP 动态连接池\n- `packages/security-guard`：三色策略 + 不可伪造参数硬确认\n\n> 需要我继续翻看最近 Commit 还是整理成邮件草稿？",
       durationMs: demo === "editorial_hover" ? 0 : 12000,
       autoDismiss: demo !== "editorial_hover",
-      surfaceOpacity: 0.36,
+      surfaceOpacity: 0.88,
+      alwaysOnTop: true,
+      backdropDim: 0,
+    };
+  } else if (demo === "canvas_dark" || demo === "canvas_mixed") {
+    presentation = {
+      style: "canvas_text",
+      tone: "aurora",
+      fontScale: "xl",
+      position: "center",
+      align: "center",
+      content:
+        demo === "canvas_dark"
+          ? "已帮你切到备忘录并新建好了日程清单。"
+          : "已总结完当前页面，核心要点均已同步到剪贴板。",
+      durationMs: 6500,
+      autoDismiss: true,
+      surfaceOpacity: 0,
       alwaysOnTop: true,
       backdropDim: 0,
     };

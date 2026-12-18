@@ -653,6 +653,42 @@ impl ScreenPerceptionProvider for MacOsPlatform {
         })
     }
 
+    fn sample_region_backdrop_tone(
+        &self,
+        roi: (f64, f64, f64, f64),
+    ) -> crate::platform::traits::BackdropTone {
+        use crate::platform::traits::{classify_png_backdrop_tone, BackdropTone};
+        if !native_cg::has_screen_recording_permission() {
+            return BackdropTone::Mixed;
+        }
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let pid = std::process::id();
+        let raw_path = std::env::temp_dir().join(format!("heymoss-luma-{pid}-{stamp}.png"));
+        let tiny_path = std::env::temp_dir().join(format!("heymoss-luma-{pid}-{stamp}-t.png"));
+        if self.capture_display_to_file(None, "png", &raw_path).is_err() {
+            let _ = fs::remove_file(&raw_path);
+            return BackdropTone::Mixed;
+        }
+        let scale_ok = Command::new("/usr/bin/sips")
+            .args(["-Z", "96", "-s", "format", "png"])
+            .arg(&raw_path)
+            .arg("--out")
+            .arg(&tiny_path)
+            .output()
+            .map(|o| o.status.success() && tiny_path.exists())
+            .unwrap_or(false);
+        let target = if scale_ok { &tiny_path } else { &raw_path };
+        let tone = fs::read(target)
+            .map(|bytes| classify_png_backdrop_tone(&bytes, roi))
+            .unwrap_or(BackdropTone::Mixed);
+        let _ = fs::remove_file(&raw_path);
+        let _ = fs::remove_file(&tiny_path);
+        tone
+    }
+
     fn ocr_active_screen(&self, language: &str) -> PlatformResult<OcrScreenResult> {
         self.ocr_display_screen(language, None)
     }

@@ -120,4 +120,48 @@ mod tests {
         assert_eq!(res.engine, "mock_native_stt");
         assert!(res.text.contains("zh-CN"));
     }
+
+    #[test]
+    fn backdrop_tone_classifier_distinguishes_light_dark_and_split_screens() {
+        use super::traits::{classify_rgba_backdrop_tone, resolve_stage_roi, BackdropTone};
+
+        let center_roi = resolve_stage_roi("center", None, None);
+
+        // Uniform bright white page -> Light (crisp obsidian ink)
+        let light_buf = vec![245_u8; 40 * 20 * 4];
+        assert_eq!(
+            classify_rgba_backdrop_tone(&light_buf, 40, 20, center_roi),
+            BackdropTone::Light
+        );
+
+        // Uniform dark IDE -> Dark (pure luminous white ink)
+        let mut dark_buf = vec![0_u8; 40 * 20 * 4];
+        for px in dark_buf.chunks_exact_mut(4) {
+            px[0] = 18;
+            px[1] = 24;
+            px[2] = 36;
+            px[3] = 255;
+        }
+        assert_eq!(
+            classify_rgba_backdrop_tone(&dark_buf, 40, 20, center_roi),
+            BackdropTone::Dark
+        );
+
+        // High-contrast split pane (left dark sidebar + right white page) -> Mixed (feather scrim)
+        let mut split_buf = vec![0_u8; 40 * 20 * 4];
+        for y in 0..20 {
+            for x in 0..40 {
+                let idx = (y * 40 + x) * 4;
+                let v = if x < 20 { 16_u8 } else { 248_u8 };
+                split_buf[idx] = v;
+                split_buf[idx + 1] = v;
+                split_buf[idx + 2] = v;
+                split_buf[idx + 3] = 255;
+            }
+        }
+        assert_eq!(
+            classify_rgba_backdrop_tone(&split_buf, 40, 20, center_roi),
+            BackdropTone::Mixed
+        );
+    }
 }

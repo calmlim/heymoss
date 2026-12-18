@@ -85,13 +85,13 @@ export function inferDefaultStagePresentation(
       content: trimmed,
       durationMs: 8500,
       autoDismiss: true,
-      surfaceOpacity: 0.62,
+      surfaceOpacity: 0.88,
       alwaysOnTop: true,
       backdropDim: 0,
     };
   }
 
-  // Ultra-concise 1-line reply -> Skydive translucent pill + living dot
+  // Ultra-concise 1-line reply -> Unified obsidian glass pill with internal living dot
   if (!hasRichStructure && trimmed.length <= 42) {
     return {
       style: "pill",
@@ -102,7 +102,7 @@ export function inferDefaultStagePresentation(
       content: trimmed,
       durationMs: 4800,
       autoDismiss: true,
-      surfaceOpacity: 0.56,
+      surfaceOpacity: 0.86,
       alwaysOnTop: true,
       backdropDim: 0,
     };
@@ -125,7 +125,7 @@ export function inferDefaultStagePresentation(
     };
   }
 
-  // Structured Markdown / multi-point summary -> airy frosted-glass reading projection (auto-dismisses cleanly)
+  // Structured Markdown / multi-point summary -> cohesive obsidian frosted-glass reading sheet
   const readingMs = Math.min(24_000, Math.max(12_000, trimmed.length * 46));
   return {
     style: "editorial",
@@ -136,7 +136,7 @@ export function inferDefaultStagePresentation(
     content: trimmed,
     durationMs: readingMs,
     autoDismiss: true,
-    surfaceOpacity: 0.36,
+    surfaceOpacity: 0.88,
     alwaysOnTop: true,
     backdropDim: 0,
   };
@@ -160,7 +160,7 @@ export function normalizeHudPresentation(
   const explicitSurfaceOpacity =
     typeof rawParams["surfaceOpacity"] === "number" &&
     Number.isFinite(rawParams["surfaceOpacity"])
-      ? Math.max(0, Math.min(0.85, rawParams["surfaceOpacity"]))
+      ? Math.max(0, Math.min(0.95, rawParams["surfaceOpacity"]))
       : undefined;
 
   // Respect explicit transparent `surfaceOpacity` chosen by the agent; otherwise
@@ -184,9 +184,9 @@ export function normalizeHudPresentation(
   const surfaceOpacity =
     explicitSurfaceOpacity ??
     (resolvedStyle === "editorial"
-      ? 0.36
+      ? 0.88
       : resolvedStyle === "pill" || resolvedStyle === "toast"
-        ? 0.56
+        ? 0.86
         : 0);
 
   const autoDismiss =

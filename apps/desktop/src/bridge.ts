@@ -594,6 +594,31 @@ export async function triggerVoiceFromUi(): Promise<void> {
   await invoke("trigger_voice_from_ui");
 }
 
+export type StageBackdropTone = "light" | "dark" | "mixed";
+
+export async function sampleStageBackdropTone(
+  position: string,
+  nx?: number,
+  ny?: number,
+): Promise<StageBackdropTone> {
+  if (!isTauriRuntime()) {
+    return "light";
+  }
+  try {
+    const tone = await invoke<string>("sample_stage_backdrop_tone", {
+      position,
+      nx,
+      ny,
+    });
+    if (tone === "light" || tone === "dark" || tone === "mixed") {
+      return tone;
+    }
+  } catch {
+    // Gracefully degrade to high-contrast mixed scrim
+  }
+  return "mixed";
+}
+
 export async function listenActionOverlay(
   cb: (evt: ActionOverlayEvent) => void,
 ): Promise<UnlistenFn> {

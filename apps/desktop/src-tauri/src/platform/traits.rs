@@ -392,6 +392,118 @@ pub trait ApplicationLauncher: Send + Sync {
     fn list_installed_apps(&self) -> PlatformResult<Vec<InstalledAppInfo>>;
 }
 
+/// Classifies the backdrop luminance beneath a frameless spatial typography region
+/// so text automatically adapts (crisp dark ink on uniform light screens, luminous
+/// white on uniform dark screens, soft borderless feather scrim on complex/mixed screens).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackdropTone {
+    Light,
+    Dark,
+    Mixed,
+}
+
+impl BackdropTone {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BackdropTone::Light => "light",
+            BackdropTone::Dark => "dark",
+            BackdropTone::Mixed => "mixed",
+        }
+    }
+}
+
+/// Maps an Ambient Stage placement preset to its normalized `[0..1]` sampling ROI
+/// `(nx_min, ny_min, nx_max, ny_max)` on the active display.
+pub fn resolve_stage_roi(position: &str, nx: Option<f64>, ny: Option<f64>) -> (f64, f64, f64, f64) {
+    match position {
+        "top" => (0.28, 0.06, 0.72, 0.28),
+        "bottom" => (0.28, 0.72, 0.72, 0.94),
+        "top_left" => (0.04, 0.06, 0.44, 0.34),
+        "top_right" => (0.56, 0.06, 0.96, 0.34),
+        "bottom_left" => (0.04, 0.66, 0.44, 0.94),
+        "bottom_right" => (0.56, 0.66, 0.96, 0.94),
+        "custom" => {
+            let cx = nx.unwrap_or(0.5).clamp(0.12, 0.88);
+            let cy = ny.unwrap_or(0.5).clamp(0.12, 0.88);
+            (
+                (cx - 0.18).max(0.0),
+                (cy - 0.12).max(0.0),
+                (cx + 0.18).min(1.0),
+                (cy + 0.12).min(1.0),
+            )
+        }
+        _ => (0.25, 0.36, 0.75, 0.64),
+    }
+}
+
+/// Classifies an RGBA image's ROI into `Light`, `Dark`, or `Mixed` using Rec.709
+/// relative luminance mean, standard deviation, and 10th-90th percentile spread.
+pub fn classify_rgba_backdrop_tone(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    roi: (f64, f64, f64, f64),
+) -> BackdropTone {
+    if width == 0 || height == 0 || rgba.len() < (width as usize) * (height as usize) * 4 {
+        return BackdropTone::Mixed;
+    }
+    let x0 = ((roi.0.clamp(0.0, 1.0) * width as f64).floor() as u32).min(width.saturating_sub(1));
+    let y0 = ((roi.1.clamp(0.0, 1.0) * height as f64).floor() as u32).min(height.saturating_sub(1));
+    let x1 = ((roi.2.clamp(0.0, 1.0) * width as f64).ceil() as u32)
+        .max(x0 + 1)
+        .min(width);
+    let y1 = ((roi.3.clamp(0.0, 1.0) * height as f64).ceil() as u32)
+        .max(y0 + 1)
+        .min(height);
+
+    let mut lumas = Vec::with_capacity(((x1 - x0) * (y1 - y0)) as usize);
+    let mut sum = 0.0_f64;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let idx = ((y as usize) * (width as usize) + (x as usize)) * 4;
+            let r = rgba[idx] as f64 / 255.0;
+            let g = rgba[idx + 1] as f64 / 255.0;
+            let b = rgba[idx + 2] as f64 / 255.0;
+            let y_luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            lumas.push(y_luma);
+            sum += y_luma;
+        }
+    }
+
+    if lumas.is_empty() {
+        return BackdropTone::Mixed;
+    }
+    let n = lumas.len() as f64;
+    let mean = sum / n;
+    let var = lumas.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n;
+    let stddev = var.sqrt();
+
+    lumas.sort_by(|a, b| a.total_cmp(b));
+    let p10 = lumas[(lumas.len() * 10) / 100];
+    let p90 = lumas[((lumas.len() * 90) / 100).min(lumas.len() - 1)];
+
+    // High contrast split-pane / busy wallpaper -> use borderless feather scrim
+    if stddev > 0.20 || (p90 - p10) > 0.52 {
+        return BackdropTone::Mixed;
+    }
+    if mean >= 0.60 {
+        BackdropTone::Light
+    } else if mean <= 0.44 {
+        BackdropTone::Dark
+    } else {
+        BackdropTone::Mixed
+    }
+}
+
+/// Decodes a small PNG thumbnail and classifies its ROI backdrop tone.
+pub fn classify_png_backdrop_tone(png_bytes: &[u8], roi: (f64, f64, f64, f64)) -> BackdropTone {
+    let Ok(img) = tauri::image::Image::from_bytes(png_bytes) else {
+        return BackdropTone::Mixed;
+    };
+    classify_rgba_backdrop_tone(img.rgba(), img.width(), img.height(), roi)
+}
+
 pub trait ScreenPerceptionProvider: Send + Sync {
     /// Returns visible top-level external windows ordered front-to-back (Z-order),
     /// strictly excluding HeyMoss's own windows.
@@ -450,6 +562,13 @@ pub trait ScreenPerceptionProvider: Send + Sync {
         _display_id: Option<&str>,
     ) -> PlatformResult<OcrScreenResult> {
         self.ocr_active_screen(language)
+    }
+
+    /// Samples a tiny one-shot thumbnail of the active display to classify the
+    /// normalized ROI's backdrop luminance (`Light` / `Dark` / `Mixed`).
+    /// Never triggers OS permission prompts and falls back cleanly to `Mixed`.
+    fn sample_region_backdrop_tone(&self, _roi: (f64, f64, f64, f64)) -> BackdropTone {
+        BackdropTone::Mixed
     }
 }
 

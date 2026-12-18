@@ -165,6 +165,74 @@ $target.Dispose()
         parse_win_capture_payload(&stdout, disp.display_id)
     }
 
+    fn sample_region_backdrop_tone(
+        &self,
+        roi: (f64, f64, f64, f64),
+    ) -> crate::platform::traits::BackdropTone {
+        use crate::platform::traits::{classify_png_backdrop_tone, BackdropTone};
+        let target_did = self.resolve_display_for_target(None);
+        let disp = win32_resolve_display(&target_did);
+        let src_w = disp.width.round().max(1.0) as u32;
+        let src_h = disp.height.round().max(1.0) as u32;
+        let (dst_w, dst_h) = compute_scaled_capture_dimensions(src_w, src_h, 96);
+
+        let script = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$ox = [int]$env:HEYMOSS_CAP_X
+$oy = [int]$env:HEYMOSS_CAP_Y
+$sw = [Math]::Max(1, [int]$env:HEYMOSS_CAP_SW)
+$sh = [Math]::Max(1, [int]$env:HEYMOSS_CAP_SH)
+$dw = [Math]::Max(1, [int]$env:HEYMOSS_CAP_DW)
+$dh = [Math]::Max(1, [int]$env:HEYMOSS_CAP_DH)
+$src = New-Object System.Drawing.Bitmap($sw, $sh)
+$g = [System.Drawing.Graphics]::FromImage($src)
+$g.CopyFromScreen((New-Object System.Drawing.Point($ox, $oy)), [System.Drawing.Point]::Empty, (New-Object System.Drawing.Size($sw, $sh)))
+$g.Dispose()
+$tiny = New-Object System.Drawing.Bitmap($dw, $dh)
+$tg = [System.Drawing.Graphics]::FromImage($tiny)
+$tg.DrawImage($src, 0, 0, $dw, $dh)
+$tg.Dispose()
+$src.Dispose()
+$ms = New-Object System.IO.MemoryStream
+$tiny.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+$tiny.Dispose()
+[Console]::Out.Write([Convert]::ToBase64String($ms.ToArray()))
+$ms.Dispose()
+"#;
+        let encoded = encode_powershell_utf16le_base64(script);
+        let Ok(out) = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-InputFormat",
+                "None",
+                "-WindowStyle",
+                "Hidden",
+                "-EncodedCommand",
+                &encoded,
+            ])
+            .env("HEYMOSS_CAP_X", (disp.origin_x.round() as i32).to_string())
+            .env("HEYMOSS_CAP_Y", (disp.origin_y.round() as i32).to_string())
+            .env("HEYMOSS_CAP_SW", src_w.to_string())
+            .env("HEYMOSS_CAP_SH", src_h.to_string())
+            .env("HEYMOSS_CAP_DW", dst_w.to_string())
+            .env("HEYMOSS_CAP_DH", dst_h.to_string())
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        else {
+            return BackdropTone::Mixed;
+        };
+        if !out.status.success() {
+            return BackdropTone::Mixed;
+        }
+        let b64 = String::from_utf8_lossy(&out.stdout);
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) else {
+            return BackdropTone::Mixed;
+        };
+        classify_png_backdrop_tone(&bytes, roi)
+    }
+
     fn ocr_active_screen(&self, language: &str) -> PlatformResult<OcrScreenResult> {
         self.ocr_display_screen(language, None)
     }
