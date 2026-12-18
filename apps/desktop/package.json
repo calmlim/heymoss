@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@heymoss/orb-engine": "workspace:*",
-    "@heymoss/security-guard": "workspace:*",
     "@heymoss/shared": "workspace:*",
     "@tauri-apps/api": "^2.5.0",
     "react": "^19.1.0",

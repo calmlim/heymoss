@@ -150,10 +150,6 @@ fn default_secret_storage_mode() -> String {
     "local_encrypted".into()
 }
 
-fn default_hud_display_mode() -> String {
-    "ambient_canvas".into()
-}
-
 fn default_orb_click_action() -> String {
     "command_bar".into()
 }
@@ -173,10 +169,6 @@ pub struct HeyMossConfig {
     pub action_approval_policy: String,
     #[serde(default = "default_secret_storage_mode")]
     pub secret_storage_mode: String,
-    #[serde(default = "default_hud_display_mode")]
-    pub hud_display_mode: String,
-    #[serde(default)]
-    pub ambient_speak_by_default: bool,
     #[serde(default = "default_true")]
     pub show_action_overlay: bool,
     #[serde(default = "default_orb_click_action")]
@@ -204,8 +196,6 @@ impl Default for HeyMossConfig {
             execution_mode: "auto".into(),
             action_approval_policy: default_approval_policy(),
             secret_storage_mode: default_secret_storage_mode(),
-            hud_display_mode: default_hud_display_mode(),
-            ambient_speak_by_default: false,
             show_action_overlay: true,
             orb_click_action: default_orb_click_action(),
             mic_trigger_mode: "continuous".into(),

@@ -83,92 +83,10 @@ function normalizeVisualStyle(
 }
 
 function resolvePreviewDemoScene(): string | null {
-  if (isTauriRuntime() || typeof window === "undefined") return null;
+  if (!import.meta.env.DEV || isTauriRuntime() || typeof window === "undefined") {
+    return null;
+  }
   return new URLSearchParams(window.location.search).get("demo") ?? "pill";
-}
-
-function buildPreviewPresentation(demo: string | null): AmbientStageDirective | null {
-  if (!demo || demo === "hard_confirm") return null;
-  if (demo === "pill") {
-    return {
-      style: "pill",
-      tone: "neutral",
-      fontScale: "md",
-      position: "top",
-      align: "center",
-      content: "听到了，已为你打开网易云音乐并开始播放。",
-      durationMs: 4800,
-      autoDismiss: true,
-      surfaceOpacity: 0.56,
-      alwaysOnTop: true,
-      backdropDim: 0,
-    };
-  }
-  if (demo === "canvas_giant") {
-    return {
-      style: "canvas_text",
-      tone: "aurora",
-      fontScale: "giant",
-      position: "center",
-      align: "center",
-      maxWidthPx: 920,
-      content:
-        "已总结完当前页面\n\nHeyMoss 现已支持零 Python 原生 OCR 与全屏空间文字投影。",
-      durationMs: 7500,
-      autoDismiss: true,
-      surfaceOpacity: 0,
-      alwaysOnTop: true,
-      backdropDim: 0,
-    };
-  }
-  if (demo === "canvas_full") {
-    return {
-      style: "canvas_text",
-      tone: "aurora",
-      fontScale: "xl",
-      position: "full_canvas",
-      align: "center",
-      maxWidthPx: 960,
-      title: "calmlim / heymoss · 页面速览",
-      content:
-        "这是一个跨平台桌面 AI 伴侣核心仓库：\n\n- **原生感知闭环**：直接读取主浏览器正文与全屏 Vision OCR 坐标\n- **无界空间输出**：结果直接以大字铺在屏幕上，默认零弹窗边框\n- **外发硬确认**：发邮件与删文件前始终在中央核对真实参数",
-      durationMs: 14000,
-      autoDismiss: true,
-      surfaceOpacity: 0,
-      alwaysOnTop: true,
-      backdropDim: 0.42,
-    };
-  }
-  if (demo === "editorial_topright" || demo === "editorial_hover") {
-    return {
-      style: "editorial",
-      tone: "aurora",
-      fontScale: "md",
-      position: "top_right",
-      align: "left",
-      maxWidthPx: 492,
-      content:
-        "### HeyMoss 架构要点\n\n- `apps/desktop`：Tauri v2 + macOS / Windows 隔离层\n- `packages/agent-core`：Tool-First 循环 + MCP 动态连接池\n- `packages/security-guard`：三色策略 + 不可伪造参数硬确认\n\n> 需要我继续翻看最近 Commit 还是整理成邮件草稿？",
-      durationMs: demo === "editorial_hover" ? 0 : 12000,
-      autoDismiss: demo !== "editorial_hover",
-      surfaceOpacity: 0.36,
-      alwaysOnTop: true,
-      backdropDim: 0,
-    };
-  }
-  return {
-    style: "canvas_text",
-    tone: "emerald",
-    fontScale: "xl",
-    position: "center",
-    align: "center",
-    content: "已完成操作。",
-    durationMs: 5200,
-    autoDismiss: true,
-    surfaceOpacity: 0,
-    alwaysOnTop: true,
-    backdropDim: 0,
-  };
 }
 
 export function AmbientStageWindow(): React.ReactElement {
@@ -179,61 +97,27 @@ export function AmbientStageWindow(): React.ReactElement {
   const msg = useMemo(() => getMessages(config.language), [config.language]);
   const previewDemo = useMemo(() => resolvePreviewDemoScene(), []);
 
-  const [presentation, setPresentation] = useState<AmbientStageDirective | null>(() =>
-    buildPreviewPresentation(previewDemo),
+  const [presentation, setPresentation] = useState<AmbientStageDirective | null>(
+    null,
   );
   const [pendingApproval, setPendingApproval] =
-    useState<PendingStageApproval | null>(() =>
-      previewDemo === "hard_confirm"
-        ? {
-            actionId: "demo-hard-1",
-            toolName: "mcp.gmail.send_email",
-            rawMechanicalParams: {
-              to: "alice@example.com",
-              subject: "Q4 HeyMoss 架构升级周报",
-              body: "Hi Alice，本周已完成无界空间投影、原生 Vision OCR 与主浏览器直控闭环……",
-            },
-            summary:
-              "不可逆外发或删除操作 (mcp.gmail.send_email)，请核对真实参数后确认放行。",
-            hardConfirm: true,
-          }
-        : null,
-    );
+    useState<PendingStageApproval | null>(null);
   const [isErrorStage, setIsErrorStage] = useState(false);
-  const [traceLines, setTraceLines] = useState<string[]>(() =>
-    previewDemo
-      ? [
-          "→ deepseek-flash (host_native)",
-          "⋯ 正在读取「Google Chrome」界面与网页内容…",
-          "✓ desktop.inspect_ui: AXWebArea 2180 chars",
-        ]
-      : [],
-  );
+  const [traceLines, setTraceLines] = useState<string[]>([]);
   const [traceOpen, setTraceOpen] = useState(false);
-  const [replyOpen, setReplyOpen] = useState<boolean>(
-    () => previewDemo === "editorial_hover",
-  );
-  const [pinned, setPinned] = useState<boolean>(
-    () => previewDemo === "editorial_hover",
-  );
+  const [replyOpen, setReplyOpen] = useState<boolean>(false);
+  const [pinned, setPinned] = useState<boolean>(false);
   const [manualTopOverride, setManualTopOverride] = useState<boolean | null>(
     null,
   );
-  const [hovered, setHovered] = useState<boolean>(
-    () => previewDemo === "editorial_hover",
-  );
+  const [hovered, setHovered] = useState<boolean>(false);
   const [inputFocused, setInputFocused] = useState(false);
   const [followUpText, setFollowUpText] = useState("");
   const [copied, setCopied] = useState(false);
   const [fadingOut, setFadingOut] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [displayedContent, setDisplayedContent] = useState<string>(
-    () => buildPreviewPresentation(previewDemo)?.content ?? "",
-  );
-  const [remainingMs, setRemainingMs] = useState<number>(() => {
-    const p = buildPreviewPresentation(previewDemo);
-    return p && p.autoDismiss && p.durationMs > 0 ? Math.round(p.durationMs * 0.68) : 0;
-  });
+  const [displayedContent, setDisplayedContent] = useState<string>("");
+  const [remainingMs, setRemainingMs] = useState<number>(0);
 
   const deltaAccRef = useRef<string>("");
   const stagePresentedThisTurnRef = useRef<boolean>(false);
@@ -241,12 +125,8 @@ export function AmbientStageWindow(): React.ReactElement {
   const isStreamingRef = useRef<boolean>(false);
   const streamFinishedRef = useRef<boolean>(true);
   const streamUpgradedToEditorialRef = useRef<boolean>(false);
-  const streamTargetRef = useRef<string>(
-    buildPreviewPresentation(previewDemo)?.content ?? "",
-  );
-  const streamCursorRef = useRef<number>(
-    buildPreviewPresentation(previewDemo)?.content.length ?? 0,
-  );
+  const streamTargetRef = useRef<string>("");
+  const streamCursorRef = useRef<number>(0);
   const typewriterTimerRef = useRef<number | null>(null);
   const fadeTimerRef = useRef<number | null>(null);
   const contentMeasureRef = useRef<HTMLDivElement | null>(null);
@@ -255,6 +135,31 @@ export function AmbientStageWindow(): React.ReactElement {
   remainingMsRef.current = remainingMs;
   const pendingApprovalRef = useRef<PendingStageApproval | null>(pendingApproval);
   pendingApprovalRef.current = pendingApproval;
+
+  useEffect(() => {
+    if (!import.meta.env.DEV || !previewDemo) return;
+    let active = true;
+    void import("../dev/ambientStagePreview").then(
+      ({ buildAmbientStagePreview }) => {
+        if (!active) return;
+        const snap = buildAmbientStagePreview(previewDemo);
+        setPresentation(snap.presentation);
+        setPendingApproval(snap.pendingApproval);
+        setTraceLines(snap.traceLines);
+        setReplyOpen(snap.replyOpen);
+        setPinned(snap.pinned);
+        setHovered(snap.hovered);
+        const content = snap.presentation?.content ?? "";
+        setDisplayedContent(content);
+        streamTargetRef.current = content;
+        streamCursorRef.current = content.length;
+        setRemainingMs(snap.remainingMs);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [previewDemo]);
 
   const stopTypewriter = useCallback(() => {
     if (typewriterTimerRef.current !== null) {
@@ -360,17 +265,10 @@ export function AmbientStageWindow(): React.ReactElement {
       subscribeAsync(() =>
         listenConfigUpdated((cfg) => {
           setConfig(cfg);
-          if (
-            cfg.hudDisplayMode === "compact_bubble" &&
-            !pendingApprovalRef.current?.hardConfirm
-          ) {
-            dismissStage();
-          }
         }),
       ),
       subscribeAsync(() =>
         listenHudNotice((notice) => {
-          if (configRef.current.hudDisplayMode !== "ambient_canvas") return;
           clearFadeTimer();
           setFadingOut(false);
           setPendingApproval(null);
@@ -403,11 +301,6 @@ export function AmbientStageWindow(): React.ReactElement {
       ),
       subscribeAsync(() =>
         listenChatStream((evt: ChatStreamEvent) => {
-          const useCanvas = configRef.current.hudDisplayMode === "ambient_canvas";
-          const isHardApproval =
-            evt.type === "approval_required" && Boolean(evt.hardConfirm);
-          if (!useCanvas && !isHardApproval) return;
-
           if (evt.type === "route") {
             clearFadeTimer();
             stopTypewriter();

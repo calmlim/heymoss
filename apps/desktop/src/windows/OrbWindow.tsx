@@ -15,11 +15,8 @@ import {
   CheckIcon,
   CloseIcon,
   CommandIcon,
-  CopyIcon,
-  LockIcon,
   MicIcon,
   MoonSleepIcon,
-  PinIcon,
   PipIcon,
   SettingsIcon,
   StopSquareIcon,
@@ -31,7 +28,6 @@ import {
 } from "../components/LiveVoiceWaveform";
 import { getMessages, resolveLocale } from "../i18n";
 import {
-  emitAmbientVoiceSubtitle,
   hideDesktopWindow,
   isTauriRuntime,
   launchLocalApp,
@@ -47,7 +43,6 @@ import {
   loadAppConfig,
   openDesktopWindow,
   openSettingsTab,
-  resolveToolApproval,
   saveAppConfig,
   steerAutonomousAgent,
   submitUserTurn,
@@ -141,12 +136,17 @@ interface CompactSystemNotice {
 }
 
 function resolveOrbPreviewDemo(): string | null {
-  if (isTauriRuntime() || typeof window === "undefined") return null;
+  if (!import.meta.env.DEV || isTauriRuntime() || typeof window === "undefined") {
+    return null;
+  }
   return new URLSearchParams(window.location.search).get("demo");
 }
 
 export function OrbWindow(): React.ReactElement {
-  const previewDemo = useMemo(() => resolveOrbPreviewDemo(), []);
+  const previewDemo = useMemo(
+    () => (import.meta.env.DEV ? resolveOrbPreviewDemo() : null),
+    [],
+  );
   const registry = useMemo(() => createDefaultOrbRegistry(), []);
   const themes = useMemo(() => registry.list(), [registry]);
   const micRef = useRef<RealtimeMicCapture | null>(null);
@@ -157,18 +157,24 @@ export function OrbWindow(): React.ReactElement {
 
   const [config, setConfig] = useState<HeyMossConfig>(() => createDefaultConfig());
   const [orbState, setOrbState] = useState<OrbState>(() =>
-    previewDemo === "voice_idle" || previewDemo === "voice_live"
+    import.meta.env.DEV &&
+    (previewDemo === "voice_idle" || previewDemo === "voice_live")
       ? "listening"
       : "idle",
   );
   const [liveVoiceSession, setLiveVoiceSession] = useState<boolean>(
-    () => previewDemo === "voice_idle" || previewDemo === "voice_live",
+    () =>
+      import.meta.env.DEV &&
+      (previewDemo === "voice_idle" || previewDemo === "voice_live"),
   );
   const [liveSpeechText, setLiveSpeechText] = useState<string>(() =>
-    previewDemo === "voice_live" ? "帮我查一下今天北京的天气" : "",
+    import.meta.env.DEV && previewDemo === "voice_live"
+      ? "帮我查一下今天北京的天气"
+      : "",
   );
   const [systemNotice, setSystemNotice] = useState<CompactSystemNotice | null>(
     () => {
+      if (!import.meta.env.DEV) return null;
       if (previewDemo === "notice_nospeech") {
         return {
           id: "demo-nospeech",
@@ -192,14 +198,9 @@ export function OrbWindow(): React.ReactElement {
       return null;
     },
   );
-  const [hudText, setHudText] = useState<string>("");
-  const [hudMeta, setHudMeta] = useState<string>("");
-  const [hudPinned, setHudPinned] = useState(false);
-  const [showHud, setShowHud] = useState(false);
   const [processLine, setProcessLine] = useState<string>("");
   const [traceLines, setTraceLines] = useState<string[]>([]);
   const [traceExpanded, setTraceExpanded] = useState(false);
-  const [inlineReply, setInlineReply] = useState("");
   const [dockHovered, setDockHovered] = useState(false);
   const [idleAsleep, setIdleAsleep] = useState(false);
   const [popoverPlacement, setPopoverPlacement] = useState<"above" | "below">(
@@ -208,12 +209,6 @@ export function OrbWindow(): React.ReactElement {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(
     null,
   );
-  const [pendingApproval, setPendingApproval] = useState<{
-    actionId: string;
-    toolName: string;
-    rawMechanicalParams: Record<string, string>;
-    summary: string;
-  } | null>(null);
 
   const locale = resolveLocale(config.language);
   const msg = useMemo(() => getMessages(config.language), [config.language]);
@@ -295,7 +290,7 @@ export function OrbWindow(): React.ReactElement {
 
   const overlayKind: OrbOverlayKind = contextMenu
     ? "menu"
-    : pendingApproval || showHud || traceExpanded || hasActionableNotice
+    : traceExpanded || hasActionableNotice
       ? "hud"
       : isListeningNow || processLine || hasTransientNotice
         ? "capsule"
@@ -428,7 +423,6 @@ export function OrbWindow(): React.ReactElement {
 
       const displayMessage = isNoSpeech ? curMsg.noSpeechRetry : trimmed;
       const id = `notice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setShowHud(false);
       setSystemNotice({
         id,
         kind,
@@ -482,7 +476,6 @@ export function OrbWindow(): React.ReactElement {
       steeringSessionRef.current = false;
       setLiveSpeechText("");
       micRef.current?.cancel();
-      void emitAmbientVoiceSubtitle("", false);
       if (orbStateRef.current === "listening") {
         setOrbState(isTaskBusyRef.current ? "acting" : "idle");
         if (!isTaskBusyRef.current) {
@@ -508,7 +501,6 @@ export function OrbWindow(): React.ReactElement {
     steeringSessionRef.current = false;
     setLiveSpeechText("");
     micRef.current?.cancel();
-    void emitAmbientVoiceSubtitle("", false);
     if (orbStateRef.current === "listening") {
       setOrbState(isTaskBusyRef.current ? "acting" : "idle");
       if (!isTaskBusyRef.current) {
@@ -567,7 +559,6 @@ export function OrbWindow(): React.ReactElement {
       steeringSessionRef.current = busyNow;
 
       setOrbState("listening");
-      setShowHud(false);
       setTraceExpanded(false);
       setLiveSpeechText("");
       // Keep listening capsule clean: ambient full-bleed waveform backdrop with zero verbose placeholder text
@@ -596,7 +587,6 @@ export function OrbWindow(): React.ReactElement {
           onFinalTranscript: (finalText) => {
             consecutiveEmptyVoiceRef.current = 0;
             const curT = msgRef.current.orb;
-            const useCanvasNow = configRef.current.hudDisplayMode === "ambient_canvas";
             const wasSteering =
               steeringSessionRef.current || isTaskBusyRef.current;
             steeringSessionRef.current = false;
@@ -620,7 +610,6 @@ export function OrbWindow(): React.ReactElement {
             if (wasSteering) {
               const disposition = classifySteeringIntent(finalText);
               lastSpokenPromptRef.current = finalText;
-              setShowHud(false);
               setTraceExpanded(false);
               setProcessLine(`🎤 ${finalText}`);
               setTraceLines((prev) => [
@@ -634,7 +623,6 @@ export function OrbWindow(): React.ReactElement {
                 try {
                   const res = await steerAutonomousAgent(disposition, voiceTurn);
                   if (res.appliedMode === "aborted_active") {
-                    setPendingApproval(null);
                     isTaskBusyRef.current = false;
                     setOrbState("idle");
                     setProcessLine("");
@@ -650,7 +638,6 @@ export function OrbWindow(): React.ReactElement {
                     return;
                   }
                   if (res.appliedMode === "steered_loop") {
-                    setPendingApproval(null);
                     setOrbState("acting");
                     return;
                   }
@@ -679,19 +666,13 @@ export function OrbWindow(): React.ReactElement {
             isTaskBusyRef.current = true;
             lastSpokenPromptRef.current = finalText;
             setOrbState("thinking");
-            setShowHud(false);
             setTraceExpanded(false);
             setTraceLines([`🎤 ${finalText}`]);
             setProcessLine(`🎤 ${finalText}`);
-            void submitUserTurn(voiceTurn, []).catch((err) => {
+            void submitUserTurn(voiceTurn, []).catch(() => {
               isTaskBusyRef.current = false;
               setOrbState("idle");
               setProcessLine("");
-              if (!useCanvasNow) {
-                presentSystemNotice(
-                  err instanceof Error ? err.message : String(err),
-                );
-              }
             });
           },
           onBargeIn: () => {
@@ -709,7 +690,6 @@ export function OrbWindow(): React.ReactElement {
             setLiveSpeechText("");
             setOrbState(isTaskBusyRef.current ? "acting" : "idle");
             setProcessLine("");
-            void emitAmbientVoiceSubtitle("", false);
             presentSystemNotice(curT.nativeAudioReadyBody(secs), {
               kind: "service_unavailable",
               tone: "amber",
@@ -721,7 +701,6 @@ export function OrbWindow(): React.ReactElement {
             setLiveSpeechText("");
             setOrbState(isTaskBusyRef.current ? "acting" : "idle");
             setProcessLine("");
-            void emitAmbientVoiceSubtitle("", false);
             const trimmed = message.trim();
             if (!trimmed) {
               if (liveVoiceSessionRef.current) {
@@ -760,7 +739,6 @@ export function OrbWindow(): React.ReactElement {
             setLiveSpeechText("");
             setOrbState(isTaskBusyRef.current ? "acting" : "idle");
             setProcessLine("");
-            void emitAmbientVoiceSubtitle("", false);
             presentSystemNotice(message);
           },
         },
@@ -829,9 +807,6 @@ export function OrbWindow(): React.ReactElement {
         ...prev.slice(-14),
         `⚠️ TTS: ${errMsg.slice(0, 180)}`,
       ]);
-      setHudMeta((prev) =>
-        prev.includes("TTS ✕") ? prev : prev ? `${prev} · TTS ✕` : "TTS ✕",
-      );
     });
     ttsRef.current?.setFinishHandler(() => {
       if (!alive) return;
@@ -891,7 +866,7 @@ export function OrbWindow(): React.ReactElement {
         }),
       ),
       subscribeAsync(() =>
-        listenHudNotice((notice) => {
+        listenHudNotice(() => {
           wakeCompanion();
           clearResumeTimer();
           liveVoiceSessionRef.current = false;
@@ -903,19 +878,9 @@ export function OrbWindow(): React.ReactElement {
           steeringSessionRef.current = false;
           lastSpokenPromptRef.current = "";
           setOrbState("idle");
-          setPendingApproval(null);
           setProcessLine("");
           setTraceLines([]);
           setTraceExpanded(false);
-          setShowHud(false);
-          if (configRef.current.hudDisplayMode !== "ambient_canvas") {
-            presentSystemNotice(notice, {
-              kind: "info",
-              tone: "rose",
-              transient: true,
-              autoDismissMs: 3600,
-            });
-          }
         }),
       ),
       subscribeAsync(() =>
@@ -954,7 +919,6 @@ export function OrbWindow(): React.ReactElement {
         listenChatStream((evt: ChatStreamEvent) => {
           wakeCompanion();
           const cfg = configRef.current;
-          const useAmbientCanvas = cfg.hudDisplayMode === "ambient_canvas";
           const shouldSpeak = shouldAutoSpeakReply(
             cfg,
             lastTurnChannelRef.current,
@@ -968,11 +932,6 @@ export function OrbWindow(): React.ReactElement {
             setProcessLine("");
             setTraceLines([`⚡ ${evt.actionLabel} (${evt.latencyMs}ms)`]);
             setTraceExpanded(false);
-            setHudText("");
-            setHudMeta(`TIER-0 · ${evt.latencyMs}ms · 0 tok`);
-            if (!useAmbientCanvas) {
-              setShowHud(true);
-            }
             if (evt.ruleId === "tier0.output.silent") {
               ttsRef.current?.stop();
               void saveAppConfig({ ...cfg, outputMode: "silent_hud" });
@@ -996,18 +955,8 @@ export function OrbWindow(): React.ReactElement {
             rawAnswerStreamRef.current = "";
             spokenAnswerLenRef.current = 0;
             ttsRef.current?.stop();
-            setHudText("");
-            setShowHud(false);
           } else if (evt.type === "approval_required") {
             setOrbState("waiting_approval");
-            if (!useAmbientCanvas && !evt.hardConfirm) {
-              setPendingApproval({
-                actionId: evt.actionId,
-                toolName: evt.toolName,
-                rawMechanicalParams: evt.rawMechanicalParams,
-                summary: evt.summary,
-              });
-            }
           } else if (evt.type === "stage_narration") {
             // Keep voice capsule clean (only user's recognized speech); store narration in trace.
             if (
@@ -1024,14 +973,11 @@ export function OrbWindow(): React.ReactElement {
             }
             setTraceLines((prev) => [...prev.slice(-14), `⋯ ${evt.text}`]);
           } else if (evt.type === "stage_present") {
-            if (useAmbientCanvas) {
-              setShowHud(false);
-              setProcessLine("");
-            }
+            setProcessLine("");
           } else if (evt.type === "tool_call") {
             setOrbState("acting");
             // Reset any stray draft text/speech if a tool step begins so only
-            // the final concise summary appears in the result HUD and TTS.
+            // the final concise summary is spoken via TTS.
             rawAnswerStreamRef.current = "";
             spokenAnswerLenRef.current = 0;
             ttsRef.current?.stop();
@@ -1041,7 +987,6 @@ export function OrbWindow(): React.ReactElement {
               .join(" ");
             const entry = `⚡ ${evt.toolName}${paramPreview ? ` (${paramPreview})` : ""}`;
             // Keep voice capsule showing only recognized user speech; show tool activity only for text turns
-            setShowHud(false);
             const keepVoiceTranscriptOnly =
               lastTurnChannelRef.current === "voice" &&
               Boolean(lastSpokenPromptRef.current);
@@ -1053,7 +998,6 @@ export function OrbWindow(): React.ReactElement {
               void openDesktopWindow("pip-stage");
             }
           } else if (evt.type === "steered") {
-            setPendingApproval(null);
             const curT = msgRef.current.orb;
             if (evt.disposition === "abort") {
               setProcessLine(curT.abortedLabel);
@@ -1069,7 +1013,6 @@ export function OrbWindow(): React.ReactElement {
               ]);
             }
           } else if (evt.type === "tool_result") {
-            setPendingApproval(null);
             const prefix = evt.ok ? "✓" : "✕";
             const oneLine = evt.summary.replace(/\s+/g, " ").trim().slice(0, 96);
             lastToolOutcomeRef.current = `${prefix} ${evt.toolName}: ${evt.summary.slice(0, 220)}`;
@@ -1089,9 +1032,6 @@ export function OrbWindow(): React.ReactElement {
             spokenAnswerLenRef.current = 0;
             lastToolOutcomeRef.current = "";
             ttsRef.current?.stop();
-            setHudText("");
-            setHudMeta(`${evt.modelUsed}`);
-            setShowHud(false);
             setTraceExpanded(false);
             const spoken =
               lastTurnChannelRef.current === "voice"
@@ -1141,43 +1081,23 @@ export function OrbWindow(): React.ReactElement {
 
             if (answer.length > 0) {
               setProcessLine("");
-              setHudText(answer);
-              if (!useAmbientCanvas) {
-                setShowHud(true);
-              }
               if (shouldSpeak && answer.length > spokenAnswerLenRef.current) {
                 const freshSpeech = answer.slice(spokenAnswerLenRef.current);
                 spokenAnswerLenRef.current = answer.length;
                 ttsRef.current?.pushDelta(freshSpeech, cfg.voiceEngine);
               }
             }
-          } else if (evt.type === "usage") {
-            const totalTok = evt.inputTokens + evt.outputTokens;
-            const formatted =
-              totalTok >= 1000
-                ? `${(totalTok / 1000).toFixed(1)}k`
-                : String(totalTok);
-            setHudMeta(
-              (prev) =>
-                `${prev} · ${formatted} tok${evt.cachedInputTokens > 0 ? " · cached" : ""}`,
-            );
           } else if (evt.type === "done") {
             isTaskBusyRef.current = false;
             setProcessLine("");
             const finalClean = splitThinkingAndAnswer(
               rawAnswerStreamRef.current,
             ).answer;
-            if (!finalClean && lastToolOutcomeRef.current) {
-              setHudText(lastToolOutcomeRef.current);
-              if (!useAmbientCanvas) {
-                setShowHud(true);
-              }
-              if (shouldSpeak) {
-                ttsRef.current?.pushDelta(
-                  lastToolOutcomeRef.current,
-                  cfg.voiceEngine,
-                );
-              }
+            if (!finalClean && lastToolOutcomeRef.current && shouldSpeak) {
+              ttsRef.current?.pushDelta(
+                lastToolOutcomeRef.current,
+                cfg.voiceEngine,
+              );
             }
             if (shouldSpeak) {
               ttsRef.current?.flush(cfg.voiceEngine);
@@ -1190,9 +1110,6 @@ export function OrbWindow(): React.ReactElement {
             isTaskBusyRef.current = false;
             setOrbState("idle");
             setProcessLine("");
-            if (!useAmbientCanvas) {
-              presentSystemNotice(evt.message);
-            }
           }
         }),
       ),
@@ -1445,70 +1362,6 @@ export function OrbWindow(): React.ReactElement {
     setConfig(updated);
   };
 
-  const handleApprovalDecision = useCallback(
-    async (approved: boolean) => {
-      if (!pendingApproval) return;
-      const actionId = pendingApproval.actionId;
-      setPendingApproval(null);
-      await resolveToolApproval(actionId, approved);
-    },
-    [pendingApproval],
-  );
-
-  // Support instant keyboard Enter (Approve) / Esc (Deny) on yellow approval prompts
-  useEffect(() => {
-    if (!pendingApproval) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        void handleApprovalDecision(true);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        void handleApprovalDecision(false);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [pendingApproval, handleApprovalDecision]);
-
-  const handleInlineReplySend = () => {
-    const trimmed = inlineReply.trim();
-    if (!trimmed) return;
-    setInlineReply("");
-    lastTurnChannelRef.current = "text";
-    lastSpokenPromptRef.current = "";
-    const turnPayload = {
-      turnId: `inline-${Date.now()}`,
-      inputChannel: "text" as const,
-      text: trimmed,
-      attachments: [],
-      timestamp: Date.now(),
-    };
-    setShowHud(false);
-    setTraceExpanded(false);
-    setOrbState("thinking");
-    setProcessLine(msgRef.current.orb.thinkingLabel);
-    void submitUserTurn(turnPayload, []).catch((err) => {
-      isTaskBusyRef.current = false;
-      setOrbState("idle");
-      setProcessLine("");
-      presentSystemNotice(err instanceof Error ? err.message : String(err));
-    });
-  };
-
-  const quickFixCta: { label: string; tab: "models" | "security" } | null =
-    useMemo(() => {
-      if (hudMeta !== "ERROR") return null;
-      const kind = classifySystemNoticeKind(hudText);
-      if (kind === "permission_denied") {
-        return { label: msg.orb.fixOpenSecurity, tab: "security" };
-      }
-      if (kind === "missing_api_key") {
-        return { label: msg.orb.fixOpenModels, tab: "models" };
-      }
-      return null;
-    }, [hudMeta, hudText, msg.orb.fixOpenModels, msg.orb.fixOpenSecurity]);
-
   const handleNoticeCta = useCallback(
     (action: NonNullable<CompactSystemNotice["cta"]>["action"]) => {
       dismissSystemNotice();
@@ -1620,8 +1473,6 @@ export function OrbWindow(): React.ReactElement {
   const isListening = orbState === "listening";
   const displayLiveSpeech = liveSpeechText.trim();
   const showingVoiceOrTickerPill =
-    !pendingApproval &&
-    !showHud &&
     !systemNotice &&
     !traceExpanded &&
     (isListening || Boolean(processLine));
@@ -1633,44 +1484,8 @@ export function OrbWindow(): React.ReactElement {
 
   const overlayPanel = (
     <>
-      {pendingApproval && (
-        <div className="approval-popover">
-          <div className="approval-header">
-            <span className="approval-badge">
-              <LockIcon size={12} />
-              {msg.orb.approvalBadge}
-            </span>
-            <span className="approval-tool">{pendingApproval.toolName}</span>
-          </div>
-          <div className="approval-params-box">
-            {Object.entries(pendingApproval.rawMechanicalParams).map(([k, v]) => (
-              <div key={k} className="approval-param-row">
-                <span className="approval-param-key">{k}:</span>
-                <span>{v}</span>
-              </div>
-            ))}
-          </div>
-          <div className="approval-actions">
-            <button
-              type="button"
-              className="approval-btn deny"
-              onClick={() => void handleApprovalDecision(false)}
-            >
-              {msg.orb.deny} <span className="btn-kbd-hint">Esc</span>
-            </button>
-            <button
-              type="button"
-              className="approval-btn approve"
-              onClick={() => void handleApprovalDecision(true)}
-            >
-              {msg.orb.approve} <span className="btn-kbd-hint">↵</span>
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Transient Single-Line Pill Toast (no speech / silent / canceled — never a heavy HUD box) */}
-      {!pendingApproval && systemNotice && systemNotice.transient && (
+      {systemNotice && systemNotice.transient && (
         <div className={`orb-transient-notice tone-${systemNotice.tone}`}>
           <span className="orb-transient-dot" />
           <span className="orb-transient-text">{systemNotice.message}</span>
@@ -1687,7 +1502,7 @@ export function OrbWindow(): React.ReactElement {
       )}
 
       {/* Redesigned Minimal Actionable System Notice Card (zero legacy toolbar or reply box) */}
-      {!pendingApproval && systemNotice && !systemNotice.transient && (
+      {systemNotice && !systemNotice.transient && (
         <div className={`orb-notice-card tone-${systemNotice.tone}`}>
           <div className="orb-notice-row">
             <span className="orb-notice-dot" />
@@ -1784,7 +1599,7 @@ export function OrbWindow(): React.ReactElement {
         </div>
       )}
 
-      {!pendingApproval && !showHud && !systemNotice && processLine && traceExpanded && (
+      {!systemNotice && processLine && traceExpanded && (
         <div className="floating-hud trace-drawer-card">
           <div className="floating-hud-header">
             <div className="hud-meta-pill">
@@ -1810,123 +1625,6 @@ export function OrbWindow(): React.ReactElement {
                 {line}
               </div>
             ))}
-          </div>
-        </div>
-      )}
-
-      {!pendingApproval && showHud && (
-        <div className="floating-hud compact-result">
-          <div className="floating-hud-header">
-            <div className="hud-meta-pill">
-              <span className="hud-meta-dot" />
-              <span className="hud-meta-text">{hudMeta || "HEYMOSS"}</span>
-              {traceLines.length > 0 && (
-                <button
-                  type="button"
-                  className="trace-toggle-chip"
-                  onClick={() => setTraceExpanded((v) => !v)}
-                  title={
-                    traceExpanded ? msg.orb.collapseTrace : msg.orb.expandTrace
-                  }
-                >
-                  {msg.orb.stepsCompleted(traceLines.length)}{" "}
-                  {traceExpanded ? "▴" : "▾"}
-                </button>
-              )}
-            </div>
-            <div className="hud-icon-actions">
-              <button
-                type="button"
-                className="icon-ghost-btn"
-                onClick={() => {
-                  lastTurnChannelRef.current = "text";
-                  void toggleCommandBar();
-                }}
-                title={msg.orb.quickReply}
-              >
-                <CommandIcon size={12} />
-              </button>
-              <button
-                type="button"
-                className={`icon-ghost-btn ${hudPinned ? "active" : ""}`}
-                onClick={() => setHudPinned((v) => !v)}
-                title={hudPinned ? msg.orb.unpin : msg.orb.pin}
-              >
-                <PinIcon size={13} />
-              </button>
-              <button
-                type="button"
-                className="icon-ghost-btn"
-                onClick={() => void navigator.clipboard?.writeText(hudText)}
-                title={msg.orb.copy}
-              >
-                <CopyIcon size={13} />
-              </button>
-              <button
-                type="button"
-                className="icon-ghost-btn close-btn"
-                onClick={() => {
-                  ttsRef.current?.stop();
-                  setHudPinned(false);
-                  setShowHud(false);
-                  setTraceExpanded(false);
-                }}
-                title={msg.orb.close}
-              >
-                <CloseIcon size={13} />
-              </button>
-            </div>
-          </div>
-          {traceExpanded && traceLines.length > 0 && (
-            <div className="trace-lines-list embedded">
-              {traceLines.map((line, idx) => (
-                <div
-                  key={`${idx}-${line.slice(0, 12)}`}
-                  className="trace-line-item"
-                >
-                  {line}
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="floating-hud-body">{hudText || "..."}</div>
-          {quickFixCta && (
-            <div className="hud-fix-row">
-              <button
-                type="button"
-                className="hud-fix-cta"
-                onClick={() => void openSettingsTab(quickFixCta.tab)}
-              >
-                {quickFixCta.label}
-              </button>
-            </div>
-          )}
-          <div className="hud-inline-reply">
-            <input
-              type="text"
-              className="hud-inline-input"
-              value={inlineReply}
-              onChange={(e) => setInlineReply(e.target.value)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  handleInlineReplySend();
-                }
-              }}
-              placeholder={msg.orb.inlineReplyPlaceholder}
-            />
-            <button
-              type="button"
-              className="hud-inline-mic"
-              onClick={() => void startVoiceListening("click")}
-              title={msg.orb.dockMicStart}
-            >
-              <MicIcon size={12} />
-            </button>
           </div>
         </div>
       )}

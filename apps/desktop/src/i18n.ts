@@ -22,15 +22,11 @@ export interface UiMessages {
     automation: string;
     execution: string;
     companion: string;
-    mcpSkills: string;
     security: string;
     onboardingBtn: string;
   };
   overview: {
     title: string;
-    currentModel: string;
-    companionForm: string;
-    controlMode: string;
     language: string;
     langAuto: string;
     micPerm: string;
@@ -38,14 +34,11 @@ export interface UiMessages {
     screenPerm: string;
     accessPerm: string;
     ready: string;
-    onDemand: string;
     granted: string;
-    optional: string;
   };
   models: {
     title: string;
     protocol: string;
-    protoOpenAi: string;
     apiKeyOptional: string;
     apiKeyPlaceholderCustom: string;
     apiKeyPlaceholder: (name: string) => string;
@@ -64,13 +57,7 @@ export interface UiMessages {
     notConfigured: string;
     notConfiguredCustom: string;
     keylessLocal: string;
-    decisionPlane: string;
-    dpAuto: string;
-    dpOff: string;
     tokenBudget: string;
-    recentAudit: string;
-    viewAll: string;
-    noRecords: string;
     regionDomestic: string;
     regionLocal: string;
     regionGlobal: string;
@@ -103,7 +90,6 @@ export interface UiMessages {
     continuous: string;
     actionOverlay: string;
     actionOverlaySub: string;
-    previewOverlay: string;
     shortcuts: string;
     scCommand: string;
     scVoice: string;
@@ -116,7 +102,6 @@ export interface UiMessages {
     appearanceTitle: string;
     voiceTitle: string;
     formSection: string;
-    auroraSkin: string;
     floatingSize: string;
     sizePresets: [string, string, string, string, string];
     quickDockPlacement: string;
@@ -133,16 +118,10 @@ export interface UiMessages {
     smartFollow: string;
     voiceFirst: string;
     silentHud: string;
-    hudDisplayMode: string;
-    hudAmbientCanvas: string;
-    hudCompactBubble: string;
-    ambientSpeakByDefault: string;
     idleSleep: string;
     bargeIn: string;
     previewSpeak: string;
     previewPhrase: string;
-    livePreview: string;
-    moodLabels: Record<OrbState, string>;
     sttEngine: string;
     sttLanguage: string;
     ttsEngine: string;
@@ -197,7 +176,6 @@ export interface UiMessages {
     blacklistPlaceholder: string;
     add: string;
     auditTitle: string;
-    drillApproval: string;
     refresh: string;
     clear: string;
     noAudit: string;
@@ -222,8 +200,6 @@ export interface UiMessages {
     approvalBadge: string;
     deny: string;
     approve: string;
-    pin: string;
-    unpin: string;
     copy: string;
     close: string;
     dockMicStart: string;
@@ -240,20 +216,14 @@ export interface UiMessages {
     ctxPrivacyOn: string;
     ctxPrivacyOff: string;
     ctxSettings: string;
-    listeningHint: string;
-    capturingAutoStopHint: string;
-    steeringListeningHint: string;
     steeredLabel: (text: string) => string;
     abortedLabel: string;
-    privacyLockedTitle: string;
     privacyLockedBody: string;
     silentEnabledBody: string;
     smartFollowBody: string;
     privacyOnBody: string;
     privacyOffBody: string;
-    nativeAudioReadyTitle: string;
     nativeAudioReadyBody: (secs: string) => string;
-    voiceTipTitle: string;
     tooltip: string;
     tooltipVoicePrimary: string;
     finishVoice: string;
@@ -263,8 +233,6 @@ export interface UiMessages {
     stepsCompleted: (n: number) => string;
     expandTrace: string;
     collapseTrace: string;
-    quickReply: string;
-    inlineReplyPlaceholder: string;
     fixOpenModels: string;
     fixOpenSecurity: string;
     noSpeechRetry: string;
@@ -275,7 +243,6 @@ export interface UiMessages {
   commandBar: {
     placeholder: string;
     steerPlaceholder: string;
-    defaultMode: string;
     modeAuto: string;
     modeHost: string;
     modeVirtual: string;
@@ -285,9 +252,7 @@ export interface UiMessages {
     singleStep: string;
     send: string;
     steerSend: string;
-    voiceBtn: string;
     switchToVoice: string;
-    sending: string;
     close: string;
   };
   pip: {
@@ -318,15 +283,11 @@ const ZH_CN: UiMessages = {
     automation: "操控与扩展",
     execution: "操控与小窗",
     companion: "语音与灵体",
-    mcpSkills: "MCP 与技能",
     security: "安全与隐私",
     onboardingBtn: "首次引导",
   },
   overview: {
     title: "概览",
-    currentModel: "当前模型",
-    companionForm: "灵体形象",
-    controlMode: "操控模式",
     language: "界面语言",
     langAuto: "跟随系统",
     micPerm: "麦克风权限",
@@ -334,14 +295,11 @@ const ZH_CN: UiMessages = {
     screenPerm: "屏幕录制权限",
     accessPerm: "辅助功能权限",
     ready: "已就绪",
-    onDemand: "按需授权",
     granted: "已授权",
-    optional: "可选",
   },
   models: {
     title: "模型与路由",
     protocol: "接口协议",
-    protoOpenAi: "OpenAI 兼容",
     apiKeyOptional: "API Key（可选）",
     apiKeyPlaceholderCustom: "输入 API Key（无鉴权接口可留空）",
     apiKeyPlaceholder: (name) => `输入 ${name} API Key`,
@@ -360,13 +318,7 @@ const ZH_CN: UiMessages = {
     notConfigured: "未配置",
     notConfiguredCustom: "未配置（无鉴权接口可留空）",
     keylessLocal: "免 Key",
-    decisionPlane: "DecisionPlane 路由",
-    dpAuto: "自动",
-    dpOff: "关闭",
     tokenBudget: "Token 预算",
-    recentAudit: "最近审计日志",
-    viewAll: "全部 →",
-    noRecords: "暂无记录",
     regionDomestic: "国内",
     regionLocal: "本地",
     regionGlobal: "国际",
@@ -399,7 +351,6 @@ const ZH_CN: UiMessages = {
     continuous: "连续对话 Live",
     actionOverlay: "屏幕操作标注",
     actionOverlaySub: "点击波纹、键帽与操作光环提示",
-    previewOverlay: "演示标注",
     shortcuts: "全局快捷键",
     scCommand: "⌘⇧Space 指令",
     scVoice: "⌥Space 语音",
@@ -412,7 +363,6 @@ const ZH_CN: UiMessages = {
     appearanceTitle: "外观与浮窗",
     voiceTitle: "语音与交互",
     formSection: "灵体形象",
-    auroraSkin: "流动极光球 (WebGL2)",
     floatingSize: "悬浮大小",
     sizePresets: ["微", "小", "中", "大", "巨"],
     quickDockPlacement: "悬停快捷条",
@@ -429,23 +379,10 @@ const ZH_CN: UiMessages = {
     smartFollow: "语音时朗读",
     voiceFirst: "始终朗读",
     silentHud: "仅文字静音",
-    hudDisplayMode: "结果呈现",
-    hudAmbientCanvas: "无界空间画布",
-    hudCompactBubble: "灵体紧凑气泡",
-    ambientSpeakByDefault: "画布同步语音播报",
     idleSleep: "久置闭眼打盹 (5m)",
     bargeIn: "语音插话打断",
     previewSpeak: "试听语音",
     previewPhrase: "你好，我是 HeyMoss。",
-    livePreview: "实时预览",
-    moodLabels: {
-      idle: "待机",
-      listening: "聆听",
-      thinking: "思考",
-      acting: "执行",
-      waiting_approval: "审批",
-      privacy_locked: "休眠",
-    },
     sttEngine: "语音识别 (STT)",
     sttLanguage: "识别语言",
     ttsEngine: "语音播报 (TTS)",
@@ -500,7 +437,6 @@ const ZH_CN: UiMessages = {
     blacklistPlaceholder: "应用名 (如 WeChat / 1Password)",
     add: "添加",
     auditTitle: "操作审计",
-    drillApproval: "演练审批",
     refresh: "刷新",
     clear: "清空",
     noAudit: "暂无审计记录",
@@ -525,8 +461,6 @@ const ZH_CN: UiMessages = {
     approvalBadge: "高危参数审批",
     deny: "拒绝",
     approve: "放行",
-    pin: "固定气泡",
-    unpin: "取消固定",
     copy: "复制",
     close: "关闭气泡",
     dockMicStart: "实时语音 (Alt+Space)",
@@ -543,21 +477,15 @@ const ZH_CN: UiMessages = {
     ctxPrivacyOn: "隐私暂停（闭眼休眠）",
     ctxPrivacyOff: "解除隐私休眠",
     ctxSettings: "打开设置中心...",
-    listeningHint: "请说话，说完停顿自动发送...",
-    capturingAutoStopHint: "收音中（停顿自动发送）...",
-    steeringListeningHint: "正在听取插话指令（可说新方向或「停下」）...",
     steeredLabel: (txt) => `↪ 已插话转向：${txt}`,
     abortedLabel: "⏹ 已按指令中止",
-    privacyLockedTitle: "隐私暂停中",
     privacyLockedBody: "右键灵体可随时解除隐私锁定。",
     silentEnabledBody: "已切换为「纯浮窗静音模式」。",
     smartFollowBody: "已恢复「智能跟随输出模式」。",
     privacyOnBody: "已进入隐私闭眼休眠，暂停感知。",
     privacyOffBody: "已恢复常规待机状态。",
-    nativeAudioReadyTitle: "原生麦克风就绪",
     nativeAudioReadyBody: (secs) =>
       `✓ 原生麦克风与声波律动采集正常（已录 ${secs}s 16kHz WAV）。\n打开「设置 → 语音与灵体」，将 STT 切为 OpenAI / 硅基流动 SenseVoice / Groq 即可全链路语音对话。`,
-    voiceTipTitle: "语音提示",
     tooltip: "单击文字输入 · 双击语音对话 · 拖动移动 · 右键菜单",
     tooltipVoicePrimary: "单击语音对话 · 双击文字输入 · 拖动移动 · 右键菜单",
     finishVoice: "完成并发送语音",
@@ -567,8 +495,6 @@ const ZH_CN: UiMessages = {
     stepsCompleted: (n) => `执行过程 (${n} 步)`,
     expandTrace: "展开完整过程",
     collapseTrace: "收起为单行",
-    quickReply: "继续回复",
-    inlineReplyPlaceholder: "直接追问或回复，回车发送...",
     fixOpenModels: "配置模型密钥 →",
     fixOpenSecurity: "开启系统权限 →",
     noSpeechRetry: "未听到有效声音",
@@ -579,7 +505,6 @@ const ZH_CN: UiMessages = {
   commandBar: {
     placeholder: "告诉 HeyMoss 要做什么，或直接粘贴截图...",
     steerPlaceholder: "任务执行中 — 输入可实时插话转向，或输入「停下」立即中止...",
-    defaultMode: "默认",
     modeAuto: "自动模式",
     modeHost: "仅本机",
     modeVirtual: "仅小窗",
@@ -589,9 +514,7 @@ const ZH_CN: UiMessages = {
     singleStep: "⚡ 智能执行",
     send: "发送 ↵",
     steerSend: "↪ 插话转向 ↵",
-    voiceBtn: "语音",
     switchToVoice: "切换为语音输入 (Alt+Space)",
-    sending: "发送中...",
     close: "关闭 (ESC)",
   },
   pip: {
@@ -622,15 +545,11 @@ const EN_US: UiMessages = {
     automation: "Control & Tools",
     execution: "Execution & PiP",
     companion: "Voice & Companion",
-    mcpSkills: "MCP & Skills",
     security: "Security & Privacy",
     onboardingBtn: "Setup Wizard",
   },
   overview: {
     title: "Overview",
-    currentModel: "Active Model",
-    companionForm: "Companion",
-    controlMode: "Control Mode",
     language: "Language",
     langAuto: "Auto",
     micPerm: "Microphone",
@@ -638,14 +557,11 @@ const EN_US: UiMessages = {
     screenPerm: "Screen Recording",
     accessPerm: "Accessibility",
     ready: "Ready",
-    onDemand: "On Demand",
     granted: "Granted",
-    optional: "Optional",
   },
   models: {
     title: "Models & Router",
     protocol: "Protocol",
-    protoOpenAi: "OpenAI Compatible",
     apiKeyOptional: "API Key (Optional)",
     apiKeyPlaceholderCustom: "API Key (optional for keyless endpoints)",
     apiKeyPlaceholder: (name) => `Enter ${name} API Key`,
@@ -664,13 +580,7 @@ const EN_US: UiMessages = {
     notConfigured: "Not configured",
     notConfiguredCustom: "Optional (keyless allowed)",
     keylessLocal: "Keyless",
-    decisionPlane: "DecisionPlane",
-    dpAuto: "Auto",
-    dpOff: "Off",
     tokenBudget: "Token Budget",
-    recentAudit: "Recent Audit",
-    viewAll: "All →",
-    noRecords: "No records",
     regionDomestic: "CN",
     regionLocal: "Local",
     regionGlobal: "Global",
@@ -703,7 +613,6 @@ const EN_US: UiMessages = {
     continuous: "Live Chat",
     actionOverlay: "Action Screen Overlay",
     actionOverlaySub: "Click ripples, keycaps, and edge glow",
-    previewOverlay: "Preview",
     shortcuts: "Global Hotkeys",
     scCommand: "⌘⇧Space Command",
     scVoice: "⌥Space Voice",
@@ -716,7 +625,6 @@ const EN_US: UiMessages = {
     appearanceTitle: "Appearance",
     voiceTitle: "Voice & Input",
     formSection: "Companion Form",
-    auroraSkin: "Aurora Fluid (WebGL2)",
     floatingSize: "Floating Size",
     sizePresets: ["XS", "S", "M", "L", "XL"],
     quickDockPlacement: "Hover Quick Dock",
@@ -733,23 +641,10 @@ const EN_US: UiMessages = {
     smartFollow: "On Voice Input",
     voiceFirst: "Always Speak",
     silentHud: "Silent Text",
-    hudDisplayMode: "Display Style",
-    hudAmbientCanvas: "Ambient Canvas",
-    hudCompactBubble: "Compact Bubble",
-    ambientSpeakByDefault: "Speak on Canvas",
     idleSleep: "Idle Sleep (5m)",
     bargeIn: "Barge-in Interruption",
     previewSpeak: "Test Voice",
     previewPhrase: "Hello, I am HeyMoss.",
-    livePreview: "Live Preview",
-    moodLabels: {
-      idle: "Idle",
-      listening: "Listening",
-      thinking: "Thinking",
-      acting: "Acting",
-      waiting_approval: "Approval",
-      privacy_locked: "Sleep",
-    },
     sttEngine: "Speech-to-Text (STT)",
     sttLanguage: "Recognition Language",
     ttsEngine: "Text-to-Speech (TTS)",
@@ -804,7 +699,6 @@ const EN_US: UiMessages = {
     blacklistPlaceholder: "App name (e.g. 1Password)",
     add: "Add",
     auditTitle: "Action Audit",
-    drillApproval: "Test Approval",
     refresh: "Refresh",
     clear: "Clear",
     noAudit: "No audit logs",
@@ -829,8 +723,6 @@ const EN_US: UiMessages = {
     approvalBadge: "Approval Required",
     deny: "Deny",
     approve: "Approve",
-    pin: "Pin",
-    unpin: "Unpin",
     copy: "Copy",
     close: "Close",
     dockMicStart: "Voice (Alt+Space)",
@@ -847,21 +739,15 @@ const EN_US: UiMessages = {
     ctxPrivacyOn: "Privacy Sleep",
     ctxPrivacyOff: "Unlock Privacy",
     ctxSettings: "Open Settings...",
-    listeningHint: "Speak now — auto-sends on pause...",
-    capturingAutoStopHint: "Capturing speech (pause to send)...",
-    steeringListeningHint: "Listening for steering (say new goal or 'stop')...",
     steeredLabel: (txt) => `↪ Steered: ${txt}`,
     abortedLabel: "⏹ Stopped by instruction",
-    privacyLockedTitle: "Privacy Locked",
     privacyLockedBody: "Right-click companion to unlock.",
     silentEnabledBody: "Switched to Silent HUD mode.",
     smartFollowBody: "Restored Smart Follow output.",
     privacyOnBody: "Privacy sleep enabled.",
     privacyOffBody: "Returned to Idle.",
-    nativeAudioReadyTitle: "Native Mic Ready",
     nativeAudioReadyBody: (secs) =>
       `✓ Native mic & spectrum verified (${secs}s 16kHz WAV).\nOpen Settings → Voice & Companion and switch STT to OpenAI / SenseVoice / Groq for full voice chat.`,
-    voiceTipTitle: "Voice Notice",
     tooltip: "Click for text · Double-click for voice · Drag to move · Right-click menu",
     tooltipVoicePrimary: "Click for voice · Double-click for text · Drag to move · Right-click menu",
     finishVoice: "Finish & send voice",
@@ -871,8 +757,6 @@ const EN_US: UiMessages = {
     stepsCompleted: (n) => `Trace (${n} steps)`,
     expandTrace: "Expand trace",
     collapseTrace: "Collapse",
-    quickReply: "Reply",
-    inlineReplyPlaceholder: "Reply or follow up... (Enter)",
     fixOpenModels: "Model & Key Settings →",
     fixOpenSecurity: "Open Permissions →",
     noSpeechRetry: "No speech detected",
@@ -883,7 +767,6 @@ const EN_US: UiMessages = {
   commandBar: {
     placeholder: "Ask HeyMoss anything, or paste a screenshot...",
     steerPlaceholder: "Task running — type to steer live or say 'stop' to abort...",
-    defaultMode: "Default",
     modeAuto: "Auto",
     modeHost: "Host Only",
     modeVirtual: "Virtual PiP",
@@ -893,9 +776,7 @@ const EN_US: UiMessages = {
     singleStep: "⚡ Smart Auto",
     send: "Send ↵",
     steerSend: "↪ Steer ↵",
-    voiceBtn: "Voice",
     switchToVoice: "Switch to voice input (Alt+Space)",
-    sending: "Sending...",
     close: "Close (ESC)",
   },
   pip: {
@@ -926,15 +807,11 @@ const JA_JP: UiMessages = {
     automation: "操作と拡張",
     execution: "操作と仮想ウィンドウ",
     companion: "音声とコンパニオン",
-    mcpSkills: "MCP とスキル",
     security: "セキュリティ",
     onboardingBtn: "初期設定",
   },
   overview: {
     title: "概要",
-    currentModel: "使用中のモデル",
-    companionForm: "コンパニオン",
-    controlMode: "操作モード",
     language: "表示言語",
     langAuto: "自動",
     micPerm: "マイク権限",
@@ -942,14 +819,11 @@ const JA_JP: UiMessages = {
     screenPerm: "画面収録",
     accessPerm: "アクセシビリティ",
     ready: "準備完了",
-    onDemand: "必要時許可",
     granted: "許可済み",
-    optional: "任意",
   },
   models: {
     title: "モデルとルーティング",
     protocol: "プロトコル",
-    protoOpenAi: "OpenAI 互換",
     apiKeyOptional: "API Key（任意）",
     apiKeyPlaceholderCustom: "API Key（認証不要なら空欄可）",
     apiKeyPlaceholder: (name) => `${name} API Key を入力`,
@@ -968,13 +842,7 @@ const JA_JP: UiMessages = {
     notConfigured: "未設定",
     notConfiguredCustom: "未設定（認証不要なら空欄可）",
     keylessLocal: "キー不要",
-    decisionPlane: "DecisionPlane",
-    dpAuto: "自動",
-    dpOff: "オフ",
     tokenBudget: "トークン予算",
-    recentAudit: "最近の監査ログ",
-    viewAll: "すべて →",
-    noRecords: "記録なし",
     regionDomestic: "中国",
     regionLocal: "ローカル",
     regionGlobal: "グローバル",
@@ -1007,7 +875,6 @@ const JA_JP: UiMessages = {
     continuous: "連続対話 Live",
     actionOverlay: "画面操作オーバーレイ",
     actionOverlaySub: "波紋・キーキャップ・操作光輪を表示",
-    previewOverlay: "プレビュー",
     shortcuts: "ショートカット",
     scCommand: "⌘⇧Space コマンド",
     scVoice: "⌥Space 音声",
@@ -1020,7 +887,6 @@ const JA_JP: UiMessages = {
     appearanceTitle: "外観とウィジェット",
     voiceTitle: "音声と入力",
     formSection: "外観スタイル",
-    auroraSkin: "Aurora Fluid (WebGL2)",
     floatingSize: "表示サイズ",
     sizePresets: ["極小", "小", "中", "大", "特大"],
     quickDockPlacement: "ホバークイックバー",
@@ -1037,23 +903,10 @@ const JA_JP: UiMessages = {
     smartFollow: "音声入力時のみ",
     voiceFirst: "常に読み上げ",
     silentHud: "テキストのみ",
-    hudDisplayMode: "表示スタイル",
-    hudAmbientCanvas: "空間キャンバス",
-    hudCompactBubble: "コンパクト吹き出し",
-    ambientSpeakByDefault: "キャンバス音声読み上げ",
     idleSleep: "待機スリープ (5分)",
     bargeIn: "割り込み発話",
     previewSpeak: "音声テスト",
     previewPhrase: "こんにちは、HeyMoss です。",
-    livePreview: "ライブプレビュー",
-    moodLabels: {
-      idle: "待機",
-      listening: "聴取",
-      thinking: "思考",
-      acting: "実行",
-      waiting_approval: "承認",
-      privacy_locked: "休止",
-    },
     sttEngine: "音声認識 (STT)",
     sttLanguage: "認識言語",
     ttsEngine: "音声合成 (TTS)",
@@ -1108,7 +961,6 @@ const JA_JP: UiMessages = {
     blacklistPlaceholder: "アプリ名 (例: 1Password)",
     add: "追加",
     auditTitle: "操作監査ログ",
-    drillApproval: "承認テスト",
     refresh: "更新",
     clear: "消去",
     noAudit: "監査ログなし",
@@ -1133,8 +985,6 @@ const JA_JP: UiMessages = {
     approvalBadge: "操作承認",
     deny: "拒否",
     approve: "許可",
-    pin: "固定",
-    unpin: "固定解除",
     copy: "コピー",
     close: "閉じる",
     dockMicStart: "音声入力 (Alt+Space)",
@@ -1151,21 +1001,15 @@ const JA_JP: UiMessages = {
     ctxPrivacyOn: "プライバシースリープ",
     ctxPrivacyOff: "プライバシー解除",
     ctxSettings: "設定を開く...",
-    listeningHint: "話してください（話し終えると自動送信）...",
-    capturingAutoStopHint: "音声を収音中（無音で自動送信）...",
-    steeringListeningHint: "割り込み指示を聴取中（変更内容や「止めて」）...",
     steeredLabel: (txt) => `↪ 軌道修正：${txt}`,
     abortedLabel: "⏹ 指示により中断",
-    privacyLockedTitle: "プライバシー保護中",
     privacyLockedBody: "右クリックでいつでも解除できます。",
     silentEnabledBody: "静音 HUD モードに切り替えました。",
     smartFollowBody: "スマート追従に戻しました。",
     privacyOnBody: "スリープ状態にしました。",
     privacyOffBody: "待機状態に戻りました。",
-    nativeAudioReadyTitle: "ネイティブマイク準備完了",
     nativeAudioReadyBody: (secs) =>
       `✓ ネイティブマイク収音OK（${secs}秒 16kHz WAV）。\n「設定 → 音声とコンパニオン」で STT を OpenAI / SenseVoice / Groq に切り替えると音声対話が使えます。`,
-    voiceTipTitle: "音声通知",
     tooltip: "クリックで入力 · ダブルクリックで音声 · ドラッグで移動 · 右クリック",
     tooltipVoicePrimary: "クリックで音声 · ダブルクリックで入力 · ドラッグで移動 · 右クリック",
     finishVoice: "録音終了して送信",
@@ -1175,8 +1019,6 @@ const JA_JP: UiMessages = {
     stepsCompleted: (n) => `実行ログ (${n} 件)`,
     expandTrace: "詳細を展開",
     collapseTrace: "1行に折りたたむ",
-    quickReply: "続けて指示",
-    inlineReplyPlaceholder: "続けて返信・質問... (Enter)",
     fixOpenModels: "モデル設定を開く →",
     fixOpenSecurity: "権限設定を開く →",
     noSpeechRetry: "音声が検出されませんでした",
@@ -1187,7 +1029,6 @@ const JA_JP: UiMessages = {
   commandBar: {
     placeholder: "HeyMoss に指示する、または画像を貼り付け...",
     steerPlaceholder: "実行中 — 入力して即座に軌道修正、または「止めて」で中断...",
-    defaultMode: "標準",
     modeAuto: "自動",
     modeHost: "ローカルのみ",
     modeVirtual: "仮想 PiP",
@@ -1197,9 +1038,7 @@ const JA_JP: UiMessages = {
     singleStep: "⚡ スマート実行",
     send: "送信 ↵",
     steerSend: "↪ 軌道修正 ↵",
-    voiceBtn: "音声",
     switchToVoice: "音声入力に切替 (Alt+Space)",
-    sending: "送信中...",
     close: "閉じる (ESC)",
   },
   pip: {

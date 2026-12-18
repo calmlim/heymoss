@@ -179,24 +179,6 @@ export async function hideAmbientStage(): Promise<void> {
   await invoke("hide_ambient_stage");
 }
 
-export async function emitAmbientVoiceSubtitle(
-  text: string,
-  active: boolean,
-): Promise<void> {
-  if (!isTauriRuntime()) return;
-  await invoke("emit_ambient_voice_subtitle", { text, active });
-}
-
-export async function listenAmbientVoiceSubtitle(
-  cb: (payload: { text: string; active: boolean }) => void,
-): Promise<UnlistenFn> {
-  if (!isTauriRuntime()) return () => {};
-  return listen<{ text: string; active: boolean }>(
-    "heymoss://ambient-voice-subtitle",
-    (e) => cb(e.payload),
-  );
-}
-
 export async function toggleCommandBar(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   return invoke<boolean>("toggle_command_bar");
@@ -381,15 +363,6 @@ export async function resolveToolApproval(
   return invoke<boolean>("resolve_tool_approval", { actionId, approved });
 }
 
-export async function executeGuardedTool(
-  turnId: string,
-  toolName: string,
-  params: Record<string, unknown>,
-): Promise<void> {
-  if (!isTauriRuntime()) return;
-  await invoke("execute_guarded_tool", { turnId, toolName, params });
-}
-
 export async function getAuditTimeline(): Promise<AuditEntry[]> {
   if (!isTauriRuntime()) return [];
   const res = await invoke<{ entries?: AuditEntry[] }>("get_audit_timeline");
@@ -496,11 +469,6 @@ export async function getRuntimeBootstrap(): Promise<RuntimeBootstrapInfo> {
   return invoke<RuntimeBootstrapInfo>("get_runtime_bootstrap");
 }
 
-export async function runAutonomousAgent(turn: UserTurnInput): Promise<void> {
-  if (!isTauriRuntime()) return;
-  await invoke("run_autonomous_agent", { turn });
-}
-
 export async function steerAutonomousAgent(
   disposition: "steer" | "abort",
   turn: UserTurnInput,
@@ -522,9 +490,14 @@ export async function steerAutonomousAgent(
 export async function submitUserTurn(
   turn: UserTurnInput,
   history: ChatHistoryItem[],
+  skipFastShortcuts?: boolean,
 ): Promise<void> {
   if (!isTauriRuntime()) return;
-  await invoke("submit_user_turn", { turn, history });
+  await invoke("submit_user_turn", {
+    turn,
+    history,
+    skipFastShortcuts: skipFastShortcuts ?? false,
+  });
 }
 
 export async function listenConfigUpdated(
@@ -601,7 +574,7 @@ export async function listenTargetApp(
 }
 
 export async function openSettingsTab(
-  tab: "overview" | "models" | "execution" | "companion" | "mcp_skills" | "security",
+  tab: "models" | "appearance" | "voice" | "automation" | "security",
 ): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("open_settings_tab", { tab });
@@ -626,11 +599,6 @@ export async function listenActionOverlay(
   return listen<ActionOverlayEvent>("heymoss://action-overlay", (e) =>
     cb(e.payload),
   );
-}
-
-export async function previewActionOverlay(): Promise<void> {
-  if (!isTauriRuntime()) return;
-  await invoke("preview_action_overlay");
 }
 
 /**

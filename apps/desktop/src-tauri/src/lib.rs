@@ -990,77 +990,6 @@ fn save_config(
 }
 
 #[tauri::command]
-async fn preview_action_overlay(
-    app: AppHandle,
-    state: State<'_, AppRuntimeState>,
-) -> Result<(), String> {
-    let gen = state.overlay_hide_gen.clone();
-    let app_clone = app.clone();
-    tauri::async_runtime::spawn(async move {
-        dispatch_action_overlay(
-            &app_clone,
-            &gen,
-            ActionOverlayEvent {
-                id: next_overlay_id("demo-inspect"),
-                kind: "inspect".into(),
-                display_id: None,
-                nx: None,
-                ny: None,
-                label: "HeyMoss Visual Overlay".into(),
-                detail: Some("Click-through active".into()),
-                button: None,
-                count: None,
-                delta_x: None,
-                delta_y: None,
-                duration_ms: 1400,
-                timestamp: now_unix_ms(),
-            },
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(320)).await;
-        dispatch_action_overlay(
-            &app_clone,
-            &gen,
-            ActionOverlayEvent {
-                id: next_overlay_id("demo-click"),
-                kind: "click".into(),
-                display_id: None,
-                nx: Some(0.52),
-                ny: Some(0.46),
-                label: "Click".into(),
-                detail: Some("Preview Target".into()),
-                button: Some("left".into()),
-                count: Some(1),
-                delta_x: None,
-                delta_y: None,
-                duration_ms: 1650,
-                timestamp: now_unix_ms(),
-            },
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(520)).await;
-        dispatch_action_overlay(
-            &app_clone,
-            &gen,
-            ActionOverlayEvent {
-                id: next_overlay_id("demo-hotkey"),
-                kind: "hotkey".into(),
-                display_id: None,
-                nx: None,
-                ny: None,
-                label: "⌘ + N".into(),
-                detail: Some("Preview Hotkey".into()),
-                button: None,
-                count: None,
-                delta_x: None,
-                delta_y: None,
-                duration_ms: 1550,
-                timestamp: now_unix_ms(),
-            },
-        );
-    });
-    Ok(())
-}
-
-#[tauri::command]
 fn sync_orb_window_layout(
     app: AppHandle,
     state: State<'_, AppRuntimeState>,
@@ -1307,17 +1236,6 @@ fn resize_ambient_stage(app: AppHandle, placement: AmbientStagePlacement) -> Res
 #[tauri::command]
 fn hide_ambient_stage(app: AppHandle) -> Result<(), String> {
     hide_ambient_stage_window(&app);
-    Ok(())
-}
-
-#[tauri::command]
-fn emit_ambient_voice_subtitle(app: AppHandle, text: String, active: bool) -> Result<(), String> {
-    // Voice transcripts stay exclusively inside the Orb's own top capsule;
-    // keep this event for listeners without waking the spatial output stage.
-    let _ = app.emit(
-        "heymoss://ambient-voice-subtitle",
-        serde_json::json!({ "text": text, "active": active }),
-    );
     Ok(())
 }
 
@@ -1705,57 +1623,6 @@ async fn resolve_tool_approval(
 }
 
 #[tauri::command]
-async fn execute_guarded_tool(
-    app: AppHandle,
-    state: State<'_, AppRuntimeState>,
-    turn_id: String,
-    tool_name: String,
-    params: serde_json::Value,
-) -> Result<(), String> {
-    let endpoint = state.sidecar.get_or_spawn().await?;
-    let _ = app.emit("heymoss://orb-state", "acting");
-
-    let response = state
-        .http
-        .post(format!("{}/v1/tools/execute", endpoint.base_url()))
-        .header(
-            "Authorization",
-            format!("Bearer {}", state.sidecar.session_token()),
-        )
-        .json(&serde_json::json!({
-            "turnId": turn_id,
-            "toolName": tool_name,
-            "params": params,
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("Sidecar tool execution error: {e}"))?;
-
-    let mut stream = response.bytes_stream();
-    let mut buffer = String::new();
-
-    while let Some(chunk_res) = stream.next().await {
-        let bytes = chunk_res.map_err(|e| format!("Tool stream read failed: {e}"))?;
-        buffer.push_str(&String::from_utf8_lossy(&bytes));
-        while let Some(pos) = buffer.find('\n') {
-            let line = buffer[..pos].trim_end_matches('\r').to_string();
-            buffer.drain(..=pos);
-            if let Some(payload) = line.strip_prefix("data:") {
-                if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(payload.trim()) {
-                    if json_val.get("type").and_then(|v| v.as_str()) == Some("approval_required") {
-                        let _ = app.emit("heymoss://orb-state", "waiting_approval");
-                    }
-                    let _ = app.emit("heymoss://chat-stream", json_val);
-                }
-            }
-        }
-    }
-
-    let _ = app.emit("heymoss://orb-state", "idle");
-    Ok(())
-}
-
-#[tauri::command]
 async fn get_audit_timeline(
     state: State<'_, AppRuntimeState>,
 ) -> Result<serde_json::Value, String> {
@@ -2078,11 +1945,6 @@ fn handle_stream_side_effects(
     json_val: &serde_json::Value,
     assistant_acc: &mut String,
 ) {
-    let use_ambient_canvas = state
-        .config
-        .read()
-        .map(|c| c.hud_display_mode == "ambient_canvas")
-        .unwrap_or(true);
     let evt_type = json_val.get("type").and_then(|v| v.as_str()).unwrap_or("");
     match evt_type {
         "approval_required" => {
@@ -2107,7 +1969,7 @@ fn handle_stream_side_effects(
                 .get("toolName")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            if use_ambient_canvas && tool_name != "hud.present" {
+            if tool_name != "hud.present" {
                 // Hide any previous final-output canvas while executing new desktop/browser actions
                 hide_ambient_stage_window(app);
             }
@@ -2140,13 +2002,6 @@ fn handle_stream_side_effects(
         }
         _ => {}
     }
-}
-
-#[tauri::command]
-fn clear_chat_history(state: State<'_, AppRuntimeState>) -> Result<(), String> {
-    let mut guard = state.chat_history.write().map_err(|e| e.to_string())?;
-    guard.clear();
-    Ok(())
 }
 
 fn format_secret_store_error(provider_id: &str, raw: &str) -> String {
@@ -2182,132 +2037,6 @@ fn emit_turn_error_and_reset(
         state.kill_switch.disarm_when_idle();
         let _ = app.emit("heymoss://orb-state", "idle");
     }
-}
-
-#[tauri::command]
-async fn run_autonomous_agent(
-    app: AppHandle,
-    state: State<'_, AppRuntimeState>,
-    turn: UserTurnPayload,
-) -> Result<(), String> {
-    let my_turn_gen = state.active_turn_gen.fetch_add(1, Ordering::SeqCst) + 1;
-    let turn_id = turn.turn_id.clone();
-    if turn.input_channel == "text" {
-        let _ = app.emit("heymoss://cancel-voice", ());
-    }
-    let _ = app.emit("heymoss://turn-channel", &turn.input_channel);
-    let _ = app.emit("heymoss://orb-state", "thinking");
-
-    match run_autonomous_agent_inner(&app, &state, turn, my_turn_gen).await {
-        Ok(()) => Ok(()),
-        Err(err) => {
-            emit_turn_error_and_reset(&app, &state, &turn_id, my_turn_gen, &err);
-            Err(err)
-        }
-    }
-}
-
-async fn run_autonomous_agent_inner(
-    app: &AppHandle,
-    state: &AppRuntimeState,
-    mut turn: UserTurnPayload,
-    my_turn_gen: u64,
-) -> Result<(), String> {
-    let cfg = state.config.read().map_err(|e| e.to_string())?.clone();
-    let provider_id = cfg.model_routing.default_profile.provider_id.clone();
-    let secret_mode = SecretStorageMode::from_config_str(&cfg.secret_storage_mode);
-    let api_key = if provider_id == "ollama" {
-        None
-    } else {
-        let pid_clone = provider_id.clone();
-        let platform_clone = state.platform.clone();
-        tokio::task::spawn_blocking(move || {
-            security::secret_store::load_api_key(&*platform_clone, secret_mode, &pid_clone)
-        })
-        .await
-        .map_err(|e| format!("Keychain worker panicked: {e}"))?
-        .map_err(|e| format_secret_store_error(&provider_id, &e))?
-    };
-
-    if provider_id != "ollama" && provider_id != "custom_openai" && api_key.is_none() {
-        return submit_user_turn_inner(app, state, turn, Vec::new(), my_turn_gen).await;
-    }
-
-    let prior_history = state
-        .chat_history
-        .read()
-        .map(|g| g.clone())
-        .unwrap_or_default();
-    let user_text_snapshot = turn.text.clone();
-
-    state.takeover.reset();
-    state.kill_switch.arm_for_acting();
-
-    let desktop_context =
-        collect_desktop_context_and_optional_screen(&*state.platform, &cfg, &mut turn);
-
-    let host_bridge_url = state.host_bridge_url.read().ok().and_then(|g| g.clone());
-
-    let endpoint = state.sidecar.get_or_spawn().await?;
-    let endpoint_base = endpoint.base_url();
-    let _ = app.emit("heymoss://orb-state", "acting");
-
-    let response = state
-        .http
-        .post(format!("{endpoint_base}/v1/agent/run"))
-        .header(
-            "Authorization",
-            format!("Bearer {}", state.sidecar.session_token()),
-        )
-        .json(&serde_json::json!({
-            "turn": turn,
-            "config": cfg,
-            "apiKey": api_key,
-            "history": prior_history,
-            "desktopContext": desktop_context,
-            "hostBridgeUrl": host_bridge_url,
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("Failed connecting to autonomous agent loop: {e}"))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!("Autonomous agent rejected turn ({status}): {body}"));
-    }
-
-    let mut stream = response.bytes_stream();
-    let mut buffer = String::new();
-    let mut assistant_acc = String::new();
-
-    while let Some(chunk_res) = stream.next().await {
-        let bytes = chunk_res.map_err(|e| format!("Agent stream read failed: {e}"))?;
-        buffer.push_str(&String::from_utf8_lossy(&bytes));
-        while let Some(pos) = buffer.find('\n') {
-            let line = buffer[..pos].trim_end_matches('\r').to_string();
-            buffer.drain(..=pos);
-            if let Some(payload) = line.strip_prefix("data:") {
-                if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(payload.trim()) {
-                    handle_stream_side_effects(
-                        app,
-                        state,
-                        &endpoint_base,
-                        &json_val,
-                        &mut assistant_acc,
-                    );
-                    let _ = app.emit("heymoss://chat-stream", json_val);
-                }
-            }
-        }
-    }
-
-    append_chat_history(state, &user_text_snapshot, &assistant_acc);
-    if state.active_turn_gen.load(Ordering::SeqCst) == my_turn_gen {
-        state.kill_switch.disarm_when_idle();
-        let _ = app.emit("heymoss://orb-state", "idle");
-    }
-    Ok(())
 }
 
 #[tauri::command]
@@ -2349,6 +2078,7 @@ async fn submit_user_turn(
     state: State<'_, AppRuntimeState>,
     turn: UserTurnPayload,
     history: Vec<HistoryItem>,
+    skip_fast_shortcuts: Option<bool>,
 ) -> Result<(), String> {
     let my_turn_gen = state.active_turn_gen.fetch_add(1, Ordering::SeqCst) + 1;
     let turn_id = turn.turn_id.clone();
@@ -2358,7 +2088,16 @@ async fn submit_user_turn(
     let _ = app.emit("heymoss://orb-state", "thinking");
     let _ = app.emit("heymoss://turn-channel", &turn.input_channel);
 
-    match submit_user_turn_inner(&app, &state, turn, history, my_turn_gen).await {
+    match submit_user_turn_inner(
+        &app,
+        &state,
+        turn,
+        history,
+        skip_fast_shortcuts.unwrap_or(false),
+        my_turn_gen,
+    )
+    .await
+    {
         Ok(()) => Ok(()),
         Err(err) => {
             emit_turn_error_and_reset(&app, &state, &turn_id, my_turn_gen, &err);
@@ -2372,6 +2111,7 @@ async fn submit_user_turn_inner(
     state: &AppRuntimeState,
     mut turn: UserTurnPayload,
     history: Vec<HistoryItem>,
+    skip_fast_shortcuts: bool,
     my_turn_gen: u64,
 ) -> Result<(), String> {
     let cfg = state.config.read().map_err(|e| e.to_string())?.clone();
@@ -2464,6 +2204,9 @@ async fn submit_user_turn_inner(
 
     let endpoint = state.sidecar.get_or_spawn().await?;
     let endpoint_base = endpoint.base_url();
+    if skip_fast_shortcuts {
+        let _ = app.emit("heymoss://orb-state", "acting");
+    }
     let response = state
         .http
         .post(format!("{endpoint_base}/v1/chat/stream"))
@@ -2479,6 +2222,7 @@ async fn submit_user_turn_inner(
             "history": effective_history,
             "desktopContext": desktop_context,
             "hostBridgeUrl": host_bridge_url,
+            "skipFastShortcuts": skip_fast_shortcuts,
         }))
         .send()
         .await
@@ -2726,11 +2470,9 @@ pub fn run() {
             open_permission_settings,
             load_config,
             save_config,
-            preview_action_overlay,
             show_ambient_stage,
             resize_ambient_stage,
             hide_ambient_stage,
-            emit_ambient_voice_subtitle,
             sync_orb_window_layout,
             open_window,
             open_settings_tab,
@@ -2752,7 +2494,6 @@ pub fn run() {
             synthesize_voice,
             launch_local_app,
             resolve_tool_approval,
-            execute_guarded_tool,
             get_audit_timeline,
             clear_audit_timeline,
             pip_start,
@@ -2765,10 +2506,8 @@ pub fn run() {
             save_skill,
             delete_skill,
             replay_skill,
-            run_autonomous_agent,
             steer_autonomous_agent,
             submit_user_turn,
-            clear_chat_history,
         ])
         .run(tauri::generate_context!())
         .expect("error while running HeyMoss desktop shell");
@@ -2918,18 +2657,19 @@ mod perception_tests {
         let desktop_ctx = collect_desktop_context_and_optional_screen(&*platform, &cfg, &mut turn);
 
         let res = client
-            .post(format!("{}/v1/agent/run", endpoint.base_url()))
+            .post(format!("{}/v1/chat/stream", endpoint.base_url()))
             .header("Authorization", format!("Bearer {token}"))
             .json(&serde_json::json!({
                 "turn": turn,
                 "config": cfg,
                 "apiKey": api_key,
                 "history": [],
-                "desktopContext": desktop_ctx
+                "desktopContext": desktop_ctx,
+                "skipFastShortcuts": true
             }))
             .send()
             .await
-            .expect("sidecar /v1/agent/run request");
+            .expect("sidecar /v1/chat/stream request");
 
         let status = res.status();
         eprintln!("[E2E] HTTP status={status}");

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  CUSTOM_PROTOCOL_OPTIONS,
   PROVIDER_PRESETS,
   createBudgetPolicyForPreset,
   getProviderPreset,
@@ -26,14 +27,6 @@ interface Props {
   onComplete: (updated: HeyMossConfig) => Promise<void>;
   onSkip: () => void;
 }
-
-const CUSTOM_PROTOCOL_OPTIONS: Array<[LlmProtocol, string]> = [
-  ["anthropic", "Anthropic Messages (/v1/messages)"],
-  ["openai_compatible", "Chat Completions (/chat/completions)"],
-  ["openai_responses", "Responses (/responses)"],
-  ["google_interactions", "Google Interactions (/interactions)"],
-  ["gemini", "Gemini GenerateContent (/v1beta/models)"],
-];
 
 const FEATURED_PROVIDERS: LlmProviderId[] = [
   "deepseek",
@@ -168,7 +161,6 @@ export function OnboardingWizard({
     if (persona === "office_silent") {
       next = {
         ...next,
-        hudDisplayMode: "ambient_canvas",
         outputMode: "silent_hud",
         micTriggerMode: "toggle",
         executionMode: "virtual_stage",
@@ -177,7 +169,6 @@ export function OnboardingWizard({
     } else if (persona === "balanced") {
       next = {
         ...next,
-        hudDisplayMode: "ambient_canvas",
         outputMode: "smart_follow",
         micTriggerMode: "continuous",
         executionMode: "auto",
@@ -186,7 +177,6 @@ export function OnboardingWizard({
     } else {
       next = {
         ...next,
-        hudDisplayMode: "ambient_canvas",
         outputMode: "voice_first",
         micTriggerMode: "continuous",
         executionMode: "auto",

@@ -59,6 +59,7 @@ const ChatRequestBodySchema = z.object({
     (v) => v ?? undefined,
   ),
   hostBridgeUrl: z.string().nullish(),
+  skipFastShortcuts: z.boolean().optional(),
   history: z
     .array(
       z.object({
@@ -840,100 +841,10 @@ export async function startAuthenticatedSidecar(options: {
       return;
     }
 
-    if (req.method === "POST" && url === "/v1/agent/run") {
-      let body: z.infer<typeof ChatRequestBodySchema>;
-      try {
-        body = ChatRequestBodySchema.parse(await readJsonBody(req));
-      } catch (err) {
-        res.writeHead(400, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            error: err instanceof Error ? err.message : "Invalid agent run body",
-          }),
-        );
-        return;
-      }
-
-      const { turn, config, apiKey, desktopContext, hostBridgeUrl } = body;
-      const hostDesktopInvoker = createLoopbackHostInvoker(
-        hostBridgeUrl,
-        options.sessionToken,
-      );
-      const routeDecision = router.route(turn, config.executionMode);
-      const profile = config.modelRouting.simpleMode
-        ? config.modelRouting.defaultProfile
-        : (config.modelRouting.actionBrainProfile ??
-          config.modelRouting.defaultProfile);
-
-      res.writeHead(200, {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache",
-        Connection: "keep-alive",
-      });
-
-      writeSseEvent(res, {
-        type: "route",
-        turnId: turn.turnId,
-        target: routeDecision.target,
-        reason: routeDecision.reason,
-        providerUsed: profile.providerId,
-        modelUsed: profile.model,
-      });
-
-      const controller = new AbortController();
-      activeControllers.set(turn.turnId, controller);
-      if (activeAutonomousLoops === 0) {
-        steeringQueue.drain();
-      }
-      activeAutonomousLoops += 1;
-
-      try {
-        const mcpTools = await mcpPool.resolveToolsForTurn(
-          config.mcpServers ?? [],
-          turn.text,
-        );
-        await autonomousLoop.run({
-          turn,
-          config,
-          profile,
-          apiKey,
-          history: body.history,
-          desktopContext,
-          hostDesktopInvoker,
-          routeTarget: routeDecision.target,
-          mcpTools,
-          signal: controller.signal,
-          emit: (evt) => writeSseEvent(res, evt),
-        });
-        writeSseEvent(res, { type: "done", turnId: turn.turnId });
-      } catch (err) {
-        if (controller.signal.aborted) {
-          const reason = String(controller.signal.reason ?? "");
-          if (reason === "user_steer_abort") {
-            steeringQueue.drain();
-            writeSseEvent(res, {
-              type: "delta",
-              turnId: turn.turnId,
-              text: "已按你的指令中止当前任务。",
-            });
-          }
-          writeSseEvent(res, { type: "done", turnId: turn.turnId });
-        } else {
-          writeSseEvent(res, {
-            type: "error",
-            turnId: turn.turnId,
-            message: err instanceof Error ? err.message : String(err),
-          });
-        }
-      } finally {
-        activeAutonomousLoops = Math.max(0, activeAutonomousLoops - 1);
-        activeControllers.delete(turn.turnId);
-        res.end();
-      }
-      return;
-    }
-
-    if (req.method === "POST" && url === "/v1/chat/stream") {
+    if (
+      req.method === "POST" &&
+      (url === "/v1/chat/stream" || url === "/v1/agent/run")
+    ) {
       let body: z.infer<typeof ChatRequestBodySchema>;
       try {
         body = ChatRequestBodySchema.parse(await readJsonBody(req));
@@ -956,13 +867,19 @@ export async function startAuthenticatedSidecar(options: {
         desktopContext,
         hostBridgeUrl,
       } = body;
+      const skipFastShortcuts =
+        url === "/v1/agent/run" || body.skipFastShortcuts === true;
       const hostDesktopInvoker = createLoopbackHostInvoker(
         hostBridgeUrl,
         options.sessionToken,
       );
 
       // Tier 0 deterministic local shortcut interception (0 LLM tokens, < 20ms)
-      if (config.costPolicy.enableLocalTier0Rules && turn.attachments.length === 0) {
+      if (
+        !skipFastShortcuts &&
+        config.costPolicy.enableLocalTier0Rules &&
+        turn.attachments.length === 0
+      ) {
         const hit = tier0.match(turn.text);
         if (hit) {
           auditTimeline.record({
@@ -1014,7 +931,11 @@ export async function startAuthenticatedSidecar(options: {
       }
 
       // Deterministic Skill Cache 0-Token replay interception
-      if (turn.attachments.length === 0 && turn.text.trim().length > 0) {
+      if (
+        !skipFastShortcuts &&
+        turn.attachments.length === 0 &&
+        turn.text.trim().length > 0
+      ) {
         const matchedSkill = skillCache.match(turn.text);
         if (matchedSkill) {
           const startedMs = performance.now();
@@ -1072,6 +993,7 @@ export async function startAuthenticatedSidecar(options: {
       let decisionPlaneTarget: RouteTarget | undefined;
       const effectiveExecMode = turn.overrideExecutionMode ?? config.executionMode;
       if (
+        !skipFastShortcuts &&
         effectiveExecMode === "auto" &&
         config.modelRouting.decisionPlaneMode !== "disabled" &&
         decisionPlaneApiKey
@@ -1103,7 +1025,7 @@ export async function startAuthenticatedSidecar(options: {
       );
       const profile = config.modelRouting.simpleMode
         ? config.modelRouting.defaultProfile
-        : routeDecision.target === "direct_chat"
+        : !skipFastShortcuts && routeDecision.target === "direct_chat"
           ? (config.modelRouting.fastBrainProfile ??
             config.modelRouting.defaultProfile)
           : (config.modelRouting.actionBrainProfile ??
@@ -1125,6 +1047,7 @@ export async function startAuthenticatedSidecar(options: {
       });
 
       if (
+        !skipFastShortcuts &&
         getProviderPreset(profile.providerId).requiresApiKey &&
         (!apiKey || apiKey.trim().length === 0)
       ) {

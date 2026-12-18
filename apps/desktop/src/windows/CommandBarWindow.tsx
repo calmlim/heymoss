@@ -17,7 +17,6 @@ import {
   listenTargetApp,
   loadAppConfig,
   resizeCommandBar,
-  runAutonomousAgent,
   steerAutonomousAgent,
   submitUserTurn,
   subscribeAsync,
@@ -202,16 +201,10 @@ export function CommandBarWindow(): React.ReactElement {
           const disposition = classifySteeringIntent(cleanText);
           const res = await steerAutonomousAgent(disposition, payload);
           if (res.appliedMode === "no_active_run" && disposition !== "abort") {
-            if (useAutonomous) {
-              await runAutonomousAgent(payload);
-            } else {
-              await submitUserTurn(payload, []);
-            }
+            await submitUserTurn(payload, [], useAutonomous);
           }
-        } else if (useAutonomous) {
-          await runAutonomousAgent(payload);
         } else {
-          await submitUserTurn(payload, []);
+          await submitUserTurn(payload, [], useAutonomous);
         }
       } catch {
         // Rust side emits heymoss://chat-stream error events directly to the stage/orb

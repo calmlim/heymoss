@@ -20,9 +20,6 @@ importers:
       '@heymoss/orb-engine':
         specifier: workspace:*
         version: link:../../packages/orb-engine
-      '@heymoss/security-guard':
-        specifier: workspace:*
-        version: link:../../packages/security-guard
       '@heymoss/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -57,9 +54,6 @@ importers:
       '@heymoss/drivers':
         specifier: workspace:*
         version: link:../drivers
-      '@heymoss/extensions-api':
-        specifier: workspace:*
-        version: link:../extensions-api
       '@heymoss/security-guard':
         specifier: workspace:*
         version: link:../security-guard

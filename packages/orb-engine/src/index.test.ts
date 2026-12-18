@@ -10,13 +10,13 @@ describe("@heymoss/orb-engine", () => {
       "obsidian-sprite",
       "celadon-spirit",
       "minimal-halo",
-      "aurora-fluid",
     ]);
     expect(registry.create("mist-wisp").chineseName).toBe("云墨小幽灵");
     expect(registry.create("obsidian-sprite").chineseName).toBe("黑曜灵珠");
     expect(registry.create("celadon-spirit").chineseName).toBe("青瓷琉璃灵");
-    expect(registry.create("aurora-fluid").rendererType).toBe("webgl2");
     expect(registry.create("minimal-halo").rendererType).toBe("canvas2d");
+    // Retired legacy theme id safely falls back to mist-wisp
+    expect(registry.create("aurora-fluid").id).toBe("mist-wisp");
     expect(registry.create("unknown-skin").id).toBe("mist-wisp");
   });
 });

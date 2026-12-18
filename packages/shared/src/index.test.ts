@@ -40,6 +40,16 @@ describe("@heymoss/shared schemas", () => {
     expect(SecretStorageModeSchema.parse("local_encrypted")).toBe("local_encrypted");
     expect(SecretStorageModeSchema.parse("system_keychain")).toBe("system_keychain");
     expect(() => SecretStorageModeSchema.parse("plaintext")).toThrow();
+
+    // Backward compatibility: legacy retired keys in older config.json files are safely stripped
+    const legacyParsed = HeyMossConfigSchema.parse({
+      ...cfg,
+      hudDisplayMode: "compact_bubble",
+      ambientSpeakByDefault: true,
+    });
+    expect(legacyParsed.outputMode).toBe("smart_follow");
+    expect("hudDisplayMode" in legacyParsed).toBe(false);
+    expect("ambientSpeakByDefault" in legacyParsed).toBe(false);
   });
 
   it("includes domestic, global, and key-free local Ollama provider presets", () => {

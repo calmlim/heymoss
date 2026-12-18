@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createDefaultOrbRegistry } from "@heymoss/orb-engine";
 import {
+  CUSTOM_PROTOCOL_OPTIONS,
   PROVIDER_PRESETS,
   createBudgetPolicyForPreset,
   createDefaultConfig,
@@ -12,7 +13,6 @@ import {
   type ExecutionMode,
   type HeyMossConfig,
   type HeyMossSkill,
-  type HudDisplayMode,
   type LlmProtocol,
   type LlmProviderId,
   type McpServerConfig,
@@ -70,14 +70,6 @@ type SettingsTab =
   | "voice"
   | "automation"
   | "security";
-
-const CUSTOM_PROTOCOL_OPTIONS: Array<[LlmProtocol, string]> = [
-  ["anthropic", "Anthropic Messages (/v1/messages)"],
-  ["openai_compatible", "Chat Completions (/chat/completions)"],
-  ["openai_responses", "Responses (/responses)"],
-  ["google_interactions", "Google Interactions (/interactions)"],
-  ["gemini", "Gemini GenerateContent (/v1beta/models)"],
-];
 
 const PRIMARY_COMPANION_FORMS = [
   "mist-wisp",
@@ -1153,34 +1145,6 @@ export function SettingsWindow(): React.ReactElement {
                                 voiceCapsulePlacement: pos,
                               },
                             },
-                            label,
-                          )
-                        }
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="control-row">
-                  <span className="control-title">
-                    {msg.companion.hudDisplayMode}
-                  </span>
-                  <div className="segmented-control">
-                    {(
-                      [
-                        ["ambient_canvas", msg.companion.hudAmbientCanvas],
-                        ["compact_bubble", msg.companion.hudCompactBubble],
-                      ] as Array<[HudDisplayMode, string]>
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={`seg-btn ${(config.hudDisplayMode ?? "ambient_canvas") === mode ? "active" : ""}`}
-                        onClick={() =>
-                          void persistConfig(
-                            { ...latestConfigRef.current, hudDisplayMode: mode },
                             label,
                           )
                         }

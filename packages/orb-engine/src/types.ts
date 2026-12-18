@@ -32,9 +32,7 @@ export class OrbThemeRegistry {
 
   create(id: string): OrbThemePlugin {
     const factory =
-      this.plugins.get(id) ??
-      this.plugins.get("mist-wisp") ??
-      this.plugins.get("aurora-fluid");
+      this.plugins.get(id) ?? this.plugins.get("mist-wisp");
     if (!factory) {
       throw new Error(`Orb theme plugin not found: ${id}`);
     }

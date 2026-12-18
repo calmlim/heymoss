@@ -24,6 +24,14 @@ export const LlmProtocolSchema = z.enum([
 ]);
 export type LlmProtocol = z.infer<typeof LlmProtocolSchema>;
 
+export const CUSTOM_PROTOCOL_OPTIONS: ReadonlyArray<readonly [LlmProtocol, string]> = [
+  ["anthropic", "Anthropic Messages (/v1/messages)"],
+  ["openai_compatible", "Chat Completions (/chat/completions)"],
+  ["openai_responses", "Responses (/responses)"],
+  ["google_interactions", "Google Interactions (/interactions)"],
+  ["gemini", "Gemini GenerateContent (/v1beta/models)"],
+];
+
 export interface ProviderPreset {
   id: LlmProviderId;
   name: string;

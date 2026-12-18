@@ -53,14 +53,6 @@ export const StopSquareIcon = ({ size = 15, className }: IconProps) => (
   </svg>
 );
 
-export const HomeOverviewIcon = ({ size = 15, className }: IconProps) => (
-  <svg {...baseProps(size, className)}>
-    <path d="M3 10.5 12 3l9 7.5" />
-    <path d="M5.5 9.5V20h13V9.5" />
-    <path d="M9.5 20v-6h5v6" />
-  </svg>
-);
-
 export const SparkleOrbIcon = ({ size = 15, className }: IconProps) => (
   <svg {...baseProps(size, className)}>
     <circle cx="12" cy="12" r="7.5" />
@@ -98,13 +90,6 @@ export const ShieldAuditIcon = ({ size = 15, className }: IconProps) => (
   <svg {...baseProps(size, className)}>
     <path d="M12 3 4.5 6.2v5.4c0 4.6 3.1 8.5 7.5 9.9 4.4-1.4 7.5-5.3 7.5-9.9V6.2L12 3Z" />
     <path d="m9 12 2 2 4-4" />
-  </svg>
-);
-
-export const SearchIcon = ({ size = 15, className }: IconProps) => (
-  <svg {...baseProps(size, className)}>
-    <circle cx="11" cy="11" r="7" />
-    <path d="m20 20-3.8-3.8" />
   </svg>
 );
 

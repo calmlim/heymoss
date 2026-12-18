@@ -14,7 +14,6 @@
   },
   "dependencies": {
     "@heymoss/drivers": "workspace:*",
-    "@heymoss/extensions-api": "workspace:*",
     "@heymoss/security-guard": "workspace:*",
     "@heymoss/shared": "workspace:*",
     "zod": "^3.25.76"
