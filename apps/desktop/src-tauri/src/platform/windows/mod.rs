@@ -5,6 +5,8 @@ mod capture;
 #[allow(dead_code)]
 mod helpers;
 #[cfg(target_os = "windows")]
+mod perception_worker;
+#[cfg(target_os = "windows")]
 mod speech;
 
 #[cfg(target_os = "windows")]
@@ -52,8 +54,7 @@ use super::traits::{
 use helpers::{
     compute_scaled_capture_dimensions, compute_scaled_thumbnail_dimensions,
     encode_powershell_utf16le_base64, f32_pcm_to_i16_le_bytes, parse_live_speech_line,
-    parse_win_capture_payload, parse_win_uia_payload, win32_physical_rect_to_display_bounds,
-    WinSpeechStreamEvent, WinSpeechTranscriptAccumulator,
+    win32_physical_rect_to_display_bounds, WinSpeechStreamEvent, WinSpeechTranscriptAccumulator,
 };
 
 #[cfg(target_os = "windows")]
@@ -364,8 +365,13 @@ unsafe extern "system" fn find_focus_hwnd_cb(
 }
 
 #[cfg(target_os = "windows")]
+const MIC_PERMISSION_CACHE_TTL: Duration = Duration::from_secs(30);
+
+#[cfg(target_os = "windows")]
 pub struct WindowsPlatform {
     last_external: RwLock<Option<ExternalWindowRef>>,
+    perception_worker: perception_worker::WindowsPerceptionWorkerClient,
+    mic_perm_cache: Mutex<Option<(Instant, bool)>>,
 }
 
 #[cfg(target_os = "windows")]
@@ -373,7 +379,26 @@ impl WindowsPlatform {
     pub fn new() -> Self {
         Self {
             last_external: RwLock::new(None),
+            perception_worker: perception_worker::WindowsPerceptionWorkerClient::new(),
+            mic_perm_cache: Mutex::new(None),
         }
+    }
+
+    fn cached_mic_permission(&self, force_refresh: bool) -> bool {
+        if !force_refresh {
+            if let Ok(guard) = self.mic_perm_cache.lock() {
+                if let Some((checked_at, granted)) = *guard {
+                    if checked_at.elapsed() < MIC_PERMISSION_CACHE_TTL {
+                        return granted;
+                    }
+                }
+            }
+        }
+        let granted = check_windows_mic_permission();
+        if let Ok(mut guard) = self.mic_perm_cache.lock() {
+            *guard = Some((Instant::now(), granted));
+        }
+        granted
     }
 }
 
@@ -485,14 +510,14 @@ fn check_windows_mic_permission() -> bool {
 impl PermissionManager for WindowsPlatform {
     fn check_permissions(&self) -> PermissionStatus {
         PermissionStatus {
-            microphone: check_windows_mic_permission(),
+            microphone: self.cached_mic_permission(false),
             screen_recording: true,
             accessibility: true,
         }
     }
 
     fn detailed_permissions(&self) -> Vec<SystemPermissionCheck> {
-        let mic_ok = check_windows_mic_permission();
+        let mic_ok = self.cached_mic_permission(true);
         vec![
             SystemPermissionCheck {
                 id: "microphone".into(),
@@ -1468,5 +1493,82 @@ mod win_live_tests {
                 assert!((0.0..=1.0).contains(&node.bounds.ny));
             }
         }
+    }
+
+    #[test]
+    fn windows_persistent_worker_warm_perception_is_fast_and_valid() {
+        let plat = WindowsPlatform::new();
+
+        // Warm up worker once via backdrop sampling
+        let cold_started = Instant::now();
+        let _ = plat.sample_region_backdrop_tone((0.25, 0.36, 0.75, 0.64));
+        let cold_ms = cold_started.elapsed().as_millis();
+
+        // Warm backdrop
+        let t_bg = Instant::now();
+        let tone = plat.sample_region_backdrop_tone((0.25, 0.36, 0.75, 0.64));
+        let bg_ms = t_bg.elapsed().as_millis();
+        assert!(matches!(
+            tone,
+            crate::platform::traits::BackdropTone::Light
+                | crate::platform::traits::BackdropTone::Dark
+                | crate::platform::traits::BackdropTone::Mixed
+        ));
+
+        // Warm screen capture
+        let t_cap = Instant::now();
+        let frame = plat
+            .capture_display_screen(1280, Some("main"))
+            .expect("warm capture_display_screen should succeed");
+        let cap_ms = t_cap.elapsed().as_millis();
+        assert_eq!(frame.mime_type, "image/jpeg");
+        assert!(!frame.base64_data.is_empty());
+        assert!(frame.width <= 1280 && frame.height <= 1280);
+
+        // Warm in-memory WinRT OCR
+        let t_ocr = Instant::now();
+        let ocr = plat
+            .ocr_display_screen("zh-CN", Some("main"))
+            .expect("warm ocr_display_screen should succeed");
+        let ocr_ms = t_ocr.elapsed().as_millis();
+        assert_eq!(ocr.engine, "windows_media_ocr");
+
+        // Warm UIA
+        let mut uia_ms = 0u128;
+        let visible = plat
+            .list_visible_windows(6)
+            .expect("list_visible_windows should succeed");
+        if let Some(first) = visible.first() {
+            let target = ExternalWindowRef {
+                app_id: first.app_id.clone(),
+                app_name: first.app_name.clone(),
+                window_title: first.window_title.clone(),
+                pid: first.pid.unwrap_or(0),
+            };
+            let t_uia = Instant::now();
+            let tree = plat
+                .get_window_ui_tree(&target, 8)
+                .expect("warm get_window_ui_tree should succeed");
+            uia_ms = t_uia.elapsed().as_millis();
+            assert!(!tree.display_id.is_empty());
+        }
+
+        eprintln!(
+            "[BENCH] Windows persistent worker: cold_start={}ms | warm_backdrop={}ms | warm_capture={}ms | warm_ocr={}ms ({} blocks) | warm_uia={}ms",
+            cold_ms,
+            bg_ms,
+            cap_ms,
+            ocr_ms,
+            ocr.blocks.len(),
+            uia_ms
+        );
+        assert!(
+            cap_ms < 1500,
+            "warm screen capture took too long: {cap_ms}ms"
+        );
+        assert!(
+            bg_ms < 1000,
+            "warm backdrop sampling took too long: {bg_ms}ms"
+        );
     }
 }

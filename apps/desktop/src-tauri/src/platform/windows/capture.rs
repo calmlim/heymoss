@@ -1,5 +1,8 @@
 use base64::Engine as _;
 
+use super::perception_worker::{
+    WorkerBackdropResponse, WorkerCaptureResponse, WorkerOcrResponse, WorkerRequest,
+};
 use super::*;
 
 impl ScreenPerceptionProvider for WindowsPlatform {
@@ -83,91 +86,39 @@ impl ScreenPerceptionProvider for WindowsPlatform {
         let src_h = disp.phys_h.max(1) as u32;
         let (dst_w, dst_h) = compute_scaled_capture_dimensions(src_w, src_h, max_dimension_px);
 
-        let script = r#"
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Drawing
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class HeyMossDpiCap {
-    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-    public static void Enable() {
-        try { if (SetProcessDpiAwarenessContext((IntPtr)(-4))) return; } catch {}
-        try { SetProcessDPIAware(); } catch {}
-    }
-}
-'@
-[HeyMossDpiCap]::Enable()
-$ox = [int]$env:HEYMOSS_CAP_X
-$oy = [int]$env:HEYMOSS_CAP_Y
-$sw = [Math]::Max(1, [int]$env:HEYMOSS_CAP_SW)
-$sh = [Math]::Max(1, [int]$env:HEYMOSS_CAP_SH)
-$dw = [Math]::Max(1, [int]$env:HEYMOSS_CAP_DW)
-$dh = [Math]::Max(1, [int]$env:HEYMOSS_CAP_DH)
-$src = New-Object System.Drawing.Bitmap($sw, $sh)
-$g = [System.Drawing.Graphics]::FromImage($src)
-$g.CopyFromScreen((New-Object System.Drawing.Point($ox, $oy)), [System.Drawing.Point]::Empty, (New-Object System.Drawing.Size($sw, $sh)))
-$g.Dispose()
-$target = $src
-if ($dw -ne $sw -or $dh -ne $sh) {
-  $resized = New-Object System.Drawing.Bitmap($dw, $dh)
-  $rg = [System.Drawing.Graphics]::FromImage($resized)
-  $rg.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-  $rg.DrawImage($src, 0, 0, $dw, $dh)
-  $rg.Dispose()
-  $src.Dispose()
-  $target = $resized
-}
-$ms = New-Object System.IO.MemoryStream
-$codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
-if ($codec) {
-  $enc = New-Object System.Drawing.Imaging.EncoderParameters(1)
-  $enc.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]78)
-  $target.Save($ms, $codec, $enc)
-  $enc.Dispose()
-} else {
-  $target.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-}
-$b64 = [Convert]::ToBase64String($ms.ToArray())
-$ms.Dispose()
-$target.Dispose()
-[Console]::Out.Write((@{ base64 = $b64; width = $dw; height = $dh } | ConvertTo-Json -Compress))
-"#;
-        let encoded = encode_powershell_utf16le_base64(script);
-
-        let out = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-InputFormat",
-                "None",
-                "-WindowStyle",
-                "Hidden",
-                "-EncodedCommand",
-                &encoded,
-            ])
-            .env("HEYMOSS_CAP_X", disp.phys_x.to_string())
-            .env("HEYMOSS_CAP_Y", disp.phys_y.to_string())
-            .env("HEYMOSS_CAP_SW", src_w.to_string())
-            .env("HEYMOSS_CAP_SH", src_h.to_string())
-            .env("HEYMOSS_CAP_DW", dst_w.to_string())
-            .env("HEYMOSS_CAP_DH", dst_h.to_string())
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| {
-                PlatformError::Internal(format!("Windows screen capture invocation failed: {e}"))
+        let raw = self
+            .perception_worker
+            .request_json(&WorkerRequest::Capture {
+                ox: disp.phys_x,
+                oy: disp.phys_y,
+                sw: src_w as i32,
+                sh: src_h as i32,
+                dw: dst_w as i32,
+                dh: dst_h as i32,
             })?;
 
-        if !out.status.success() {
+        let parsed: WorkerCaptureResponse = serde_json::from_str(&raw).map_err(|e| {
+            PlatformError::Internal(format!("invalid Windows capture worker payload: {e}"))
+        })?;
+        if !parsed.ok {
             return Err(PlatformError::Internal(format!(
                 "Windows native screen capture error: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
+                parsed.error.unwrap_or_else(|| "unknown error".into())
             )));
         }
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        parse_win_capture_payload(&stdout, disp.display_id)
+        if parsed.base64.trim().is_empty() {
+            return Err(PlatformError::Internal(
+                "Windows native screen capture returned empty image".into(),
+            ));
+        }
+
+        Ok(CapturedScreenFrame {
+            mime_type: "image/jpeg".into(),
+            base64_data: parsed.base64,
+            width: parsed.width.max(1),
+            height: parsed.height.max(1),
+            display_id: disp.display_id,
+        })
     }
 
     fn sample_region_backdrop_tone(
@@ -181,71 +132,27 @@ $target.Dispose()
         let src_h = disp.phys_h.max(1) as u32;
         let (dst_w, dst_h) = compute_scaled_thumbnail_dimensions(src_w, src_h, 96);
 
-        let script = r#"
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class HeyMossDpiBackdrop {
-    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-    public static void Enable() {
-        try { if (SetProcessDpiAwarenessContext((IntPtr)(-4))) return; } catch {}
-        try { SetProcessDPIAware(); } catch {}
-    }
-}
-'@
-[HeyMossDpiBackdrop]::Enable()
-$ox = [int]$env:HEYMOSS_CAP_X
-$oy = [int]$env:HEYMOSS_CAP_Y
-$sw = [Math]::Max(1, [int]$env:HEYMOSS_CAP_SW)
-$sh = [Math]::Max(1, [int]$env:HEYMOSS_CAP_SH)
-$dw = [Math]::Max(1, [int]$env:HEYMOSS_CAP_DW)
-$dh = [Math]::Max(1, [int]$env:HEYMOSS_CAP_DH)
-$src = New-Object System.Drawing.Bitmap($sw, $sh)
-$g = [System.Drawing.Graphics]::FromImage($src)
-$g.CopyFromScreen((New-Object System.Drawing.Point($ox, $oy)), [System.Drawing.Point]::Empty, (New-Object System.Drawing.Size($sw, $sh)))
-$g.Dispose()
-$tiny = New-Object System.Drawing.Bitmap($dw, $dh)
-$tg = [System.Drawing.Graphics]::FromImage($tiny)
-$tg.DrawImage($src, 0, 0, $dw, $dh)
-$tg.Dispose()
-$src.Dispose()
-$ms = New-Object System.IO.MemoryStream
-$tiny.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-$tiny.Dispose()
-[Console]::Out.Write([Convert]::ToBase64String($ms.ToArray()))
-$ms.Dispose()
-"#;
-        let encoded = encode_powershell_utf16le_base64(script);
-        let Ok(out) = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-InputFormat",
-                "None",
-                "-WindowStyle",
-                "Hidden",
-                "-EncodedCommand",
-                &encoded,
-            ])
-            .env("HEYMOSS_CAP_X", disp.phys_x.to_string())
-            .env("HEYMOSS_CAP_Y", disp.phys_y.to_string())
-            .env("HEYMOSS_CAP_SW", src_w.to_string())
-            .env("HEYMOSS_CAP_SH", src_h.to_string())
-            .env("HEYMOSS_CAP_DW", dst_w.to_string())
-            .env("HEYMOSS_CAP_DH", dst_h.to_string())
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
+        let Ok(raw) = self
+            .perception_worker
+            .request_json(&WorkerRequest::Backdrop {
+                ox: disp.phys_x,
+                oy: disp.phys_y,
+                sw: src_w as i32,
+                sh: src_h as i32,
+                dw: dst_w as i32,
+                dh: dst_h as i32,
+            })
         else {
             return BackdropTone::Mixed;
         };
-        if !out.status.success() {
+        let Ok(parsed) = serde_json::from_str::<WorkerBackdropResponse>(&raw) else {
+            return BackdropTone::Mixed;
+        };
+        if !parsed.ok || parsed.base64.trim().is_empty() {
             return BackdropTone::Mixed;
         }
-        let b64 = String::from_utf8_lossy(&out.stdout);
-        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64.trim()) else {
+        let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(parsed.base64.trim())
+        else {
             return BackdropTone::Mixed;
         };
         classify_png_backdrop_tone(&bytes, roi)
@@ -268,116 +175,26 @@ $ms.Dispose()
             .unwrap_or_else(|| self.resolve_display_for_target(None));
         let disp = win32_resolve_display_geom(&target_did);
 
-        let script = r#"
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class HeyMossDpiOcr {
-    [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
-    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-    public static void Enable() {
-        try { if (SetProcessDpiAwarenessContext((IntPtr)(-4))) return; } catch {}
-        try { SetProcessDPIAware(); } catch {}
-    }
-}
-'@
-[HeyMossDpiOcr]::Enable()
-$ox = [int]$env:HEYMOSS_OCR_X
-$oy = [int]$env:HEYMOSS_OCR_Y
-$ow = [Math]::Max(1, [int]$env:HEYMOSS_OCR_W)
-$oh = [Math]::Max(1, [int]$env:HEYMOSS_OCR_H)
-$bmp = New-Object System.Drawing.Bitmap($ow, $oh)
-$g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.CopyFromScreen((New-Object System.Drawing.Point($ox, $oy)), [System.Drawing.Point]::Empty, (New-Object System.Drawing.Size($ow, $oh)))
-$tmp = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "heymoss-win-ocr-" + [guid]::NewGuid().ToString("N") + ".png")
-$bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
-$g.Dispose(); $bmp.Dispose()
-$stream = $null
-$sbmp = $null
-try {
-  Add-Type -AssemblyName System.Runtime.WindowsRuntime
-  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-  function AwaitOp($op, $resType) {
-    $t = $asTaskGeneric.MakeGenericMethod($resType).Invoke($null, @($op))
-    $t.Wait(-1) | Out-Null
-    return $t.Result
-  }
-  $file = AwaitOp ([Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]::GetFileFromPathAsync($tmp)) ([Windows.Storage.StorageFile])
-  $stream = AwaitOp ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-  $dec = AwaitOp ([Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-  $sbmp = AwaitOp ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-  $ocr = [Windows.Media.Ocr.OcrEngine, Windows.Media.Ocr, ContentType=WindowsRuntime]::TryCreateFromUserProfileLanguages()
-  if ($null -eq $ocr) {
-    throw 'NO_WINDOWS_OCR_LANGUAGE_PACK'
-  }
-  $res = AwaitOp ($ocr.RecognizeAsync($sbmp)) ([Windows.Media.Ocr.OcrResult])
-  $items = @()
-  foreach ($line in $res.Lines) {
-    $w0 = $line.Words | Select-Object -First 1
-    $w1 = $line.Words | Select-Object -Last 1
-    if ($w0 -and $w1) {
-      $cx = (($w0.BoundingRect.X + $w1.BoundingRect.X + $w1.BoundingRect.Width) / 2.0) / [Math]::Max(1, $ow)
-      $cy = ($w0.BoundingRect.Y + $w0.BoundingRect.Height / 2.0) / [Math]::Max(1, $oh)
-      $items += @{ text = $line.Text; confidence = 0.9; nx = [Math]::Round($cx, 4); ny = [Math]::Round($cy, 4) }
-    }
-  }
-  [Console]::Out.Write(($items | Select-Object -First 140 | ConvertTo-Json -Compress))
-} finally {
-  if ($sbmp) { try { $sbmp.Dispose() } catch {} }
-  if ($stream) { try { $stream.Dispose() } catch {} }
-  Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
-}
-"#;
-        let encoded = encode_powershell_utf16le_base64(script);
+        let raw = self.perception_worker.request_json(&WorkerRequest::Ocr {
+            ox: disp.phys_x,
+            oy: disp.phys_y,
+            sw: disp.phys_w.max(1),
+            sh: disp.phys_h.max(1),
+        })?;
 
-        let out = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-InputFormat",
-                "None",
-                "-WindowStyle",
-                "Hidden",
-                "-EncodedCommand",
-                &encoded,
-            ])
-            .env("HEYMOSS_OCR_X", disp.phys_x.to_string())
-            .env("HEYMOSS_OCR_Y", disp.phys_y.to_string())
-            .env("HEYMOSS_OCR_W", disp.phys_w.max(1).to_string())
-            .env("HEYMOSS_OCR_H", disp.phys_h.max(1).to_string())
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| PlatformError::Internal(format!("Windows OCR invocation failed: {e}")))?;
-        if !out.status.success() {
+        let parsed: WorkerOcrResponse = serde_json::from_str(&raw).map_err(|e| {
+            PlatformError::Internal(format!("invalid Windows OCR worker payload: {e}"))
+        })?;
+        if !parsed.ok {
             return Err(PlatformError::Internal(format!(
                 "Windows native OCR error: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
+                parsed.error.unwrap_or_else(|| "unknown error".into())
             )));
         }
-        #[derive(serde::Deserialize)]
-        struct WinOcrRow {
-            text: String,
-            confidence: f32,
-            nx: f64,
-            ny: f64,
-        }
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        let trimmed = stdout.trim();
-        let rows: Vec<WinOcrRow> = if trimmed.is_empty() || trimmed == "null" {
-            Vec::new()
-        } else if trimmed.starts_with('[') {
-            serde_json::from_str(trimmed).unwrap_or_default()
-        } else {
-            serde_json::from_str::<WinOcrRow>(trimmed)
-                .map(|r| vec![r])
-                .unwrap_or_default()
-        };
+
         Ok(OcrScreenResult {
-            blocks: rows
+            blocks: parsed
+                .blocks
                 .into_iter()
                 .map(|r| OcrTextBlock {
                     text: r.text,
