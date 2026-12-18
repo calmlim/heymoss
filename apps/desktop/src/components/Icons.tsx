@@ -61,6 +61,14 @@ export const HomeOverviewIcon = ({ size = 15, className }: IconProps) => (
   </svg>
 );
 
+export const SparkleOrbIcon = ({ size = 15, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <circle cx="12" cy="12" r="7.5" />
+    <path d="M9.8 10.2v2.6" strokeWidth={2} />
+    <path d="M14.2 10.2v2.6" strokeWidth={2} />
+  </svg>
+);
+
 export const RouterGridIcon = ({ size = 15, className }: IconProps) => (
   <svg {...baseProps(size, className)}>
     <rect x="3.5" y="3.5" width="7" height="7" rx="1.6" />

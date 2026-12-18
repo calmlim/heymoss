@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createDefaultOrbRegistry } from "@heymoss/orb-engine";
 import {
   PROVIDER_PRESETS,
@@ -9,17 +9,15 @@ import {
   type AppLanguage,
   type AuditEntry,
   type CostPreset,
-  type DecisionPlaneMode,
   type ExecutionMode,
+  type HeyMossConfig,
+  type HeyMossSkill,
   type HudDisplayMode,
   type LlmProtocol,
   type LlmProviderId,
   type McpServerConfig,
   type MicTriggerMode,
-  type HeyMossConfig,
-  type HeyMossSkill,
   type OrbClickAction,
-  type OrbState,
   type OutputMode,
   type SecretStorageMode,
   type SttMode,
@@ -28,12 +26,13 @@ import {
 import { CompanionCanvas } from "../components/CompanionCanvas";
 import {
   BrandWispMark,
-  HomeOverviewIcon,
+  CloseIcon,
   LockIcon,
   PipIcon,
   PuzzleSkillsIcon,
   RouterGridIcon,
   ShieldAuditIcon,
+  SparkleOrbIcon,
   VoiceWaveIcon,
 } from "../components/Icons";
 import { getMessages, resolveLocale } from "../i18n";
@@ -43,18 +42,17 @@ import {
   clearAuditTimeline,
   deleteProviderSecret,
   deleteSkill,
-  executeGuardedTool,
   fetchProviderModels,
   getAuditTimeline,
   getRuntimeBootstrap,
   getSystemPermissions,
+  isTauriRuntime,
   listConfiguredProviders,
   listSkills,
   listenSettingsTab,
   loadAppConfig,
   openDesktopWindow,
   openPermissionSettings,
-  previewActionOverlay,
   replaySkill,
   saveAppConfig,
   saveProviderSecret,
@@ -67,11 +65,10 @@ import {
 } from "../bridge";
 
 type SettingsTab =
-  | "overview"
   | "models"
-  | "execution"
-  | "companion"
-  | "mcp_skills"
+  | "appearance"
+  | "voice"
+  | "automation"
   | "security";
 
 const CUSTOM_PROTOCOL_OPTIONS: Array<[LlmProtocol, string]> = [
@@ -89,21 +86,49 @@ const PRIMARY_COMPANION_FORMS = [
   "minimal-halo",
 ] as const;
 
-const PREVIEW_MOOD_IDS: OrbState[] = [
-  "idle",
-  "listening",
-  "thinking",
-  "acting",
-  "waiting_approval",
-  "privacy_locked",
+const STT_LANGUAGE_OPTIONS: Array<[string, string]> = [
+  ["zh-CN", "中文 (zh-CN)"],
+  ["en-US", "English (en-US)"],
+  ["ja-JP", "日本語 (ja-JP)"],
 ];
+
+function mapExternalSettingsTab(raw: string | null | undefined): SettingsTab {
+  switch (raw) {
+    case "models":
+      return "models";
+    case "appearance":
+    case "overview":
+    case "companion":
+      return "appearance";
+    case "voice":
+      return "voice";
+    case "automation":
+    case "execution":
+    case "mcp_skills":
+      return "automation";
+    case "security":
+      return "security";
+    default:
+      return "models";
+  }
+}
+
+function resolveInitialTab(): SettingsTab {
+  if (!isTauriRuntime() && typeof window !== "undefined") {
+    const param = new URLSearchParams(window.location.search).get("tab");
+    if (param) return mapExternalSettingsTab(param);
+  }
+  return "models";
+}
 
 export function SettingsWindow(): React.ReactElement {
   const registry = useMemo(() => createDefaultOrbRegistry(), []);
   const themes = useMemo(() => registry.list(), [registry]);
 
-  const [tab, setTab] = useState<SettingsTab>("models");
-  const [config, setConfig] = useState<HeyMossConfig>(() => createDefaultConfig());
+  const [tab, setTab] = useState<SettingsTab>(() => resolveInitialTab());
+  const [config, setConfig] = useState<HeyMossConfig>(() =>
+    createDefaultConfig(),
+  );
   const [bootstrap, setBootstrap] = useState<RuntimeBootstrapInfo | null>(null);
   const [systemPermissions, setSystemPermissions] = useState<
     SystemPermissionCheck[]
@@ -121,7 +146,6 @@ export function SettingsWindow(): React.ReactElement {
   const [modelListResult, setModelListResult] =
     useState<ModelListResponse | null>(null);
   const [modelFilter, setModelFilter] = useState("");
-  const [previewMood, setPreviewMood] = useState<OrbState>("idle");
   const [newBlacklistApp, setNewBlacklistApp] = useState("");
   const [mcpName, setMcpName] = useState("");
   const [mcpCommand, setMcpCommand] = useState("npx");
@@ -133,42 +157,102 @@ export function SettingsWindow(): React.ReactElement {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const previewPlayer = useMemo(() => new StreamingSpeechPlayer(), []);
 
+  const bannerTimerRef = useRef<number | null>(null);
+  const saveDebounceRef = useRef<number | null>(null);
+  const latestConfigRef = useRef<HeyMossConfig>(config);
+  latestConfigRef.current = config;
+
   const locale = resolveLocale(config.language);
   const msg = useMemo(() => getMessages(config.language), [config.language]);
 
-  const refreshAuditAndSkills = async () => {
+  const showToast = useCallback((text: string, durationMs = 2500) => {
+    if (bannerTimerRef.current !== null) {
+      window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+    setStatusBanner(text);
+    if (text) {
+      bannerTimerRef.current = window.setTimeout(() => {
+        bannerTimerRef.current = null;
+        setStatusBanner("");
+      }, durationMs);
+    }
+  }, []);
+
+  const flushDebouncedSave = useCallback(async () => {
+    if (saveDebounceRef.current !== null) {
+      window.clearTimeout(saveDebounceRef.current);
+      saveDebounceRef.current = null;
+      await saveAppConfig(latestConfigRef.current);
+    }
+  }, []);
+
+  const persistConfig = useCallback(
+    async (next: HeyMossConfig, toast?: string) => {
+      if (saveDebounceRef.current !== null) {
+        window.clearTimeout(saveDebounceRef.current);
+        saveDebounceRef.current = null;
+      }
+      latestConfigRef.current = next;
+      setConfig(next);
+      await saveAppConfig(next);
+      if (toast) showToast(toast);
+    },
+    [showToast],
+  );
+
+  // Debounced text-input persistence to avoid disk writes on every keystroke
+  const updateConfigDebounced = useCallback((next: HeyMossConfig) => {
+    latestConfigRef.current = next;
+    setConfig(next);
+    if (saveDebounceRef.current !== null) {
+      window.clearTimeout(saveDebounceRef.current);
+    }
+    saveDebounceRef.current = window.setTimeout(() => {
+      saveDebounceRef.current = null;
+      void saveAppConfig(latestConfigRef.current);
+    }, 420);
+  }, []);
+
+  const refreshAuditAndSkills = useCallback(async () => {
     const [entries, savedSkills] = await Promise.all([
       getAuditTimeline(),
       listSkills(),
     ]);
     setAuditEntries(entries);
     setSkills(savedSkills);
-  };
+  }, []);
 
-  const refreshPermissions = async (announce = false) => {
-    const [boot, perms] = await Promise.all([
-      getRuntimeBootstrap().catch(() => null),
-      getSystemPermissions().catch(() => []),
-    ]);
-    if (boot) setBootstrap(boot);
-    if (perms.length > 0) {
-      setSystemPermissions(perms);
-      if (announce) {
-        const missing = perms.filter((p) => p.requiresOsGrant && !p.granted).length;
-        setStatusBanner(
-          missing === 0
-            ? msg.security.allGranted
-            : msg.security.missingCount(missing),
-        );
+  const refreshPermissions = useCallback(
+    async (announce = false) => {
+      const [boot, perms] = await Promise.all([
+        getRuntimeBootstrap().catch(() => null),
+        getSystemPermissions().catch(() => []),
+      ]);
+      if (boot) setBootstrap(boot);
+      if (perms.length > 0) {
+        setSystemPermissions(perms);
+        if (announce) {
+          const missing = perms.filter(
+            (p) => p.requiresOsGrant && !p.granted,
+          ).length;
+          showToast(
+            missing === 0
+              ? msg.security.allGranted
+              : msg.security.missingCount(missing),
+          );
+        }
       }
-    }
-  };
+    },
+    [msg.security, showToast],
+  );
 
   useEffect(() => {
     void loadAppConfig()
       .then((loaded) => {
+        latestConfigRef.current = loaded;
         setConfig(loaded);
-        if (!loaded.onboardingCompleted) {
+        if (isTauriRuntime() && !loaded.onboardingCompleted) {
           setShowOnboarding(true);
         }
       })
@@ -182,33 +266,31 @@ export function SettingsWindow(): React.ReactElement {
     };
     const unlistenTab = subscribeAsync(() =>
       listenSettingsTab((targetTab) => {
-        if (
-          targetTab === "overview" ||
-          targetTab === "models" ||
-          targetTab === "execution" ||
-          targetTab === "companion" ||
-          targetTab === "mcp_skills" ||
-          targetTab === "security"
-        ) {
-          setTab(targetTab);
-        }
+        setTab(mapExternalSettingsTab(targetTab));
       }),
     );
     window.addEventListener("focus", onWindowFocus);
     return () => {
       window.removeEventListener("focus", onWindowFocus);
       unlistenTab();
+      if (bannerTimerRef.current !== null) {
+        window.clearTimeout(bannerTimerRef.current);
+      }
+      if (saveDebounceRef.current !== null) {
+        window.clearTimeout(saveDebounceRef.current);
+        void saveAppConfig(latestConfigRef.current);
+      }
     };
-  }, []);
+  }, [refreshAuditAndSkills, refreshPermissions]);
 
   useEffect(() => {
-    if (tab === "overview" || tab === "security") {
+    if (tab === "security") {
       void refreshPermissions();
     }
-    if (tab === "models" || tab === "mcp_skills" || tab === "security") {
+    if (tab === "automation" || tab === "security") {
       void refreshAuditAndSkills().catch(() => {});
     }
-  }, [tab]);
+  }, [tab, refreshAuditAndSkills, refreshPermissions]);
 
   const activePreset = getProviderPreset(
     config.modelRouting.defaultProfile.providerId,
@@ -226,8 +308,7 @@ export function SettingsWindow(): React.ReactElement {
   const activeVaultBadgeLabel = isSystemKeychain
     ? msg.models.keychainBadge
     : msg.models.localVaultBadge;
-  const activeThemeMeta =
-    themes.find((t) => t.id === config.orbThemeId) ?? themes[0];
+
   const behavior = {
     eyeTracking: config.companionBehavior?.eyeTracking ?? true,
     audioResonance: config.companionBehavior?.audioResonance ?? true,
@@ -238,11 +319,7 @@ export function SettingsWindow(): React.ReactElement {
       config.companionBehavior?.voiceCapsulePlacement ?? ("auto" as const),
   };
 
-  const persistConfig = async (next: HeyMossConfig, toast?: string) => {
-    setConfig(next);
-    await saveAppConfig(next);
-    if (toast) setStatusBanner(toast);
-  };
+  const isWindowsPlatform = bootstrap?.platformName === "windows";
 
   const handleSelectProvider = async (providerId: LlmProviderId) => {
     const preset = getProviderPreset(providerId);
@@ -252,17 +329,17 @@ export function SettingsWindow(): React.ReactElement {
     setModelFilter("");
     await persistConfig(
       {
-        ...config,
+        ...latestConfigRef.current,
         modelRouting: {
-          ...config.modelRouting,
+          ...latestConfigRef.current.modelRouting,
           defaultProfile: {
             providerId: preset.id,
             model: preset.defaultFastModel,
             baseUrl: preset.defaultBaseUrl,
             protocol:
               providerId === "custom_openai"
-                ? (config.modelRouting.defaultProfile.protocol ??
-                  "openai_compatible")
+                ? (latestConfigRef.current.modelRouting.defaultProfile
+                    .protocol ?? "openai_compatible")
                 : undefined,
           },
         },
@@ -273,31 +350,30 @@ export function SettingsWindow(): React.ReactElement {
 
   const handleSaveKey = async () => {
     if (!apiKeyDraft.trim()) return;
+    await flushDebouncedSave();
     await saveProviderSecret(activePreset.id, apiKeyDraft.trim());
     setApiKeyDraft("");
-    const list = await listConfiguredProviders();
-    setConfiguredKeys(list);
-    setStatusBanner(`${activeProviderDisplayName} · ${activeVaultSavedLabel}`);
+    setConfiguredKeys(await listConfiguredProviders());
+    showToast(`${activeProviderDisplayName} · ${activeVaultSavedLabel}`);
   };
 
   const handleDeleteKey = async () => {
     await deleteProviderSecret(activePreset.id);
-    const list = await listConfiguredProviders();
-    setConfiguredKeys(list);
-    setStatusBanner(`${activeProviderDisplayName} · ${msg.models.clear}`);
+    setConfiguredKeys(await listConfiguredProviders());
+    showToast(`${activeProviderDisplayName} · ${msg.models.clear}`);
   };
 
   const handleFetchModels = async () => {
     setFetchingModels(true);
     setModelFilter("");
     try {
+      await flushDebouncedSave();
       if (activePreset.id !== "ollama" && apiKeyDraft.trim()) {
         await saveProviderSecret(activePreset.id, apiKeyDraft.trim());
         setApiKeyDraft("");
-        const list = await listConfiguredProviders();
-        setConfiguredKeys(list);
+        setConfiguredKeys(await listConfiguredProviders());
       }
-      const profile = config.modelRouting.defaultProfile;
+      const profile = latestConfigRef.current.modelRouting.defaultProfile;
       const res = await fetchProviderModels({
         ...profile,
         model: profile.model.trim() || activePreset.defaultFastModel,
@@ -320,14 +396,13 @@ export function SettingsWindow(): React.ReactElement {
     setTesting(true);
     setTestResult(null);
     try {
-      // Auto-save unsaved API key draft into OS keychain before testing
+      await flushDebouncedSave();
       if (activePreset.id !== "ollama" && apiKeyDraft.trim()) {
         await saveProviderSecret(activePreset.id, apiKeyDraft.trim());
         setApiKeyDraft("");
-        const list = await listConfiguredProviders();
-        setConfiguredKeys(list);
+        setConfiguredKeys(await listConfiguredProviders());
       }
-      const profile = config.modelRouting.defaultProfile;
+      const profile = latestConfigRef.current.modelRouting.defaultProfile;
       const res = await testProviderConnection({
         ...profile,
         model: profile.model.trim(),
@@ -339,7 +414,7 @@ export function SettingsWindow(): React.ReactElement {
         ok: false,
         latencyMs: 0,
         providerId: activePreset.id,
-        model: config.modelRouting.defaultProfile.model,
+        model: latestConfigRef.current.modelRouting.defaultProfile.model,
         message: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -347,14 +422,28 @@ export function SettingsWindow(): React.ReactElement {
     }
   };
 
-  const handleCostPresetChange = async (preset: CostPreset) => {
+  const handleCostPresetChange = async (preset: CostPreset, label: string) => {
     await persistConfig(
       {
-        ...config,
+        ...latestConfigRef.current,
         costPolicy: createBudgetPolicyForPreset(preset),
       },
-      preset.toUpperCase(),
+      label,
     );
+  };
+
+  const handlePreviewTts = async () => {
+    await flushDebouncedSave();
+    const curVoice = latestConfigRef.current.voiceEngine;
+    if (curVoice.ttsMode === "openai_compatible" && voiceTtsKeyDraft.trim()) {
+      await saveProviderSecret("voice_tts", voiceTtsKeyDraft.trim());
+      setVoiceTtsKeyDraft("");
+      setConfiguredKeys(await listConfiguredProviders());
+    }
+    previewPlayer.setErrorHandler((errMsg) => {
+      showToast(`TTS ERR · ${errMsg.slice(0, 110)}`, 4000);
+    });
+    previewPlayer.speakImmediate(msg.companion.previewPhrase, curVoice);
   };
 
   const navItems: Array<{
@@ -362,12 +451,23 @@ export function SettingsWindow(): React.ReactElement {
     label: string;
     icon: React.ReactElement;
   }> = [
-    { id: "overview", label: msg.nav.overview, icon: <HomeOverviewIcon size={14} /> },
     { id: "models", label: msg.nav.models, icon: <RouterGridIcon size={14} /> },
-    { id: "execution", label: msg.nav.execution, icon: <PipIcon size={14} /> },
-    { id: "companion", label: msg.nav.companion, icon: <VoiceWaveIcon size={14} /> },
-    { id: "mcp_skills", label: msg.nav.mcpSkills, icon: <PuzzleSkillsIcon size={14} /> },
-    { id: "security", label: msg.nav.security, icon: <ShieldAuditIcon size={14} /> },
+    {
+      id: "appearance",
+      label: msg.nav.appearance,
+      icon: <SparkleOrbIcon size={14} />,
+    },
+    { id: "voice", label: msg.nav.voice, icon: <VoiceWaveIcon size={14} /> },
+    {
+      id: "automation",
+      label: msg.nav.automation,
+      icon: <PuzzleSkillsIcon size={14} />,
+    },
+    {
+      id: "security",
+      label: msg.nav.security,
+      icon: <ShieldAuditIcon size={14} />,
+    },
   ];
 
   const renderAuditRow = (entry: AuditEntry) => {
@@ -423,7 +523,7 @@ export function SettingsWindow(): React.ReactElement {
     try {
       await openPermissionSettings(permissionId);
     } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : String(err));
+      showToast(err instanceof Error ? err.message : String(err), 3500);
     }
   };
 
@@ -451,7 +551,10 @@ export function SettingsWindow(): React.ReactElement {
               key={item.id}
               type="button"
               className={`nav-item ${tab === item.id ? "active" : ""}`}
-              onClick={() => setTab(item.id)}
+              onClick={() => {
+                void flushDebouncedSave();
+                setTab(item.id);
+              }}
             >
               {item.icon}
               <span>{item.label}</span>
@@ -466,7 +569,7 @@ export function SettingsWindow(): React.ReactElement {
           {statusBanner && <div className="sidebar-toast">{statusBanner}</div>}
           <button
             type="button"
-            className="btn-secondary"
+            className="sidebar-link-btn"
             onClick={() => setShowOnboarding(true)}
           >
             {msg.nav.onboardingBtn}
@@ -485,125 +588,17 @@ export function SettingsWindow(): React.ReactElement {
             onSkip={() => setShowOnboarding(false)}
             onComplete={async (updated) => {
               await persistConfig(updated, "OK");
-              const list = await listConfiguredProviders();
-              setConfiguredKeys(list);
+              setConfiguredKeys(await listConfiguredProviders());
               setShowOnboarding(false);
             }}
           />
         )}
 
-        {/* 1. OVERVIEW + LANGUAGE */}
-        {tab === "overview" && (
-          <section className="panel">
-            <div className="panel-header">
-              <h2>{msg.overview.title}</h2>
-              <span className="status-pill-badge">
-                <span className="status-dot" />
-                256-bit Auth
-              </span>
-            </div>
-
-            <div className="overview-grid">
-              <div className="metric-card">
-                <span className="metric-label">{msg.overview.currentModel}</span>
-                <span className="metric-value">{activeProviderDisplayName}</span>
-                <span className="metric-sub">
-                  {config.modelRouting.defaultProfile.model}
-                </span>
-              </div>
-              <div className="metric-card">
-                <span className="metric-label">{msg.overview.companionForm}</span>
-                <span className="metric-value">
-                  {locale === "zh-CN"
-                    ? (activeThemeMeta?.chineseName ?? "云墨小幽灵")
-                    : (activeThemeMeta?.name ?? "Mist Wisp")}
-                </span>
-                <span className="metric-sub">{config.outputMode}</span>
-              </div>
-              <div className="metric-card">
-                <span className="metric-label">{msg.overview.controlMode}</span>
-                <span className="metric-value">
-                  {config.executionMode === "auto"
-                    ? msg.execution.autoTitle
-                    : config.executionMode === "host_native"
-                      ? msg.execution.hostTitle
-                      : msg.execution.virtualTitle}
-                </span>
-                <span className="metric-sub">
-                  {config.costPolicy.preset.toUpperCase()} ·{" "}
-                  {(config.costPolicy.maxTokensPerTask / 1000).toFixed(0)}k tok
-                </span>
-              </div>
-            </div>
-
-            <div className="obs-card">
-              <div className="control-list">
-                <div className="control-row">
-                  <span className="control-title">{msg.overview.language}</span>
-                  <div className="segmented-control">
-                    {langOptions.map(([langId, label]) => (
-                      <button
-                        key={langId}
-                        type="button"
-                        className={`seg-btn ${(config.language ?? "auto") === langId ? "active" : ""}`}
-                        onClick={() =>
-                          void persistConfig(
-                            { ...config, language: langId },
-                            label,
-                          )
-                        }
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {systemPermissions.map((perm) => {
-                  const meta = getPermissionMeta(perm.id);
-                  return (
-                    <div key={perm.id} className="control-row">
-                      <span className="control-title">{meta.title}</span>
-                      <div className="perm-action-group">
-                        {!perm.requiresOsGrant ? (
-                          <span className="perm-pill ok">
-                            {msg.security.osDefaultReady}
-                          </span>
-                        ) : perm.granted ? (
-                          <span className="perm-pill ok">
-                            {msg.security.granted}
-                          </span>
-                        ) : (
-                          <>
-                            <span className="perm-pill warn">
-                              {msg.security.notGranted}
-                            </span>
-                            {perm.canOpenSettings && (
-                              <button
-                                type="button"
-                                className="mini-btn"
-                                onClick={() =>
-                                  void handleOpenPermissionSettings(perm.id)
-                                }
-                              >
-                                {msg.security.openSettings}
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* 2. MODELS & ROUTER */}
+        {/* 1. MODELS */}
         {tab === "models" && (
           <section className="panel">
             <div className="panel-header">
-              <h2>{msg.models.title}</h2>
+              <h2>{msg.nav.models}</h2>
               <span className="status-pill-badge">
                 <LockIcon size={11} />
                 {activeVaultBadgeLabel}
@@ -637,12 +632,12 @@ export function SettingsWindow(): React.ReactElement {
                               ? msg.models.regionLocal
                               : msg.models.regionGlobal}
                       </span>
-                      <span className="mono">
+                      <span className="provider-auth-tag">
                         {p.id === "custom_openai"
-                          ? "CUSTOM"
+                          ? msg.models.badgeCustom
                           : p.requiresApiKey
-                            ? "BYOK"
-                            : "KEYLESS"}
+                            ? msg.models.badgeKey
+                            : msg.models.badgeKeyless}
                       </span>
                     </div>
                   </button>
@@ -663,16 +658,18 @@ export function SettingsWindow(): React.ReactElement {
                     onChange={(e) => {
                       const proto = e.target.value as LlmProtocol;
                       const label =
-                        CUSTOM_PROTOCOL_OPTIONS.find(([id]) => id === proto)?.[1] ??
-                        proto;
+                        CUSTOM_PROTOCOL_OPTIONS.find(
+                          ([id]) => id === proto,
+                        )?.[1] ?? proto;
                       setModelListResult(null);
                       void persistConfig(
                         {
-                          ...config,
+                          ...latestConfigRef.current,
                           modelRouting: {
-                            ...config.modelRouting,
+                            ...latestConfigRef.current.modelRouting,
                             defaultProfile: {
-                              ...config.modelRouting.defaultProfile,
+                              ...latestConfigRef.current.modelRouting
+                                .defaultProfile,
                               protocol: proto,
                             },
                           },
@@ -698,17 +695,19 @@ export function SettingsWindow(): React.ReactElement {
                       className="obs-input mono"
                       value={config.modelRouting.defaultProfile.model}
                       onChange={(e) =>
-                        void persistConfig({
-                          ...config,
+                        updateConfigDebounced({
+                          ...latestConfigRef.current,
                           modelRouting: {
-                            ...config.modelRouting,
+                            ...latestConfigRef.current.modelRouting,
                             defaultProfile: {
-                              ...config.modelRouting.defaultProfile,
+                              ...latestConfigRef.current.modelRouting
+                                .defaultProfile,
                               model: e.target.value,
                             },
                           },
                         })
                       }
+                      onBlur={() => void flushDebouncedSave()}
                     />
                     <button
                       type="button"
@@ -731,17 +730,19 @@ export function SettingsWindow(): React.ReactElement {
                       activePreset.defaultBaseUrl
                     }
                     onChange={(e) =>
-                      void persistConfig({
-                        ...config,
+                      updateConfigDebounced({
+                        ...latestConfigRef.current,
                         modelRouting: {
-                          ...config.modelRouting,
+                          ...latestConfigRef.current.modelRouting,
                           defaultProfile: {
-                            ...config.modelRouting.defaultProfile,
+                            ...latestConfigRef.current.modelRouting
+                              .defaultProfile,
                             baseUrl: e.target.value,
                           },
                         },
                       })
                     }
+                    onBlur={() => void flushDebouncedSave()}
                   />
                 </div>
               </div>
@@ -796,7 +797,8 @@ export function SettingsWindow(): React.ReactElement {
                         }
                         return filtered.map((modelId) => {
                           const selected =
-                            config.modelRouting.defaultProfile.model === modelId;
+                            config.modelRouting.defaultProfile.model ===
+                            modelId;
                           return (
                             <button
                               key={modelId}
@@ -805,11 +807,12 @@ export function SettingsWindow(): React.ReactElement {
                               onClick={() =>
                                 void persistConfig(
                                   {
-                                    ...config,
+                                    ...latestConfigRef.current,
                                     modelRouting: {
-                                      ...config.modelRouting,
+                                      ...latestConfigRef.current.modelRouting,
                                       defaultProfile: {
-                                        ...config.modelRouting.defaultProfile,
+                                        ...latestConfigRef.current.modelRouting
+                                          .defaultProfile,
                                         model: modelId,
                                       },
                                     },
@@ -936,41 +939,10 @@ export function SettingsWindow(): React.ReactElement {
 
               <div className="control-list">
                 <div className="control-row">
-                  <span className="control-title">{msg.models.decisionPlane}</span>
-                  <div className="segmented-control">
-                    {(
-                      [
-                        ["auto_fallback", msg.models.dpAuto],
-                        ["gemini_decisions", "Gemini D2"],
-                        ["disabled", msg.models.dpOff],
-                      ] as Array<[DecisionPlaneMode, string]>
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={`seg-btn ${config.modelRouting.decisionPlaneMode === mode ? "active" : ""}`}
-                        onClick={() =>
-                          void persistConfig(
-                            {
-                              ...config,
-                              modelRouting: {
-                                ...config.modelRouting,
-                                decisionPlaneMode: mode,
-                              },
-                            },
-                            label,
-                          )
-                        }
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="control-row">
                   <div className="control-label-col">
-                    <span className="control-title">{msg.models.tokenBudget}</span>
+                    <span className="control-title">
+                      {msg.models.tokenBudget}
+                    </span>
                     <span className="control-sub mono">
                       {config.costPolicy.maxStepsPerTask} steps ·{" "}
                       {(config.costPolicy.maxTokensPerTask / 1000).toFixed(0)}k
@@ -980,127 +952,17 @@ export function SettingsWindow(): React.ReactElement {
                   <div className="segmented-control">
                     {(
                       [
-                        ["eco", "Eco"],
-                        ["balanced", "Balanced"],
-                        ["performance", "Performance"],
+                        ["eco", msg.models.budgetEco],
+                        ["balanced", msg.models.budgetBalanced],
+                        ["performance", msg.models.budgetPerf],
                       ] as Array<[CostPreset, string]>
                     ).map(([preset, label]) => (
                       <button
                         key={preset}
                         type="button"
                         className={`seg-btn ${config.costPolicy.preset === preset ? "active" : ""}`}
-                        onClick={() => void handleCostPresetChange(preset)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="obs-card compact">
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <span className="control-title">{msg.models.recentAudit}</span>
-                <button
-                  type="button"
-                  className="mini-btn"
-                  onClick={() => setTab("security")}
-                >
-                  {msg.models.viewAll}
-                </button>
-              </div>
-              {auditEntries.length === 0 ? (
-                <div className="hint-text mono">{msg.models.noRecords}</div>
-              ) : (
-                <div className="audit-timeline">
-                  {auditEntries.slice(0, 4).map(renderAuditRow)}
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* 3. EXECUTION & PIP */}
-        {tab === "execution" && (
-          <section className="panel">
-            <div className="panel-header">
-              <h2>{msg.execution.title}</h2>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => void openDesktopWindow("pip-stage")}
-              >
-                <PipIcon size={13} />
-                {msg.execution.openPip}
-              </button>
-            </div>
-
-            <div>
-              <div className="section-heading">{msg.execution.modeSection}</div>
-              <div className="exec-mode-grid">
-                {(
-                  [
-                    ["auto", msg.execution.autoTitle, msg.execution.autoDesc],
-                    ["host_native", msg.execution.hostTitle, msg.execution.hostDesc],
-                    [
-                      "virtual_stage",
-                      msg.execution.virtualTitle,
-                      msg.execution.virtualDesc,
-                    ],
-                  ] as Array<[ExecutionMode, string, string]>
-                ).map(([mode, title, desc]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    className={`exec-mode-card ${config.executionMode === mode ? "selected" : ""}`}
-                    onClick={() =>
-                      void persistConfig(
-                        { ...config, executionMode: mode },
-                        title,
-                      )
-                    }
-                  >
-                    <span className="exec-mode-title">{title}</span>
-                    <span className="exec-mode-desc">{desc}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="obs-card">
-              <div className="control-list">
-                <div className="control-row">
-                  <div className="control-label-col">
-                    <span className="control-title">
-                      {msg.execution.orbClickTitle}
-                    </span>
-                    <span className="control-sub">
-                      {msg.execution.orbClickSub}
-                    </span>
-                  </div>
-                  <div className="segmented-control">
-                    {(
-                      [
-                        ["command_bar", msg.execution.orbClickText],
-                        ["voice", msg.execution.orbClickVoice],
-                      ] as Array<[OrbClickAction, string]>
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className={`seg-btn ${(config.orbClickAction ?? "command_bar") === id ? "active" : ""}`}
                         onClick={() =>
-                          void persistConfig(
-                            { ...config, orbClickAction: id },
-                            label,
-                          )
+                          void handleCostPresetChange(preset, label)
                         }
                       >
                         {label}
@@ -1108,118 +970,20 @@ export function SettingsWindow(): React.ReactElement {
                     ))}
                   </div>
                 </div>
-
-                <div className="control-row">
-                  <span className="control-title">{msg.execution.micTrigger}</span>
-                  <div className="segmented-control">
-                    {(
-                      [
-                        ["push_to_talk", msg.execution.ptt],
-                        ["toggle", msg.execution.toggle],
-                        ["continuous", msg.execution.continuous],
-                      ] as Array<[MicTriggerMode, string]>
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className={`seg-btn ${config.micTriggerMode === id ? "active" : ""}`}
-                        onClick={() =>
-                          void persistConfig(
-                            { ...config, micTriggerMode: id },
-                            label,
-                          )
-                        }
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="control-row">
-                  <div className="control-label-col">
-                    <span className="control-title">
-                      {msg.execution.actionOverlay}
-                    </span>
-                    <span className="control-sub">
-                      {msg.execution.actionOverlaySub}
-                    </span>
-                  </div>
-                  <div className="perm-action-group">
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      onClick={() => void previewActionOverlay()}
-                    >
-                      {msg.execution.previewOverlay}
-                    </button>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={config.showActionOverlay !== false}
-                      className={`toggle-switch ${config.showActionOverlay !== false ? "on" : ""}`}
-                      onClick={() =>
-                        void persistConfig(
-                          {
-                            ...config,
-                            showActionOverlay: !(config.showActionOverlay !== false),
-                          },
-                          msg.execution.actionOverlay,
-                        )
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div className="control-row">
-                  <span className="control-title">{msg.execution.shortcuts}</span>
-                  <div className="chip-wrap">
-                    <span className="kbd-chip">{msg.execution.scCommand}</span>
-                    <span className="kbd-chip">{msg.execution.scVoice}</span>
-                    <span className="kbd-chip">{msg.execution.scStop}</span>
-                  </div>
-                </div>
               </div>
             </div>
           </section>
         )}
 
-        {/* 4. VOICE & COMPANION */}
-        {tab === "companion" && (
+        {/* 2. APPEARANCE & FLOATING WIDGET */}
+        {tab === "appearance" && (
           <section className="panel">
             <div className="panel-header">
-              <h2>{msg.companion.title}</h2>
-              <span className="status-pill-badge">
-                <span className="status-dot cyan" />
-                3D Sprite · &lt;1% CPU
-              </span>
+              <h2>{msg.companion.appearanceTitle}</h2>
             </div>
 
             <div>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  marginBottom: 8,
-                }}
-              >
-                <span className="section-heading" style={{ marginBottom: 0 }}>
-                  {msg.companion.formSection}
-                </span>
-                <button
-                  type="button"
-                  className={`mini-btn ${config.orbThemeId === "aurora-fluid" ? "active" : ""}`}
-                  onClick={() =>
-                    void persistConfig(
-                      { ...config, orbThemeId: "aurora-fluid" },
-                      msg.companion.auroraSkin,
-                    )
-                  }
-                >
-                  {msg.companion.auroraSkin}
-                </button>
-              </div>
+              <div className="section-heading">{msg.companion.formSection}</div>
               <div className="companion-form-grid">
                 {PRIMARY_COMPANION_FORMS.map((formId) => {
                   const meta = themes.find((t) => t.id === formId);
@@ -1232,7 +996,7 @@ export function SettingsWindow(): React.ReactElement {
                       className={`companion-form-card ${selected ? "selected" : ""}`}
                       onClick={() =>
                         void persistConfig(
-                          { ...config, orbThemeId: formId },
+                          { ...latestConfigRef.current, orbThemeId: formId },
                           locale === "zh-CN" ? meta.chineseName : meta.name,
                         )
                       }
@@ -1242,6 +1006,7 @@ export function SettingsWindow(): React.ReactElement {
                         state="idle"
                         size={74}
                         eyeTracking={false}
+                        animateMode="hover"
                       />
                       <span className="companion-card-name">
                         {locale === "zh-CN" ? meta.chineseName : meta.name}
@@ -1257,6 +1022,27 @@ export function SettingsWindow(): React.ReactElement {
 
             <div className="obs-card">
               <div className="control-list">
+                <div className="control-row">
+                  <span className="control-title">{msg.overview.language}</span>
+                  <div className="segmented-control">
+                    {langOptions.map(([langId, label]) => (
+                      <button
+                        key={langId}
+                        type="button"
+                        className={`seg-btn ${(config.language ?? "auto") === langId ? "active" : ""}`}
+                        onClick={() =>
+                          void persistConfig(
+                            { ...latestConfigRef.current, language: langId },
+                            label,
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="control-row">
                   <span className="control-title">
                     {msg.companion.floatingSize}
@@ -1278,7 +1064,7 @@ export function SettingsWindow(): React.ReactElement {
                           className={`seg-btn ${Math.abs((config.orbSizePx || 76) - px) <= 6 ? "active" : ""}`}
                           onClick={() =>
                             void persistConfig(
-                              { ...config, orbSizePx: px },
+                              { ...latestConfigRef.current, orbSizePx: px },
                               `${px}px`,
                             )
                           }
@@ -1296,7 +1082,7 @@ export function SettingsWindow(): React.ReactElement {
                       value={config.orbSizePx || 76}
                       onChange={(e) =>
                         void persistConfig({
-                          ...config,
+                          ...latestConfigRef.current,
                           orbSizePx: Number(e.target.value),
                         })
                       }
@@ -1326,7 +1112,7 @@ export function SettingsWindow(): React.ReactElement {
                         onClick={() =>
                           void persistConfig(
                             {
-                              ...config,
+                              ...latestConfigRef.current,
                               companionBehavior: {
                                 ...behavior,
                                 quickDockPlacement: pos,
@@ -1361,7 +1147,7 @@ export function SettingsWindow(): React.ReactElement {
                         onClick={() =>
                           void persistConfig(
                             {
-                              ...config,
+                              ...latestConfigRef.current,
                               companionBehavior: {
                                 ...behavior,
                                 voiceCapsulePlacement: pos,
@@ -1378,47 +1164,9 @@ export function SettingsWindow(): React.ReactElement {
                 </div>
 
                 <div className="control-row">
-                  <span className="control-title">{msg.companion.eyeTracking}</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={behavior.eyeTracking}
-                    className={`obs-switch ${behavior.eyeTracking ? "on" : ""}`}
-                    onClick={() =>
-                      void persistConfig({
-                        ...config,
-                        companionBehavior: {
-                          ...behavior,
-                          eyeTracking: !behavior.eyeTracking,
-                        },
-                      })
-                    }
-                  />
-                </div>
-
-                <div className="control-row">
                   <span className="control-title">
-                    {msg.companion.audioResonance}
+                    {msg.companion.hudDisplayMode}
                   </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={behavior.audioResonance}
-                    className={`obs-switch ${behavior.audioResonance ? "on" : ""}`}
-                    onClick={() =>
-                      void persistConfig({
-                        ...config,
-                        companionBehavior: {
-                          ...behavior,
-                          audioResonance: !behavior.audioResonance,
-                        },
-                      })
-                    }
-                  />
-                </div>
-
-                <div className="control-row">
-                  <span className="control-title">{msg.companion.hudDisplayMode}</span>
                   <div className="segmented-control">
                     {(
                       [
@@ -1432,7 +1180,7 @@ export function SettingsWindow(): React.ReactElement {
                         className={`seg-btn ${(config.hudDisplayMode ?? "ambient_canvas") === mode ? "active" : ""}`}
                         onClick={() =>
                           void persistConfig(
-                            { ...config, hudDisplayMode: mode },
+                            { ...latestConfigRef.current, hudDisplayMode: mode },
                             label,
                           )
                         }
@@ -1443,52 +1191,31 @@ export function SettingsWindow(): React.ReactElement {
                   </div>
                 </div>
 
-                {(config.hudDisplayMode ?? "ambient_canvas") === "ambient_canvas" && (
-                  <div className="control-row">
-                    <span className="control-title">
-                      {msg.companion.ambientSpeakByDefault}
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={Boolean(config.ambientSpeakByDefault)}
-                      className={`obs-switch ${config.ambientSpeakByDefault ? "on" : ""}`}
-                      onClick={() =>
-                        void persistConfig({
-                          ...config,
-                          ambientSpeakByDefault: !config.ambientSpeakByDefault,
-                        })
-                      }
-                    />
-                  </div>
-                )}
-
                 <div className="control-row">
-                  <span className="control-title">{msg.companion.outputMode}</span>
-                  <div className="segmented-control">
-                    {(
-                      [
-                        ["smart_follow", msg.companion.smartFollow],
-                        ["voice_first", msg.companion.voiceFirst],
-                        ["silent_hud", msg.companion.silentHud],
-                      ] as Array<[OutputMode, string]>
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={`seg-btn ${config.outputMode === mode ? "active" : ""}`}
-                        onClick={() =>
-                          void persistConfig({ ...config, outputMode: mode }, label)
-                        }
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                  <span className="control-title">
+                    {msg.companion.eyeTracking}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={behavior.eyeTracking}
+                    className={`obs-switch ${behavior.eyeTracking ? "on" : ""}`}
+                    onClick={() =>
+                      void persistConfig({
+                        ...latestConfigRef.current,
+                        companionBehavior: {
+                          ...behavior,
+                          eyeTracking: !behavior.eyeTracking,
+                        },
+                      })
+                    }
+                  />
                 </div>
 
                 <div className="control-row">
-                  <span className="control-title">{msg.companion.idleSleep}</span>
+                  <span className="control-title">
+                    {msg.companion.idleSleep}
+                  </span>
                   <button
                     type="button"
                     role="switch"
@@ -1496,7 +1223,7 @@ export function SettingsWindow(): React.ReactElement {
                     className={`obs-switch ${behavior.idleSleepMinutes > 0 ? "on" : ""}`}
                     onClick={() =>
                       void persistConfig({
-                        ...config,
+                        ...latestConfigRef.current,
                         companionBehavior: {
                           ...behavior,
                           idleSleepMinutes:
@@ -1506,78 +1233,129 @@ export function SettingsWindow(): React.ReactElement {
                     }
                   />
                 </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* 3. VOICE & INPUT */}
+        {tab === "voice" && (
+          <section className="panel">
+            <div className="panel-header">
+              <h2>{msg.companion.voiceTitle}</h2>
+            </div>
+
+            <div className="obs-card">
+              <div className="control-list">
+                <div className="control-row">
+                  <div className="control-label-col">
+                    <span className="control-title">
+                      {msg.execution.orbClickTitle}
+                    </span>
+                    <span className="control-sub">
+                      {msg.execution.orbClickSub}
+                    </span>
+                  </div>
+                  <div className="segmented-control">
+                    {(
+                      [
+                        ["command_bar", msg.execution.orbClickText],
+                        ["voice", msg.execution.orbClickVoice],
+                      ] as Array<[OrbClickAction, string]>
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`seg-btn ${(config.orbClickAction ?? "command_bar") === id ? "active" : ""}`}
+                        onClick={() =>
+                          void persistConfig(
+                            { ...latestConfigRef.current, orbClickAction: id },
+                            label,
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="control-row">
+                  <span className="control-title">
+                    {msg.execution.micTrigger}
+                  </span>
+                  <div className="segmented-control">
+                    {(
+                      [
+                        ["continuous", msg.execution.continuous],
+                        ["toggle", msg.execution.toggle],
+                        ["push_to_talk", msg.execution.ptt],
+                      ] as Array<[MicTriggerMode, string]>
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`seg-btn ${config.micTriggerMode === id ? "active" : ""}`}
+                        onClick={() =>
+                          void persistConfig(
+                            { ...latestConfigRef.current, micTriggerMode: id },
+                            label,
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="control-row">
+                  <span className="control-title">
+                    {msg.companion.outputMode}
+                  </span>
+                  <div className="segmented-control">
+                    {(
+                      [
+                        ["silent_hud", msg.companion.silentHud],
+                        ["smart_follow", msg.companion.smartFollow],
+                        ["voice_first", msg.companion.voiceFirst],
+                      ] as Array<[OutputMode, string]>
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={`seg-btn ${config.outputMode === mode ? "active" : ""}`}
+                        onClick={() =>
+                          void persistConfig(
+                            { ...latestConfigRef.current, outputMode: mode },
+                            label,
+                          )
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 <div className="control-row">
                   <span className="control-title">{msg.companion.bargeIn}</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={async () => {
-                        if (
-                          config.voiceEngine.ttsMode === "openai_compatible" &&
-                          voiceTtsKeyDraft.trim()
-                        ) {
-                          await saveProviderSecret(
-                            "voice_tts",
-                            voiceTtsKeyDraft.trim(),
-                          );
-                          setVoiceTtsKeyDraft("");
-                          setConfiguredKeys(await listConfiguredProviders());
-                        }
-                        previewPlayer.setErrorHandler((errMsg) => {
-                          setStatusBanner(`TTS ERR · ${errMsg.slice(0, 120)}`);
-                        });
-                        previewPlayer.speakImmediate(
-                          msg.companion.previewPhrase,
-                          config.voiceEngine,
-                        );
-                      }}
-                    >
-                      {msg.companion.previewSpeak}
-                    </button>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={config.voiceEngine.enableBargeIn}
-                      className={`obs-switch ${config.voiceEngine.enableBargeIn ? "on" : ""}`}
-                      onClick={() =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            enableBargeIn: !config.voiceEngine.enableBargeIn,
-                          },
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div className="section-heading">{msg.companion.livePreview}</div>
-              <div className="live-stage-box">
-                <CompanionCanvas
-                  themeId={config.orbThemeId}
-                  state={previewMood}
-                  size={132}
-                  eyeTracking={behavior.eyeTracking}
-                  audioResonance={behavior.audioResonance}
-                  interactiveDrag
-                />
-                <div className="stage-mood-pills">
-                  {PREVIEW_MOOD_IDS.map((mId) => (
-                    <button
-                      key={mId}
-                      type="button"
-                      className={`mood-pill-btn ${previewMood === mId ? "active" : ""}`}
-                      onClick={() => setPreviewMood(mId)}
-                    >
-                      {msg.companion.moodLabels[mId]}
-                    </button>
-                  ))}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={config.voiceEngine.enableBargeIn}
+                    className={`obs-switch ${config.voiceEngine.enableBargeIn ? "on" : ""}`}
+                    onClick={() =>
+                      void persistConfig({
+                        ...latestConfigRef.current,
+                        voiceEngine: {
+                          ...latestConfigRef.current.voiceEngine,
+                          enableBargeIn:
+                            !latestConfigRef.current.voiceEngine.enableBargeIn,
+                        },
+                      })
+                    }
+                  />
                 </div>
               </div>
             </div>
@@ -1585,7 +1363,9 @@ export function SettingsWindow(): React.ReactElement {
             <div className="obs-card">
               <div className="control-list">
                 <div className="control-row">
-                  <span className="control-title">{msg.companion.sttEngine}</span>
+                  <span className="control-title">
+                    {msg.companion.sttEngine}
+                  </span>
                   <div className="segmented-control">
                     {(
                       [
@@ -1599,8 +1379,11 @@ export function SettingsWindow(): React.ReactElement {
                         className={`seg-btn ${config.voiceEngine.sttMode === mode ? "active" : ""}`}
                         onClick={() =>
                           void persistConfig({
-                            ...config,
-                            voiceEngine: { ...config.voiceEngine, sttMode: mode },
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              sttMode: mode,
+                            },
                           })
                         }
                       >
@@ -1611,23 +1394,26 @@ export function SettingsWindow(): React.ReactElement {
                 </div>
 
                 <div className="control-row">
-                  <span className="control-title">{msg.companion.ttsEngine}</span>
+                  <span className="control-title">
+                    {msg.companion.sttLanguage}
+                  </span>
                   <div className="segmented-control">
-                    {(
-                      [
-                        ["system_speech", msg.companion.ttsSystem],
-                        ["openai_compatible", "OpenAI / CosyVoice"],
-                      ] as Array<[TtsMode, string]>
-                    ).map(([mode, label]) => (
+                    {STT_LANGUAGE_OPTIONS.map(([langCode, label]) => (
                       <button
-                        key={mode}
+                        key={langCode}
                         type="button"
-                        className={`seg-btn ${config.voiceEngine.ttsMode === mode ? "active" : ""}`}
+                        className={`seg-btn ${(config.voiceEngine.sttLanguage || "zh-CN") === langCode ? "active" : ""}`}
                         onClick={() =>
-                          void persistConfig({
-                            ...config,
-                            voiceEngine: { ...config.voiceEngine, ttsMode: mode },
-                          })
+                          void persistConfig(
+                            {
+                              ...latestConfigRef.current,
+                              voiceEngine: {
+                                ...latestConfigRef.current.voiceEngine,
+                                sttLanguage: langCode,
+                              },
+                            },
+                            label,
+                          )
                         }
                       >
                         {label}
@@ -1635,283 +1421,431 @@ export function SettingsWindow(): React.ReactElement {
                     ))}
                   </div>
                 </div>
-              </div>
 
-              {config.voiceEngine.sttMode === "openai_compatible" && (
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 10,
-                    paddingTop: 6,
-                    borderTop: "1px solid var(--border-hairline)",
-                  }}
-                >
-                  <div className="chip-wrap">
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      onClick={() =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            sttBaseUrl: "https://api.siliconflow.cn/v1",
-                            sttModel: "FunAudioLLM/SenseVoiceSmall",
-                          },
-                        })
-                      }
-                    >
-                      SiliconFlow SenseVoice
-                    </button>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      onClick={() =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            sttBaseUrl: "https://api.groq.com/openai/v1",
-                            sttModel: "whisper-large-v3-turbo",
-                          },
-                        })
-                      }
-                    >
-                      Groq Whisper
-                    </button>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      onClick={() =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            sttBaseUrl: "https://api.openai.com/v1",
-                            sttModel: "whisper-1",
-                          },
-                        })
-                      }
-                    >
-                      OpenAI Whisper
-                    </button>
-                  </div>
-                  <div className="two-col-grid">
-                    <input
-                      className="obs-input mono"
-                      value={config.voiceEngine.sttBaseUrl ?? ""}
-                      onChange={(e) =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            sttBaseUrl: e.target.value,
-                          },
-                        })
-                      }
-                      placeholder="STT Base URL"
-                    />
-                    <input
-                      className="obs-input mono"
-                      value={config.voiceEngine.sttModel}
-                      onChange={(e) =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            sttModel: e.target.value,
-                          },
-                        })
-                      }
-                      placeholder="STT Model ID"
-                    />
-                  </div>
-                  <div className="input-action-row">
-                    <input
-                      type="password"
-                      className="obs-input mono"
-                      value={voiceSttKeyDraft}
-                      onChange={(e) => setVoiceSttKeyDraft(e.target.value)}
-                      placeholder={
-                        configuredKeys.includes("voice_stt")
-                          ? msg.companion.sttKeyConfigured
-                          : msg.companion.sttKeyPlaceholder
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={async () => {
-                        if (!voiceSttKeyDraft.trim()) return;
-                        await saveProviderSecret(
-                          "voice_stt",
-                          voiceSttKeyDraft.trim(),
-                        );
-                        setVoiceSttKeyDraft("");
-                        setConfiguredKeys(await listConfiguredProviders());
-                        setStatusBanner(msg.companion.sttKeyConfigured);
-                      }}
-                    >
-                      {msg.models.save}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {config.voiceEngine.ttsMode === "openai_compatible" && (
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 10,
-                    paddingTop: 8,
-                    borderTop: "1px solid var(--border-hairline)",
-                  }}
-                >
-                  <div className="chip-wrap">
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      onClick={() =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            ttsBaseUrl: "https://api.siliconflow.cn/v1",
-                            ttsModel: "FunAudioLLM/CosyVoice2-0.5B",
-                            ttsVoice: "FunAudioLLM/CosyVoice2-0.5B:alex",
-                          },
-                        })
-                      }
-                    >
-                      SiliconFlow CosyVoice
-                    </button>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      onClick={() =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            ttsBaseUrl: "https://api.openai.com/v1",
-                            ttsModel: "tts-1",
-                            ttsVoice: "alloy",
-                          },
-                        })
-                      }
-                    >
-                      OpenAI TTS
-                    </button>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      onClick={() =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            ttsBaseUrl: "http://127.0.0.1:8880/v1",
-                            ttsModel: "kokoro",
-                            ttsVoice: "zf_xiaoxiao",
-                          },
-                        })
-                      }
-                    >
-                      Local TTS (127.0.0.1)
-                    </button>
-                  </div>
-                  <div className="two-col-grid">
-                    <input
-                      className="obs-input mono"
-                      value={config.voiceEngine.ttsBaseUrl ?? ""}
-                      onChange={(e) =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            ttsBaseUrl: e.target.value,
-                          },
-                        })
-                      }
-                      placeholder="TTS Base URL (e.g. http://127.0.0.1:8880/v1)"
-                    />
-                    <input
-                      className="obs-input mono"
-                      value={config.voiceEngine.ttsModel}
-                      onChange={(e) =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            ttsModel: e.target.value,
-                          },
-                        })
-                      }
-                      placeholder="TTS Model ID"
-                    />
-                  </div>
-                  <div className="two-col-grid">
-                    <input
-                      className="obs-input mono"
-                      value={config.voiceEngine.ttsVoice}
-                      onChange={(e) =>
-                        void persistConfig({
-                          ...config,
-                          voiceEngine: {
-                            ...config.voiceEngine,
-                            ttsVoice: e.target.value,
-                          },
-                        })
-                      }
-                      placeholder="Voice ID (e.g. alloy / zf_xiaoxiao)"
-                    />
+                {config.voiceEngine.sttMode === "openai_compatible" && (
+                  <div className="voice-engine-drawer">
+                    <div className="chip-wrap">
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        onClick={() =>
+                          void persistConfig({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              sttBaseUrl: "https://api.siliconflow.cn/v1",
+                              sttModel: "FunAudioLLM/SenseVoiceSmall",
+                            },
+                          })
+                        }
+                      >
+                        SiliconFlow SenseVoice
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        onClick={() =>
+                          void persistConfig({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              sttBaseUrl: "https://api.groq.com/openai/v1",
+                              sttModel: "whisper-large-v3-turbo",
+                            },
+                          })
+                        }
+                      >
+                        Groq Whisper
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        onClick={() =>
+                          void persistConfig({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              sttBaseUrl: "https://api.openai.com/v1",
+                              sttModel: "whisper-1",
+                            },
+                          })
+                        }
+                      >
+                        OpenAI Whisper
+                      </button>
+                    </div>
+                    <div className="two-col-grid">
+                      <input
+                        className="obs-input mono"
+                        value={config.voiceEngine.sttBaseUrl ?? ""}
+                        onChange={(e) =>
+                          updateConfigDebounced({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              sttBaseUrl: e.target.value,
+                            },
+                          })
+                        }
+                        onBlur={() => void flushDebouncedSave()}
+                        placeholder="STT Base URL"
+                      />
+                      <input
+                        className="obs-input mono"
+                        value={config.voiceEngine.sttModel}
+                        onChange={(e) =>
+                          updateConfigDebounced({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              sttModel: e.target.value,
+                            },
+                          })
+                        }
+                        onBlur={() => void flushDebouncedSave()}
+                        placeholder="STT Model ID"
+                      />
+                    </div>
                     <div className="input-action-row">
                       <input
                         type="password"
                         className="obs-input mono"
-                        value={voiceTtsKeyDraft}
-                        onChange={(e) => setVoiceTtsKeyDraft(e.target.value)}
+                        value={voiceSttKeyDraft}
+                        onChange={(e) => setVoiceSttKeyDraft(e.target.value)}
                         placeholder={
-                          configuredKeys.includes("voice_tts")
-                            ? msg.companion.ttsKeyConfigured
-                            : msg.companion.ttsKeyPlaceholder
+                          configuredKeys.includes("voice_stt")
+                            ? msg.companion.sttKeyConfigured
+                            : msg.companion.sttKeyPlaceholder
                         }
                       />
                       <button
                         type="button"
                         className="btn-primary"
                         onClick={async () => {
-                          if (!voiceTtsKeyDraft.trim()) return;
+                          if (!voiceSttKeyDraft.trim()) return;
                           await saveProviderSecret(
-                            "voice_tts",
-                            voiceTtsKeyDraft.trim(),
+                            "voice_stt",
+                            voiceSttKeyDraft.trim(),
                           );
-                          setVoiceTtsKeyDraft("");
+                          setVoiceSttKeyDraft("");
                           setConfiguredKeys(await listConfiguredProviders());
-                          setStatusBanner(msg.companion.ttsKeyConfigured);
+                          showToast(msg.companion.sttKeyConfigured);
                         }}
                       >
                         {msg.models.save}
                       </button>
+                      {configuredKeys.includes("voice_stt") && (
+                        <button
+                          type="button"
+                          className="btn-danger"
+                          onClick={async () => {
+                            await deleteProviderSecret("voice_stt");
+                            setConfiguredKeys(await listConfiguredProviders());
+                            showToast(`STT · ${msg.models.clear}`);
+                          }}
+                        >
+                          {msg.models.clear}
+                        </button>
+                      )}
                     </div>
                   </div>
+                )}
+
+                <div className="control-row">
+                  <span className="control-title">
+                    {msg.companion.ttsEngine}
+                  </span>
+                  <div className="perm-action-group">
+                    <div className="segmented-control">
+                      {(
+                        [
+                          ["system_speech", msg.companion.ttsSystem],
+                          ["openai_compatible", "OpenAI / CosyVoice"],
+                        ] as Array<[TtsMode, string]>
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`seg-btn ${config.voiceEngine.ttsMode === mode ? "active" : ""}`}
+                          onClick={() =>
+                            void persistConfig({
+                              ...latestConfigRef.current,
+                              voiceEngine: {
+                                ...latestConfigRef.current.voiceEngine,
+                                ttsMode: mode,
+                              },
+                            })
+                          }
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => void handlePreviewTts()}
+                    >
+                      {msg.companion.previewSpeak}
+                    </button>
+                  </div>
                 </div>
-              )}
+
+                {config.voiceEngine.ttsMode === "openai_compatible" && (
+                  <div className="voice-engine-drawer">
+                    <div className="chip-wrap">
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        onClick={() =>
+                          void persistConfig({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              ttsBaseUrl: "https://api.siliconflow.cn/v1",
+                              ttsModel: "FunAudioLLM/CosyVoice2-0.5B",
+                              ttsVoice: "FunAudioLLM/CosyVoice2-0.5B:alex",
+                            },
+                          })
+                        }
+                      >
+                        SiliconFlow CosyVoice
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        onClick={() =>
+                          void persistConfig({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              ttsBaseUrl: "https://api.openai.com/v1",
+                              ttsModel: "tts-1",
+                              ttsVoice: "alloy",
+                            },
+                          })
+                        }
+                      >
+                        OpenAI TTS
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        onClick={() =>
+                          void persistConfig({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              ttsBaseUrl: "http://127.0.0.1:8880/v1",
+                              ttsModel: "kokoro",
+                              ttsVoice: "zf_xiaoxiao",
+                            },
+                          })
+                        }
+                      >
+                        Local TTS (127.0.0.1)
+                      </button>
+                    </div>
+                    <div className="two-col-grid">
+                      <input
+                        className="obs-input mono"
+                        value={config.voiceEngine.ttsBaseUrl ?? ""}
+                        onChange={(e) =>
+                          updateConfigDebounced({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              ttsBaseUrl: e.target.value,
+                            },
+                          })
+                        }
+                        onBlur={() => void flushDebouncedSave()}
+                        placeholder="TTS Base URL (e.g. http://127.0.0.1:8880/v1)"
+                      />
+                      <input
+                        className="obs-input mono"
+                        value={config.voiceEngine.ttsModel}
+                        onChange={(e) =>
+                          updateConfigDebounced({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              ttsModel: e.target.value,
+                            },
+                          })
+                        }
+                        onBlur={() => void flushDebouncedSave()}
+                        placeholder="TTS Model ID"
+                      />
+                    </div>
+                    <div className="two-col-grid">
+                      <input
+                        className="obs-input mono"
+                        value={config.voiceEngine.ttsVoice}
+                        onChange={(e) =>
+                          updateConfigDebounced({
+                            ...latestConfigRef.current,
+                            voiceEngine: {
+                              ...latestConfigRef.current.voiceEngine,
+                              ttsVoice: e.target.value,
+                            },
+                          })
+                        }
+                        onBlur={() => void flushDebouncedSave()}
+                        placeholder="Voice ID (e.g. alloy / zf_xiaoxiao)"
+                      />
+                      <div className="input-action-row">
+                        <input
+                          type="password"
+                          className="obs-input mono"
+                          value={voiceTtsKeyDraft}
+                          onChange={(e) => setVoiceTtsKeyDraft(e.target.value)}
+                          placeholder={
+                            configuredKeys.includes("voice_tts")
+                              ? msg.companion.ttsKeyConfigured
+                              : msg.companion.ttsKeyPlaceholder
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          onClick={async () => {
+                            if (!voiceTtsKeyDraft.trim()) return;
+                            await saveProviderSecret(
+                              "voice_tts",
+                              voiceTtsKeyDraft.trim(),
+                            );
+                            setVoiceTtsKeyDraft("");
+                            setConfiguredKeys(await listConfiguredProviders());
+                            showToast(msg.companion.ttsKeyConfigured);
+                          }}
+                        >
+                          {msg.models.save}
+                        </button>
+                        {configuredKeys.includes("voice_tts") && (
+                          <button
+                            type="button"
+                            className="btn-danger"
+                            onClick={async () => {
+                              await deleteProviderSecret("voice_tts");
+                              setConfiguredKeys(
+                                await listConfiguredProviders(),
+                              );
+                              showToast(`TTS · ${msg.models.clear}`);
+                            }}
+                          >
+                            {msg.models.clear}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </section>
         )}
 
-        {/* 5. MCP & SKILLS */}
-        {tab === "mcp_skills" && (
+        {/* 4. CONTROL & TOOLS (Execution + MCP + Skills) */}
+        {tab === "automation" && (
           <section className="panel">
             <div className="panel-header">
-              <h2>{msg.mcp.title}</h2>
-              <span className="status-pill-badge">
-                <span className="status-dot" />
-                Top-K Pruning
-              </span>
+              <h2>{msg.execution.title}</h2>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void openDesktopWindow("pip-stage")}
+              >
+                <PipIcon size={13} />
+                {msg.execution.openPip}
+              </button>
+            </div>
+
+            <div>
+              <div className="section-heading">{msg.execution.modeSection}</div>
+              <div className="exec-mode-grid">
+                {(
+                  [
+                    ["auto", msg.execution.autoTitle, msg.execution.autoDesc],
+                    [
+                      "host_native",
+                      msg.execution.hostTitle,
+                      msg.execution.hostDesc,
+                    ],
+                    [
+                      "virtual_stage",
+                      msg.execution.virtualTitle,
+                      msg.execution.virtualDesc,
+                    ],
+                  ] as Array<[ExecutionMode, string, string]>
+                ).map(([mode, title, desc]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`exec-mode-card ${config.executionMode === mode ? "selected" : ""}`}
+                    onClick={() =>
+                      void persistConfig(
+                        { ...latestConfigRef.current, executionMode: mode },
+                        title,
+                      )
+                    }
+                  >
+                    <span className="exec-mode-title">{title}</span>
+                    <span className="exec-mode-desc">{desc}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="obs-card">
+              <div className="control-list">
+                <div className="control-row">
+                  <div className="control-label-col">
+                    <span className="control-title">
+                      {msg.execution.actionOverlay}
+                    </span>
+                    <span className="control-sub">
+                      {msg.execution.actionOverlaySub}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={config.showActionOverlay !== false}
+                    className={`obs-switch ${config.showActionOverlay !== false ? "on" : ""}`}
+                    onClick={() =>
+                      void persistConfig(
+                        {
+                          ...latestConfigRef.current,
+                          showActionOverlay: !(
+                            config.showActionOverlay !== false
+                          ),
+                        },
+                        msg.execution.actionOverlay,
+                      )
+                    }
+                  />
+                </div>
+
+                <div className="control-row">
+                  <span className="control-title">
+                    {msg.execution.shortcuts}
+                  </span>
+                  <div className="chip-wrap">
+                    <span className="kbd-chip">
+                      {isWindowsPlatform
+                        ? msg.execution.scCommandWin
+                        : msg.execution.scCommand}
+                    </span>
+                    <span className="kbd-chip">
+                      {isWindowsPlatform
+                        ? msg.execution.scVoiceWin
+                        : msg.execution.scVoice}
+                    </span>
+                    <span className="kbd-chip">{msg.execution.scStop}</span>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="obs-card">
@@ -1954,7 +1888,13 @@ export function SettingsWindow(): React.ReactElement {
                     };
                     setMcpName("");
                     void persistConfig(
-                      { ...config, mcpServers: [...config.mcpServers, server] },
+                      {
+                        ...latestConfigRef.current,
+                        mcpServers: [
+                          ...latestConfigRef.current.mcpServers,
+                          server,
+                        ],
+                      },
                       cleanName,
                     );
                   }}
@@ -1964,23 +1904,57 @@ export function SettingsWindow(): React.ReactElement {
               </div>
 
               {config.mcpServers.length > 0 && (
-                <div className="chip-wrap">
+                <div className="mcp-server-list">
                   {config.mcpServers.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      className="tag-chip mono"
-                      onClick={() =>
-                        void persistConfig({
-                          ...config,
-                          mcpServers: config.mcpServers.filter(
-                            (x) => x.id !== s.id,
-                          ),
-                        })
-                      }
-                    >
-                      {s.name} ({s.command}) ×
-                    </button>
+                    <div key={s.id} className="mcp-server-row">
+                      <div className="mcp-server-info">
+                        <span
+                          className={`status-dot ${s.enabled ? "" : "amber"}`}
+                        />
+                        <span className="mcp-server-name">{s.name}</span>
+                        <span className="mcp-server-cmd mono">
+                          {s.command} {(s.args ?? []).join(" ")}
+                        </span>
+                      </div>
+                      <div className="perm-action-group">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={s.enabled}
+                          className={`obs-switch ${s.enabled ? "on" : ""}`}
+                          onClick={() =>
+                            void persistConfig({
+                              ...latestConfigRef.current,
+                              mcpServers: latestConfigRef.current.mcpServers.map(
+                                (item) =>
+                                  item.id === s.id
+                                    ? { ...item, enabled: !item.enabled }
+                                    : item,
+                              ),
+                            })
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="icon-ghost-btn close-btn"
+                          title={msg.mcp.remove}
+                          onClick={() =>
+                            void persistConfig(
+                              {
+                                ...latestConfigRef.current,
+                                mcpServers:
+                                  latestConfigRef.current.mcpServers.filter(
+                                    (x) => x.id !== s.id,
+                                  ),
+                              },
+                              `${s.name} · ${msg.mcp.remove}`,
+                            )
+                          }
+                        >
+                          <CloseIcon size={12} />
+                        </button>
+                      </div>
+                    </div>
                   ))}
                 </div>
               )}
@@ -1989,7 +1963,7 @@ export function SettingsWindow(): React.ReactElement {
             <div className="obs-card">
               <div className="control-title">{msg.mcp.skillsTitle}</div>
               {skills.length === 0 ? (
-                <div className="hint-text mono">{msg.mcp.noSkills}</div>
+                <div className="hint-text">{msg.mcp.noSkills}</div>
               ) : (
                 <div className="audit-timeline">
                   {skills.map((sk) => (
@@ -2005,7 +1979,7 @@ export function SettingsWindow(): React.ReactElement {
                           className="mini-btn active"
                           onClick={() => {
                             void replaySkill(sk.id).then((rep) => {
-                              setStatusBanner(
+                              showToast(
                                 `${rep.ok ? "OK" : "ERR"} · ${rep.tokensSpent ?? 0} tok`,
                               );
                               void refreshAuditAndSkills();
@@ -2034,7 +2008,7 @@ export function SettingsWindow(): React.ReactElement {
           </section>
         )}
 
-        {/* 6. SECURITY & PRIVACY */}
+        {/* 5. SECURITY & PRIVACY */}
         {tab === "security" && (
           <section className="panel">
             <div className="panel-header">
@@ -2141,7 +2115,10 @@ export function SettingsWindow(): React.ReactElement {
                         className={`seg-btn ${(config.actionApprovalPolicy ?? "always_ask") === policy ? "active" : ""}`}
                         onClick={() =>
                           void persistConfig(
-                            { ...config, actionApprovalPolicy: policy },
+                            {
+                              ...latestConfigRef.current,
+                              actionApprovalPolicy: policy,
+                            },
                             label,
                           )
                         }
@@ -2182,16 +2159,21 @@ export function SettingsWindow(): React.ReactElement {
                           void (async () => {
                             try {
                               await persistConfig(
-                                { ...config, secretStorageMode: mode },
+                                {
+                                  ...latestConfigRef.current,
+                                  secretStorageMode: mode,
+                                },
                                 label,
                               );
-                              const list = await listConfiguredProviders();
-                              setConfiguredKeys(list);
+                              setConfiguredKeys(
+                                await listConfiguredProviders(),
+                              );
                             } catch (err) {
-                              setStatusBanner(
+                              showToast(
                                 err instanceof Error
                                   ? err.message
                                   : String(err),
+                                3500,
                               );
                             }
                           })();
@@ -2219,13 +2201,15 @@ export function SettingsWindow(): React.ReactElement {
                   className="btn-primary"
                   onClick={() => {
                     const val = newBlacklistApp.trim();
-                    if (!val || config.privacyBlacklistApps.includes(val)) return;
+                    if (!val || config.privacyBlacklistApps.includes(val)) {
+                      return;
+                    }
                     setNewBlacklistApp("");
                     void persistConfig(
                       {
-                        ...config,
+                        ...latestConfigRef.current,
                         privacyBlacklistApps: [
-                          ...config.privacyBlacklistApps,
+                          ...latestConfigRef.current.privacyBlacklistApps,
                           val,
                         ],
                       },
@@ -2244,10 +2228,11 @@ export function SettingsWindow(): React.ReactElement {
                     className="tag-chip"
                     onClick={() =>
                       void persistConfig({
-                        ...config,
-                        privacyBlacklistApps: config.privacyBlacklistApps.filter(
-                          (x) => x !== app,
-                        ),
+                        ...latestConfigRef.current,
+                        privacyBlacklistApps:
+                          latestConfigRef.current.privacyBlacklistApps.filter(
+                            (x) => x !== app,
+                          ),
                       })
                     }
                   >
@@ -2271,20 +2256,6 @@ export function SettingsWindow(): React.ReactElement {
                   <button
                     type="button"
                     className="btn-secondary"
-                    onClick={() => {
-                      void executeGuardedTool(
-                        `drill-${Date.now()}`,
-                        "fs.delete_file",
-                        { path: "~/Documents/demo-safe-drill.txt" },
-                      ).then(() => void refreshAuditAndSkills());
-                      setStatusBanner(msg.security.drillApproval);
-                    }}
-                  >
-                    {msg.security.drillApproval}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
                     onClick={() => void refreshAuditAndSkills()}
                   >
                     {msg.security.refresh}
@@ -2294,7 +2265,7 @@ export function SettingsWindow(): React.ReactElement {
                     className="btn-danger"
                     onClick={() => {
                       void clearAuditTimeline().then(() => setAuditEntries([]));
-                      setStatusBanner(msg.security.clear);
+                      showToast(msg.security.clear);
                     }}
                   >
                     {msg.security.clear}

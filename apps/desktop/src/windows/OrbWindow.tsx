@@ -125,10 +125,6 @@ function shouldAutoSpeakReply(
 ): boolean {
   if (cfg.outputMode === "silent_hud") return false;
   if (cfg.outputMode === "voice_first") return true;
-  if (cfg.hudDisplayMode === "ambient_canvas") {
-    return Boolean(cfg.ambientSpeakByDefault);
-  }
-  if (cfg.voiceEngine.ttsMode === "openai_compatible") return true;
   return cfg.outputMode === "smart_follow" && lastChannel === "voice";
 }
 

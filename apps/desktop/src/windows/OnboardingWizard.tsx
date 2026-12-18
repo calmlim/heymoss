@@ -11,11 +11,14 @@ import { getMessages } from "../i18n";
 import {
   fetchProviderModels,
   getRuntimeBootstrap,
+  getSystemPermissions,
+  openPermissionSettings,
   saveProviderSecret,
   testProviderConnection,
   type ConnectionTestResponse,
   type ModelListResponse,
   type RuntimeBootstrapInfo,
+  type SystemPermissionCheck,
 } from "../bridge";
 
 interface Props {
@@ -51,6 +54,7 @@ export function OnboardingWizard({
 }: Props): React.ReactElement {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [bootstrap, setBootstrap] = useState<RuntimeBootstrapInfo | null>(null);
+  const [permissions, setPermissions] = useState<SystemPermissionCheck[]>([]);
   const [draft, setDraft] = useState<HeyMossConfig>(config);
   const [apiKey, setApiKey] = useState("");
   const [testing, setTesting] = useState(false);
@@ -63,7 +67,13 @@ export function OnboardingWizard({
   const msg = useMemo(() => getMessages(config.language), [config.language]);
 
   useEffect(() => {
-    void getRuntimeBootstrap().then(setBootstrap).catch(() => {});
+    const load = () => {
+      void getRuntimeBootstrap().then(setBootstrap).catch(() => {});
+      void getSystemPermissions().then(setPermissions).catch(() => {});
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
   }, []);
 
   const activePreset = getProviderPreset(
@@ -158,22 +168,25 @@ export function OnboardingWizard({
     if (persona === "office_silent") {
       next = {
         ...next,
+        hudDisplayMode: "ambient_canvas",
         outputMode: "silent_hud",
-        micTriggerMode: "push_to_talk",
+        micTriggerMode: "toggle",
         executionMode: "virtual_stage",
         costPolicy: createBudgetPolicyForPreset("eco"),
       };
     } else if (persona === "balanced") {
       next = {
         ...next,
+        hudDisplayMode: "ambient_canvas",
         outputMode: "smart_follow",
-        micTriggerMode: "push_to_talk",
+        micTriggerMode: "continuous",
         executionMode: "auto",
         costPolicy: createBudgetPolicyForPreset("balanced"),
       };
     } else {
       next = {
         ...next,
+        hudDisplayMode: "ambient_canvas",
         outputMode: "voice_first",
         micTriggerMode: "continuous",
         executionMode: "auto",
@@ -197,50 +210,77 @@ export function OnboardingWizard({
       {step === 1 && (
         <div className="onboarding-body">
           <div className="perm-grid">
-            <div className="perm-item">
-              <span>{msg.overview.micPerm}</span>
-              <strong
-                className={
-                  bootstrap?.permissions.microphone ? "inline-ok" : "hint-text"
-                }
-              >
-                {bootstrap?.permissions.microphone
-                  ? msg.overview.ready
-                  : msg.overview.onDemand}
-              </strong>
-            </div>
-            <div className="perm-item">
-              <span>{msg.overview.screenPerm}</span>
-              <strong
-                className={
-                  bootstrap?.permissions.screenRecording
-                    ? "inline-ok"
-                    : "hint-text"
-                }
-              >
-                {bootstrap?.permissions.screenRecording
-                  ? msg.overview.ready
-                  : msg.overview.optional}
-              </strong>
-            </div>
-            <div className="perm-item">
-              <span>{msg.overview.accessPerm}</span>
-              <strong
-                className={
-                  bootstrap?.permissions.accessibility
-                    ? "inline-ok"
-                    : "hint-text"
-                }
-              >
-                {bootstrap?.permissions.accessibility
-                  ? msg.overview.ready
-                  : msg.overview.optional}
-              </strong>
-            </div>
+            {(permissions.length > 0
+              ? permissions
+              : [
+                  {
+                    id: "microphone",
+                    granted: Boolean(bootstrap?.permissions.microphone),
+                    requiresOsGrant: true,
+                    canOpenSettings: false,
+                  },
+                  {
+                    id: "speech_recognition",
+                    granted: false,
+                    requiresOsGrant: true,
+                    canOpenSettings: false,
+                  },
+                  {
+                    id: "screen_recording",
+                    granted: Boolean(bootstrap?.permissions.screenRecording),
+                    requiresOsGrant: true,
+                    canOpenSettings: false,
+                  },
+                  {
+                    id: "accessibility",
+                    granted: Boolean(bootstrap?.permissions.accessibility),
+                    requiresOsGrant: true,
+                    canOpenSettings: false,
+                  },
+                ]
+            ).map((perm) => {
+              const title =
+                perm.id === "microphone"
+                  ? msg.overview.micPerm
+                  : perm.id === "speech_recognition"
+                    ? msg.overview.speechPerm
+                    : perm.id === "screen_recording"
+                      ? msg.overview.screenPerm
+                      : msg.overview.accessPerm;
+              return (
+                <div key={perm.id} className="perm-item">
+                  <span>{title}</span>
+                  <div className="perm-action-group">
+                    <strong
+                      className={
+                        !perm.requiresOsGrant || perm.granted
+                          ? "inline-ok"
+                          : "hint-text"
+                      }
+                    >
+                      {!perm.requiresOsGrant
+                        ? msg.security.osDefaultReady
+                        : perm.granted
+                          ? msg.security.granted
+                          : msg.security.notGranted}
+                    </strong>
+                    {perm.requiresOsGrant && !perm.granted && perm.canOpenSettings && (
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        onClick={() => void openPermissionSettings(perm.id)}
+                      >
+                        {msg.security.openSettings}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
           <div className="onboarding-footer">
             <span className="hint-text mono">
-              {bootstrap?.platformName ?? "desktop"} · 256-bit Auth
+              {bootstrap?.platformName ?? "desktop"}
             </span>
             <button
               type="button"
