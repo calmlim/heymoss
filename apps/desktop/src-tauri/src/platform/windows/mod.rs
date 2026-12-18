@@ -623,15 +623,19 @@ fn glide_cursor_windows(platform: &WindowsPlatform, target: (f64, f64)) -> Platf
     use native_win32::*;
     let start = platform.get_cursor_position().unwrap_or(target);
     let waypoints = crate::platform::traits::compute_smooth_cursor_path(start, target);
+    let mut prev_waypoint = start;
     let mut last_posted = start;
     for (idx, (wx, wy)) in waypoints.iter().copied().enumerate() {
         if crate::security::kill_switch::is_input_injection_locked() {
             return Err(PlatformError::KillSwitchEngaged);
         }
         if idx > 0 {
-            if let Ok((cx, cy)) = platform.get_cursor_position() {
-                let drift = ((cx - last_posted.0).powi(2) + (cy - last_posted.1).powi(2)).sqrt();
-                if drift > 55.0 {
+            if let Ok(actual) = platform.get_cursor_position() {
+                if crate::platform::traits::is_cursor_glide_hijacked(
+                    actual,
+                    prev_waypoint,
+                    last_posted,
+                ) {
                     return Err(PlatformError::UserTakeoverDetected);
                 }
             }
@@ -639,6 +643,7 @@ fn glide_cursor_windows(platform: &WindowsPlatform, target: (f64, f64)) -> Platf
         unsafe {
             SetCursorPos(wx.round() as i32, wy.round() as i32);
         }
+        prev_waypoint = last_posted;
         last_posted = (wx, wy);
         thread::sleep(Duration::from_millis(12));
     }

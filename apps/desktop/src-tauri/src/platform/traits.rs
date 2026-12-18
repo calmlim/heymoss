@@ -124,6 +124,33 @@ pub fn compute_smooth_cursor_path(start: (f64, f64), end: (f64, f64)) -> Vec<(f6
     path
 }
 
+/// Returns true only when the live OS cursor (`actual`) has deviated sharply
+/// off the active glide segment `[prev_waypoint, last_posted]`.
+/// Using point-to-segment distance prevents false takeover trips when the OS
+/// compositor lags 1 frame behind fast cross-screen cursor glides while still
+/// yielding immediately if the user physically moves the mouse away.
+pub fn is_cursor_glide_hijacked(
+    actual: (f64, f64),
+    prev_waypoint: (f64, f64),
+    last_posted: (f64, f64),
+) -> bool {
+    const HIJACK_THRESHOLD_PX: f64 = 65.0;
+    let vx = last_posted.0 - prev_waypoint.0;
+    let vy = last_posted.1 - prev_waypoint.1;
+    let seg_len_sq = vx * vx + vy * vy;
+    let dist = if seg_len_sq <= 1e-6 {
+        ((actual.0 - last_posted.0).powi(2) + (actual.1 - last_posted.1).powi(2)).sqrt()
+    } else {
+        let t = (((actual.0 - prev_waypoint.0) * vx + (actual.1 - prev_waypoint.1) * vy)
+            / seg_len_sq)
+            .clamp(0.0, 1.0);
+        let proj_x = prev_waypoint.0 + t * vx;
+        let proj_y = prev_waypoint.1 + t * vy;
+        ((actual.0 - proj_x).powi(2) + (actual.1 - proj_y).powi(2)).sqrt()
+    };
+    dist > HIJACK_THRESHOLD_PX
+}
+
 /// Validates and normalizes an external web URL for `ApplicationLauncher::open_url`.
 /// Strictly permits only `http://` and `https://` to prevent protocol / shell injection.
 pub fn validate_http_url(raw: &str) -> PlatformResult<String> {

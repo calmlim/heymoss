@@ -62,17 +62,24 @@ function parseSlashExecutionPrefix(raw: string): {
   mode?: ExecutionMode;
   cleanText: string;
 } {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith("/host ")) {
-    return { mode: "host_native", cleanText: trimmed.slice(6).trim() };
+  const leadTrimmed = raw.trimStart();
+  const match = leadTrimmed.match(/^\/(host|virtual|auto)(?:\s+([\s\S]*))?$/);
+  if (match && match[1]) {
+    const keyword = match[1];
+    const remainder = (match[2] ?? "").trim();
+    const mode: ExecutionMode =
+      keyword === "host"
+        ? "host_native"
+        : keyword === "virtual"
+          ? "virtual_stage"
+          : "auto";
+    // Show mode badge as soon as user types `/host ` (with space) or any follow-up text
+    if (leadTrimmed.length > keyword.length + 1) {
+      return { mode, cleanText: remainder };
+    }
+    return { cleanText: "" };
   }
-  if (trimmed.startsWith("/virtual ")) {
-    return { mode: "virtual_stage", cleanText: trimmed.slice(9).trim() };
-  }
-  if (trimmed.startsWith("/auto ")) {
-    return { mode: "auto", cleanText: trimmed.slice(6).trim() };
-  }
-  return { cleanText: trimmed };
+  return { cleanText: raw.trim() };
 }
 
 export function CommandBarWindow(): React.ReactElement {
@@ -115,11 +122,10 @@ export function CommandBarWindow(): React.ReactElement {
     agentOrbState === "thinking" ||
     agentOrbState === "acting" ||
     agentOrbState === "waiting_approval";
-  const hasPayload = text.trim().length > 0 || attachments.length > 0;
-  const slashOverride = useMemo(
-    () => parseSlashExecutionPrefix(text).mode,
-    [text],
-  );
+  const parsedInput = useMemo(() => parseSlashExecutionPrefix(text), [text]);
+  const slashOverride = parsedInput.mode;
+  const hasPayload =
+    parsedInput.cleanText.length > 0 || attachments.length > 0;
 
   const syncWindowHeight = useCallback(() => {
     const pill = pillRef.current;
@@ -213,10 +219,11 @@ export function CommandBarWindow(): React.ReactElement {
   const handleSend = async () => {
     const trimmed = text.trim();
     if ((!trimmed && attachments.length === 0) || sending) return;
-    setSending(true);
 
     const { mode: effectiveOverride, cleanText } =
       parseSlashExecutionPrefix(trimmed);
+    if (!cleanText && attachments.length === 0) return;
+    setSending(true);
 
     const payload = {
       turnId: `turn-${Date.now()}`,

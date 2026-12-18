@@ -149,6 +149,9 @@ export function AmbientStageWindow(): React.ReactElement {
     }
     return "mixed";
   });
+  const [backdropToneReady, setBackdropToneReady] = useState<boolean>(
+    () => !isTauriRuntime(),
+  );
 
   const stageTtsRef = useRef<StreamingSpeechPlayer | null>(null);
   if (!stageTtsRef.current) stageTtsRef.current = new StreamingSpeechPlayer();
@@ -769,7 +772,9 @@ export function AmbientStageWindow(): React.ReactElement {
 
   const isFramelessSurface = effectiveSurfaceOpacity <= 0.02;
 
-  // One-shot 0-LLM local screen backdrop luminance sampling for frameless canvas typography
+  // One-shot 0-LLM local screen backdrop luminance sampling for frameless canvas typography.
+  // Runs while the native stage window is still hidden so the stage never screenshots itself
+  // and never flashes from dark scrim to light ink; capped by a 180ms fail-safe timer.
   useEffect(() => {
     if (
       !isTauriRuntime() ||
@@ -777,22 +782,39 @@ export function AmbientStageWindow(): React.ReactElement {
       !presentation ||
       visualStyle !== "canvas_text"
     ) {
+      setBackdropToneReady(true);
       return;
     }
     if ((presentation.backdropDim ?? 0) > 0.01) {
       setBackdropTone("dark");
+      setBackdropToneReady(true);
+      return;
+    }
+    if (stageWindowShownRef.current) {
+      setBackdropToneReady(true);
       return;
     }
     let alive = true;
+    setBackdropToneReady(false);
+    const fallbackTimer = window.setTimeout(() => {
+      if (alive) setBackdropToneReady(true);
+    }, 180);
     void sampleStageBackdropTone(
       effectivePosition,
       presentation.nx,
       presentation.ny,
-    ).then((tone) => {
-      if (alive) setBackdropTone(tone);
-    });
+    )
+      .then((tone) => {
+        if (!alive) return;
+        setBackdropTone(tone);
+        setBackdropToneReady(true);
+      })
+      .catch(() => {
+        if (alive) setBackdropToneReady(true);
+      });
     return () => {
       alive = false;
+      window.clearTimeout(fallbackTimer);
     };
   }, [
     pendingApproval,
@@ -843,6 +865,14 @@ export function AmbientStageWindow(): React.ReactElement {
       return;
     }
     if (fadingOut) return;
+    if (
+      !stageWindowShownRef.current &&
+      !pendingApproval &&
+      visualStyle === "canvas_text" &&
+      !backdropToneReady
+    ) {
+      return;
+    }
 
     const el = contentMeasureRef.current;
     if (!el) return;
@@ -994,6 +1024,8 @@ export function AmbientStageWindow(): React.ReactElement {
     traceOpen,
     replyOpen,
     hovered,
+    visualStyle,
+    backdropToneReady,
   ]);
 
   const syncScrollHint = useCallback(() => {

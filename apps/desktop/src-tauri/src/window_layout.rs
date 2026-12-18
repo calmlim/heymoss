@@ -148,6 +148,11 @@ pub(crate) fn dispatch_action_overlay(app: &AppHandle, hide_gen: &Arc<AtomicU64>
         hide_action_overlay(app, hide_gen);
         return;
     }
+    // Ultra-pure overlay renders zero banners for passive read-only scans/focus checks,
+    // so skip waking the fullscreen native overlay window completely.
+    if event.kind == "inspect" || event.kind == "focus" {
+        return;
+    }
 
     let my_gen = hide_gen.fetch_add(1, Ordering::SeqCst) + 1;
     let hide_after_ms = u64::from(event.duration_ms.clamp(300, 5000)) + 420;

@@ -184,5 +184,24 @@ mod tests {
         let first_dx = path[0].0 - 120.0;
         let last_dx = path[path.len() - 1].0 - path[path.len() - 2].0;
         assert!(first_dx > last_dx);
+
+        // Compositor 1-frame lag along the glide segment must NOT false-trip takeover
+        use super::traits::is_cursor_glide_hijacked;
+        assert!(!is_cursor_glide_hijacked(
+            (220.0, 200.0),
+            (120.0, 200.0),
+            (460.0, 200.0),
+        ));
+        assert!(!is_cursor_glide_hijacked(
+            (120.0, 200.0),
+            (120.0, 200.0),
+            (460.0, 200.0),
+        ));
+        // Real lateral mouse pull by user (>65px off-segment) must immediately trip takeover
+        assert!(is_cursor_glide_hijacked(
+            (300.0, 310.0),
+            (120.0, 200.0),
+            (460.0, 200.0),
+        ));
     }
 }

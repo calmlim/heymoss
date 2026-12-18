@@ -69,7 +69,7 @@ export function inferDefaultStagePresentation(
       content: trimmed,
       durationMs: 0,
       autoDismiss: false,
-      surfaceOpacity: 0.24,
+      surfaceOpacity: 0,
       alwaysOnTop: true,
       backdropDim: 0,
     };

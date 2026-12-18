@@ -1347,32 +1347,6 @@ pub fn execute_host_action(
             };
             let dx = req.delta_x.unwrap_or(0);
             let dy = req.delta_y.unwrap_or(-5);
-            emit_overlay(
-                ctx,
-                ActionOverlayEvent {
-                    id: next_overlay_id("scroll"),
-                    kind: "scroll".into(),
-                    display_id: Some(target_disp),
-                    nx: req.nx.map(|v| v.clamp(0.0, 1.0)),
-                    ny: req.ny.map(|v| v.clamp(0.0, 1.0)),
-                    label: if dy < 0 {
-                        "Scroll Down".into()
-                    } else if dy > 0 {
-                        "Scroll Up".into()
-                    } else if dx < 0 {
-                        "Scroll Left".into()
-                    } else {
-                        "Scroll Right".into()
-                    },
-                    detail: req.target_app.clone(),
-                    button: None,
-                    count: None,
-                    delta_x: Some(dx),
-                    delta_y: Some(dy),
-                    duration_ms: 1200,
-                    timestamp: now_unix_ms(),
-                },
-            );
             ctx.kill_switch.arm_for_acting();
             let res = ctx.platform.scroll(coord.as_ref(), dx, dy);
             ctx.kill_switch.disarm_when_idle();
@@ -1381,6 +1355,32 @@ pub fn execute_host_action(
                     if let Ok(pos) = ctx.platform.get_cursor_position() {
                         ctx.takeover.record_ai_cursor(pos);
                     }
+                    emit_overlay(
+                        ctx,
+                        ActionOverlayEvent {
+                            id: next_overlay_id("scroll"),
+                            kind: "scroll".into(),
+                            display_id: Some(target_disp),
+                            nx: req.nx.map(|v| v.clamp(0.0, 1.0)),
+                            ny: req.ny.map(|v| v.clamp(0.0, 1.0)),
+                            label: if dy < 0 {
+                                "Scroll Down".into()
+                            } else if dy > 0 {
+                                "Scroll Up".into()
+                            } else if dx < 0 {
+                                "Scroll Left".into()
+                            } else {
+                                "Scroll Right".into()
+                            },
+                            detail: req.target_app.clone(),
+                            button: None,
+                            count: None,
+                            delta_x: Some(dx),
+                            delta_y: Some(dy),
+                            duration_ms: 1100,
+                            timestamp: now_unix_ms(),
+                        },
+                    );
                     HostDesktopActionResponse::ok_text(format!("Scrolled dx={dx}, dy={dy}"))
                 }
                 Err(e) => format_platform_err(e),
