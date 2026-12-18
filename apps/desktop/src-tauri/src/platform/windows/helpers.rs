@@ -1,4 +1,16 @@
+use base64::Engine as _;
+
 use super::super::traits::{CapturedScreenFrame, PlatformError, PlatformResult};
+
+/// Encodes a PowerShell script as UTF-16LE Base64 for `-EncodedCommand`, completely
+/// bypassing Windows `CreateProcessW` / PowerShell quote stripping and encoding issues.
+pub fn encode_powershell_utf16le_base64(script: &str) -> String {
+    let mut utf16_bytes = Vec::with_capacity(script.len().saturating_mul(2));
+    for unit in script.encode_utf16() {
+        utf16_bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    base64::engine::general_purpose::STANDARD.encode(utf16_bytes)
+}
 
 /// Computes aspect-ratio-preserving target dimensions bounded by `max_dimension_px`.
 pub fn compute_scaled_capture_dimensions(width: u32, height: u32, max_dimension_px: u32) -> (u32, u32) {
@@ -203,5 +215,21 @@ mod tests {
 
         assert!(parse_win_capture_payload("", "main".into()).is_err());
         assert!(parse_win_capture_payload(r#"{"base64":"","width":0,"height":0}"#, "main".into()).is_err());
+    }
+
+    #[test]
+    fn encodes_powershell_script_as_utf16le_base64_preserving_quotes_and_unicode() {
+        let script = r#"Console.WriteLine("PARTIAL:你好");"#;
+        let encoded = encode_powershell_utf16le_base64(script);
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(&encoded)
+            .expect("valid base64");
+        assert_eq!(raw.len() % 2, 0);
+        let units: Vec<u16> = raw
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let decoded = String::from_utf16(&units).expect("valid utf-16le");
+        assert_eq!(decoded, script);
     }
 }

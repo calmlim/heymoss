@@ -1,4 +1,4 @@
-import type { AppLanguage, OrbState } from "@heymoss/shared";
+import type { AppLanguage } from "@heymoss/shared";
 
 export type ResolvedLocale = "zh-CN" | "en-US" | "ja-JP";
 

@@ -749,15 +749,6 @@
   color: var(--text-muted);
 }
 
-/* Live Stage Preview Box inside Voice & Companion */
-
-.stage-mood-pills {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 5px;
-}
-
 /* Execution Mode 3-Card Architectural Selector */
 .exec-mode-grid {
   display: grid;

@@ -1,5 +1,5 @@
 import type { LlmCompletionRequest, LlmStreamChunk } from "../types.js";
-import { parseSseStream, parseToolArgumentsJson, trimTrailingSlash } from "./common.js";
+import { parseSseStream, trimTrailingSlash } from "./common.js";
 
 export async function* streamGemini(
   req: LlmCompletionRequest,

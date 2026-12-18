@@ -25,7 +25,6 @@ import {
   UnifiedLlmClient,
   type LlmMessage,
   type LlmToolCall,
-  type LlmToolDefinition,
 } from "../llm/client.js";
 import { SteerableTaskQueue } from "../steeringAndAuth.js";
 import { StreamingAnswerGate } from "./streamingGate.js";

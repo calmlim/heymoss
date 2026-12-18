@@ -267,16 +267,6 @@ export function SettingsWindow(): React.ReactElement {
     ? msg.models.keychainBadge
     : msg.models.localVaultBadge;
 
-  const behavior = {
-    eyeTracking: config.companionBehavior?.eyeTracking ?? true,
-    audioResonance: config.companionBehavior?.audioResonance ?? true,
-    idleSleepMinutes: config.companionBehavior?.idleSleepMinutes ?? 5,
-    quickDockPlacement:
-      config.companionBehavior?.quickDockPlacement ?? ("hidden" as const),
-    voiceCapsulePlacement:
-      config.companionBehavior?.voiceCapsulePlacement ?? ("auto" as const),
-  };
-
   const isWindowsPlatform = bootstrap?.platformName === "windows";
 
   const handleSelectProvider = async (providerId: LlmProviderId) => {
