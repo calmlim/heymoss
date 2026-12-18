@@ -82,6 +82,48 @@ pub fn select_display_for_rect(
         .or_else(|| displays.first().cloned())
 }
 
+/// Computes a natural, wrist-like quadratic-Bezier cursor glide path from `start`
+/// to `end` using cubic ease-out pacing (`10..=18` steps ≈ `120..216ms` at 12ms/step).
+/// Guarantees the final waypoint is always the exact `end` coordinate.
+pub fn compute_smooth_cursor_path(start: (f64, f64), end: (f64, f64)) -> Vec<(f64, f64)> {
+    let dx = end.0 - start.0;
+    let dy = end.1 - start.1;
+    let dist = (dx * dx + dy * dy).sqrt();
+    if !dist.is_finite() || dist < 10.0 {
+        return vec![end];
+    }
+
+    let steps = ((dist / 32.0).round() as usize).clamp(10, 18);
+    // Subtle perpendicular arc (<= 28px) so motion feels organic rather than robotic
+    let arc_mag = (dist * 0.065).clamp(4.0, 28.0);
+    let nx = -dy / dist;
+    let ny = dx / dist;
+    // Gently bow upward when moving horizontally for a natural wrist curve
+    let sign = if ny <= 0.0 { 1.0 } else { -1.0 };
+    let ctrl_x = (start.0 + end.0) * 0.5 + nx * arc_mag * sign;
+    let ctrl_y = (start.1 + end.1) * 0.5 + ny * arc_mag * sign;
+
+    let mut path = Vec::with_capacity(steps);
+    for i in 1..=steps {
+        if i == steps {
+            path.push(end);
+            break;
+        }
+        let u = (i as f64) / (steps as f64);
+        // Cubic ease-out: crisp start, precise deceleration onto the target button
+        let t = 1.0 - (1.0 - u).powi(3);
+        let one_minus_t = 1.0 - t;
+        let px = one_minus_t * one_minus_t * start.0
+            + 2.0 * one_minus_t * t * ctrl_x
+            + t * t * end.0;
+        let py = one_minus_t * one_minus_t * start.1
+            + 2.0 * one_minus_t * t * ctrl_y
+            + t * t * end.1;
+        path.push((px, py));
+    }
+    path
+}
+
 /// Validates and normalizes an external web URL for `ApplicationLauncher::open_url`.
 /// Strictly permits only `http://` and `https://` to prevent protocol / shell injection.
 pub fn validate_http_url(raw: &str) -> PlatformResult<String> {

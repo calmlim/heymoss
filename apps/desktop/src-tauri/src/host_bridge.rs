@@ -1184,33 +1184,13 @@ pub fn execute_host_action(
                 _ => MouseButton::Left,
             };
             let count = req.count.unwrap_or(1).clamp(1, 3);
-            if coord.validate().is_ok() {
-                let click_label = match (btn_str, count) {
-                    ("right", _) => "Right Click",
-                    ("middle", _) => "Middle Click",
-                    (_, 2) => "Double Click",
-                    (_, 3) => "Triple Click",
-                    _ => "Click",
-                };
-                emit_overlay(
-                    ctx,
-                    ActionOverlayEvent {
-                        id: next_overlay_id("click"),
-                        kind: "click".into(),
-                        display_id: Some(target_disp.clone()),
-                        nx: Some(nx),
-                        ny: Some(ny),
-                        label: click_label.into(),
-                        detail: req.target_app.clone(),
-                        button: Some(btn_str.into()),
-                        count: Some(count),
-                        delta_x: None,
-                        delta_y: None,
-                        duration_ms: 1500,
-                        timestamp: now_unix_ms(),
-                    },
-                );
-            }
+            let click_label = match (btn_str, count) {
+                ("right", _) => "Right Click",
+                ("middle", _) => "Middle Click",
+                (_, 2) => "Double Click",
+                (_, 3) => "Triple Click",
+                _ => "Click",
+            };
             ctx.kill_switch.arm_for_acting();
             let res = ctx.platform.click(&coord, btn, count);
             ctx.kill_switch.disarm_when_idle();
@@ -1219,6 +1199,24 @@ pub fn execute_host_action(
                     if let Ok(pos) = ctx.platform.get_cursor_position() {
                         ctx.takeover.record_ai_cursor(pos);
                     }
+                    emit_overlay(
+                        ctx,
+                        ActionOverlayEvent {
+                            id: next_overlay_id("click"),
+                            kind: "click".into(),
+                            display_id: Some(target_disp.clone()),
+                            nx: Some(nx),
+                            ny: Some(ny),
+                            label: click_label.into(),
+                            detail: req.target_app.clone(),
+                            button: Some(btn_str.into()),
+                            count: Some(count),
+                            delta_x: None,
+                            delta_y: None,
+                            duration_ms: 1100,
+                            timestamp: now_unix_ms(),
+                        },
+                    );
                     HostDesktopActionResponse::ok_text(format!(
                         "Clicked ({nx:.3}, {ny:.3}) on display \"{target_disp}\" count={count}"
                     ))

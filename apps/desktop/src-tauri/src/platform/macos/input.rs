@@ -93,6 +93,40 @@ pub(super) fn macos_modifier_flags(modifiers: &[String]) -> u64 {
 
 
 #[cfg(target_os = "macos")]
+fn glide_cursor_macos(
+    platform: &MacOsPlatform,
+    src_ptr: *const std::ffi::c_void,
+    target: (f64, f64),
+    cg_btn: u32,
+) -> PlatformResult<()> {
+    use native_cg::*;
+    let start = platform.get_cursor_position().unwrap_or(target);
+    let waypoints = crate::platform::traits::compute_smooth_cursor_path(start, target);
+    let mut last_posted = start;
+    for (idx, (wx, wy)) in waypoints.iter().copied().enumerate() {
+        if crate::security::kill_switch::is_input_injection_locked() {
+            return Err(PlatformError::KillSwitchEngaged);
+        }
+        if idx > 0 {
+            if let Ok((cx, cy)) = platform.get_cursor_position() {
+                let drift = ((cx - last_posted.0).powi(2) + (cy - last_posted.1).powi(2)).sqrt();
+                if drift > 55.0 {
+                    return Err(PlatformError::UserTakeoverDetected);
+                }
+            }
+        }
+        if let Some(mv) = OwnedCf::from_raw(unsafe {
+            CGEventCreateMouseEvent(src_ptr, K_CG_EVENT_MOUSE_MOVED, CGPoint { x: wx, y: wy }, cg_btn)
+        }) {
+            unsafe { CGEventPost(K_CG_HID_EVENT_TAP, mv.as_ptr()) };
+        }
+        last_posted = (wx, wy);
+        thread::sleep(Duration::from_millis(12));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
 impl InputController for MacOsPlatform {
     fn click(
         &self,
@@ -132,12 +166,12 @@ impl InputController for MacOsPlatform {
             ),
         };
 
-        if let Some(mv) = OwnedCf::from_raw(unsafe {
-            CGEventCreateMouseEvent(src_ptr, K_CG_EVENT_MOUSE_MOVED, pt, cg_btn)
-        }) {
-            unsafe { CGEventPost(K_CG_HID_EVENT_TAP, mv.as_ptr()) };
+        glide_cursor_macos(self, src_ptr, (x, y), cg_btn)?;
+        thread::sleep(Duration::from_millis(14));
+
+        if crate::security::kill_switch::is_input_injection_locked() {
+            return Err(PlatformError::KillSwitchEngaged);
         }
-        thread::sleep(Duration::from_millis(18));
 
         let clicks = count.clamp(1, 3);
         for click_state in 1..=clicks {
@@ -306,17 +340,8 @@ impl InputController for MacOsPlatform {
             let (_, _, disp) = resolve_display_by_id(&c.display_id);
             let (x, y) =
                 c.to_logical_pixels(disp.origin_x, disp.origin_y, disp.width, disp.height)?;
-            if let Some(mv) = OwnedCf::from_raw(unsafe {
-                CGEventCreateMouseEvent(
-                    src_ptr,
-                    K_CG_EVENT_MOUSE_MOVED,
-                    CGPoint { x, y },
-                    K_CG_MOUSE_BUTTON_LEFT,
-                )
-            }) {
-                unsafe { CGEventPost(K_CG_HID_EVENT_TAP, mv.as_ptr()) };
-            }
-            thread::sleep(Duration::from_millis(15));
+            glide_cursor_macos(self, src_ptr, (x, y), K_CG_MOUSE_BUTTON_LEFT)?;
+            thread::sleep(Duration::from_millis(12));
         }
 
         let dy = delta_y.clamp(-40, 40);

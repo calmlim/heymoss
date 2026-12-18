@@ -4,6 +4,13 @@ use std::time::{Duration, Instant};
 
 const DOUBLE_ESC_WINDOW: Duration = Duration::from_millis(400);
 
+/// Process-wide hardware kill switch mirror checked inside native input glide loops.
+static INPUT_INJECTION_LOCKED: AtomicBool = AtomicBool::new(false);
+
+pub fn is_input_injection_locked() -> bool {
+    INPUT_INJECTION_LOCKED.load(Ordering::SeqCst)
+}
+
 /// Hardware-level Kill Switch protecting Host Native input injection.
 /// To remain antivirus-friendly, low-level ESC hook monitoring is only armed
 /// during active `acting` windows and disarmed immediately when idle.
@@ -24,6 +31,7 @@ impl KillSwitch {
 
     pub fn arm_for_acting(&self) {
         self.injection_locked.store(false, Ordering::SeqCst);
+        INPUT_INJECTION_LOCKED.store(false, Ordering::SeqCst);
         self.armed.store(true, Ordering::SeqCst);
     }
 
@@ -44,6 +52,7 @@ impl KillSwitch {
 
     pub fn trigger_emergency_stop(&self) {
         self.injection_locked.store(true, Ordering::SeqCst);
+        INPUT_INJECTION_LOCKED.store(true, Ordering::SeqCst);
         self.armed.store(false, Ordering::SeqCst);
     }
 

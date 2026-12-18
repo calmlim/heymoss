@@ -164,4 +164,25 @@ mod tests {
             BackdropTone::Mixed
         );
     }
+
+    #[test]
+    fn smooth_cursor_path_glides_with_arc_and_lands_on_exact_target() {
+        use super::traits::compute_smooth_cursor_path;
+
+        // Micro movement (<10px) snaps straight to target in 1 step
+        let micro = compute_smooth_cursor_path((100.0, 100.0), (104.0, 103.0));
+        assert_eq!(micro, vec![(104.0, 103.0)]);
+
+        // Cross-screen movement produces smooth multi-step ease-out curve ending exactly at target
+        let path = compute_smooth_cursor_path((120.0, 200.0), (920.0, 200.0));
+        assert!(path.len() >= 10 && path.len() <= 18);
+        assert_eq!(*path.last().unwrap(), (920.0, 200.0));
+        // Midpoint should bow slightly off the straight horizontal line (natural arc)
+        let mid = path[path.len() / 2];
+        assert!((mid.1 - 200.0).abs() >= 2.0);
+        // Ease-out: first step travels further along X than the final settling step
+        let first_dx = path[0].0 - 120.0;
+        let last_dx = path[path.len() - 1].0 - path[path.len() - 2].0;
+        assert!(first_dx > last_dx);
+    }
 }

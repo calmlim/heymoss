@@ -1,17 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ActionOverlayEvent } from "@heymoss/shared";
-import { listenActionOverlay, subscribeAsync } from "../bridge";
+import { isTauriRuntime, listenActionOverlay, subscribeAsync } from "../bridge";
 
 interface ActiveOverlayItem {
   event: ActionOverlayEvent;
   expiresAt: number;
-}
-
-function splitKeycaps(label: string): string[] {
-  return label
-    .split("+")
-    .map((s) => s.trim())
-    .filter(Boolean);
 }
 
 function scrollGlyph(dx?: number, dy?: number): string {
@@ -21,10 +14,60 @@ function scrollGlyph(dx?: number, dy?: number): string {
   return "→";
 }
 
+/**
+ * Ultra-pure, click-through desktop automation visual layer:
+ * - Zero top/bottom centered banners, zero floating text labels, zero debug badges
+ * - Soft peripheral screen breathing glow exclusively during physical input actions
+ * - Pure luminous click ripple & minimal scroll chevron at exact target coordinates
+ */
 export function ActionOverlayWindow(): React.ReactElement {
-  const [points, setPoints] = useState<ActiveOverlayItem[]>([]);
-  const [banner, setBanner] = useState<ActiveOverlayItem | null>(null);
-  const [edgeGlowUntil, setEdgeGlowUntil] = useState<number>(0);
+  const previewDemo = useMemo(
+    () =>
+      import.meta.env.DEV && !isTauriRuntime()
+        ? new URLSearchParams(window.location.search).get("demo")
+        : null,
+    [],
+  );
+
+  const [points, setPoints] = useState<ActiveOverlayItem[]>(() => {
+    if (previewDemo === "preview") {
+      const farFuture = Date.now() + 60_000;
+      return [
+        {
+          event: {
+            id: "demo-click",
+            kind: "click",
+            nx: 0.48,
+            ny: 0.44,
+            label: "Click",
+            button: "left",
+            count: 1,
+            durationMs: 1100,
+            timestamp: Date.now(),
+          },
+          expiresAt: farFuture,
+        },
+        {
+          event: {
+            id: "demo-scroll",
+            kind: "scroll",
+            nx: 0.72,
+            ny: 0.58,
+            label: "Scroll Down",
+            deltaX: 0,
+            deltaY: -6,
+            durationMs: 1100,
+            timestamp: Date.now(),
+          },
+          expiresAt: farFuture,
+        },
+      ];
+    }
+    return [];
+  });
+  const [edgeGlowUntil, setEdgeGlowUntil] = useState<number>(() =>
+    previewDemo === "preview" ? Date.now() + 60_000 : 0,
+  );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const timersRef = useRef<number[]>([]);
 
@@ -33,23 +76,21 @@ export function ActionOverlayWindow(): React.ReactElement {
       const t = Date.now();
       setNowMs(t);
       setPoints((prev) => prev.filter((item) => item.expiresAt > t));
-      setBanner((prev) => (prev && prev.expiresAt > t ? prev : null));
     };
 
     const unlisten = subscribeAsync(() =>
       listenActionOverlay((evt) => {
         if (evt.kind === "clear") {
           setPoints([]);
-          setBanner(null);
           setEdgeGlowUntil(0);
           return;
         }
 
-        const duration = Math.max(400, Math.min(4800, evt.durationMs || 1400));
+        const duration = Math.max(400, Math.min(2400, evt.durationMs || 1100));
         const expiresAt = Date.now() + duration;
         setNowMs(Date.now());
-        // Only glow screen edges for active physical input actions (click/scroll/hotkey/type),
-        // not passive read-only scans (`inspect` / `focus`), to avoid distracting translucent flashes.
+
+        // Soft screen-edge glow ONLY for active physical input actions (never passive scans)
         if (evt.kind !== "inspect" && evt.kind !== "focus") {
           setEdgeGlowUntil((prev) => Math.max(prev, expiresAt));
         }
@@ -59,9 +100,7 @@ export function ActionOverlayWindow(): React.ReactElement {
           typeof evt.nx === "number" &&
           typeof evt.ny === "number"
         ) {
-          setPoints((prev) => [...prev.slice(-4), { event: evt, expiresAt }]);
-        } else {
-          setBanner({ event: evt, expiresAt });
+          setPoints((prev) => [...prev.slice(-3), { event: evt, expiresAt }]);
         }
 
         const tid = window.setTimeout(prune, duration + 60);
@@ -92,12 +131,19 @@ export function ActionOverlayWindow(): React.ReactElement {
         const isScroll = event.kind === "scroll";
         const isRight = event.button === "right";
         const isMulti = (event.count ?? 1) > 1;
-        const duration = Math.max(400, Math.min(4800, event.durationMs || 1400));
+        const duration = Math.max(400, Math.min(2400, event.durationMs || 1100));
 
         return (
           <div
             key={event.id}
-            className={`overlay-target-anchor ${isScroll ? "scroll" : "click"} ${isRight ? "right-btn" : ""}`}
+            className={[
+              "overlay-target-anchor",
+              isScroll ? "scroll" : "click",
+              isRight ? "right-btn" : "",
+              previewDemo === "preview" ? "preview-static" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             style={{
               left: leftPct,
               top: topPct,
@@ -116,63 +162,12 @@ export function ActionOverlayWindow(): React.ReactElement {
                 <span
                   className={`overlay-ripple inner ${isMulti ? "double" : ""}`}
                 />
-                <span className="overlay-reticle-box" />
                 <span className="overlay-core-dot" />
               </>
             )}
-
-            <div className="overlay-point-tag">
-              <span className="overlay-tag-dot" />
-              <span>{event.label}</span>
-              {event.detail && (
-                <span className="overlay-tag-sub">{event.detail}</span>
-              )}
-            </div>
           </div>
         );
       })}
-
-      {banner && (
-        <div
-          key={banner.event.id}
-          className={`overlay-hud-banner ${banner.event.kind}`}
-        >
-          <span className="overlay-banner-beacon" />
-          {banner.event.kind === "hotkey" ? (
-            <div className="overlay-keycap-row">
-              {splitKeycaps(banner.event.label).map((cap, i) => (
-                <React.Fragment key={`${cap}-${i}`}>
-                  {i > 0 && <span className="overlay-keycap-plus">+</span>}
-                  <kbd className="overlay-keycap">{cap}</kbd>
-                </React.Fragment>
-              ))}
-              {banner.event.detail && (
-                <span className="overlay-banner-detail">
-                  {banner.event.detail}
-                </span>
-              )}
-            </div>
-          ) : (
-            <div className="overlay-banner-copy">
-              <span className="overlay-banner-kind">
-                {banner.event.kind === "inspect"
-                  ? "UI SCAN"
-                  : banner.event.kind === "focus"
-                    ? "FOCUS"
-                    : banner.event.kind === "scroll"
-                      ? "SCROLL"
-                      : "INPUT"}
-              </span>
-              <span className="overlay-banner-label">{banner.event.label}</span>
-              {banner.event.detail && (
-                <span className="overlay-banner-detail">
-                  {banner.event.detail}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

@@ -619,6 +619,33 @@ impl AccessibilityProvider for WindowsPlatform {
 }
 
 #[cfg(target_os = "windows")]
+fn glide_cursor_windows(platform: &WindowsPlatform, target: (f64, f64)) -> PlatformResult<()> {
+    use native_win32::*;
+    let start = platform.get_cursor_position().unwrap_or(target);
+    let waypoints = crate::platform::traits::compute_smooth_cursor_path(start, target);
+    let mut last_posted = start;
+    for (idx, (wx, wy)) in waypoints.iter().copied().enumerate() {
+        if crate::security::kill_switch::is_input_injection_locked() {
+            return Err(PlatformError::KillSwitchEngaged);
+        }
+        if idx > 0 {
+            if let Ok((cx, cy)) = platform.get_cursor_position() {
+                let drift = ((cx - last_posted.0).powi(2) + (cy - last_posted.1).powi(2)).sqrt();
+                if drift > 55.0 {
+                    return Err(PlatformError::UserTakeoverDetected);
+                }
+            }
+        }
+        unsafe {
+            SetCursorPos(wx.round() as i32, wy.round() as i32);
+        }
+        last_posted = (wx, wy);
+        thread::sleep(Duration::from_millis(12));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
 impl InputController for WindowsPlatform {
     fn click(
         &self,
@@ -632,10 +659,11 @@ impl InputController for WindowsPlatform {
         let (x, y) =
             coord.to_logical_pixels(disp.origin_x, disp.origin_y, disp.width, disp.height)?;
 
-        unsafe {
-            SetCursorPos(x.round() as i32, y.round() as i32);
+        glide_cursor_windows(self, (x, y))?;
+        thread::sleep(Duration::from_millis(14));
+        if crate::security::kill_switch::is_input_injection_locked() {
+            return Err(PlatformError::KillSwitchEngaged);
         }
-        thread::sleep(Duration::from_millis(16));
 
         let (down_flag, up_flag) = match button {
             MouseButton::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
@@ -850,9 +878,8 @@ impl InputController for WindowsPlatform {
             let disp = win32_resolve_display(&c.display_id);
             let (x, y) =
                 c.to_logical_pixels(disp.origin_x, disp.origin_y, disp.width, disp.height)?;
-            unsafe {
-                SetCursorPos(x.round() as i32, y.round() as i32);
-            }
+            glide_cursor_windows(self, (x, y))?;
+            thread::sleep(Duration::from_millis(12));
         }
         let mut inputs: Vec<Input> = Vec::new();
         if delta_y != 0 {
