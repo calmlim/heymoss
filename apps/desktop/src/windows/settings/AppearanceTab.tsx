@@ -1,7 +1,27 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import type { AppLanguage } from "@heymoss/shared";
+import type { OrbThemeMetadata } from "@heymoss/orb-engine";
 import { CompanionCanvas } from "../../components/CompanionCanvas";
 import type { AppearanceTabProps } from "./types";
+
+type ThemeFilterKey =
+  | "all"
+  | "creature"
+  | "classic"
+  | "sci-fi"
+  | "light"
+  | "eastern"
+  | "western"
+  | "middle-eastern"
+  | "character";
+
+function matchesThemeFilter(meta: OrbThemeMetadata, filter: ThemeFilterKey): boolean {
+  if (filter === "all") return true;
+  if (filter === "classic") {
+    return meta.category === "organic" || meta.category === "minimal" || !meta.category;
+  }
+  return meta.category === filter;
+}
 
 export function AppearanceTab({
   config,
@@ -20,6 +40,33 @@ export function AppearanceTab({
     voiceCapsulePlacement: "auto" as const,
   };
 
+  const [themeFilter, setThemeFilter] = useState<ThemeFilterKey>("all");
+  const filterTabs = useMemo(
+    () =>
+      (
+        [
+          ["all", msg.companion.themeCatAll],
+          ["creature", msg.companion.themeCatCreature],
+          ["classic", msg.companion.themeCatClassic],
+          ["sci-fi", msg.companion.themeCatSciFi],
+          ["light", msg.companion.themeCatLight],
+          ["eastern", msg.companion.themeCatEastern],
+          ["western", msg.companion.themeCatWestern],
+          ["middle-eastern", msg.companion.themeCatMiddleEastern],
+          ["character", msg.companion.themeCatCharacter],
+        ] as Array<[ThemeFilterKey, string]>
+      ).map(([key, label]) => ({
+        key,
+        label,
+        count: themes.filter((t) => matchesThemeFilter(t, key)).length,
+      })),
+    [msg.companion, themes],
+  );
+  const visibleThemes = useMemo(
+    () => themes.filter((t) => matchesThemeFilter(t, themeFilter)),
+    [themes, themeFilter],
+  );
+
   return (
           <section className="panel">
             <div className="panel-header">
@@ -27,9 +74,26 @@ export function AppearanceTab({
             </div>
 
             <div>
-              <div className="section-heading">{msg.companion.formSection}</div>
+              <div className="theme-section-header">
+                <div className="section-heading" style={{ marginBottom: 0 }}>
+                  {msg.companion.formSection}
+                </div>
+                <div className="theme-filter-pills">
+                  {filterTabs.map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      className={`theme-filter-pill ${themeFilter === tab.key ? "active" : ""}`}
+                      onClick={() => setThemeFilter(tab.key)}
+                    >
+                      <span>{tab.label}</span>
+                      <span className="theme-filter-count mono">{tab.count}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="companion-form-grid">
-                {themes.map((meta) => {
+                {visibleThemes.map((meta) => {
                   const formId = meta.id;
                   const selected = config.orbThemeId === formId;
                   return (

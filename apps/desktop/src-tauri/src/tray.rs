@@ -28,7 +28,7 @@ pub(crate) fn resolve_tray_labels(language: &str) -> TrayLabels {
     let lower = language.trim().to_ascii_lowercase();
     if lower.starts_with("zh-tw") || lower.starts_with("zh-hk") || lower.starts_with("zh-hant") {
         TrayLabels {
-            toggle_orb: "顯示 / 隱藏懸浮靈體",
+            toggle_orb: "顯示 / 隱藏懸浮體",
             command_bar: "開啟文字指令列",
             start_voice: "開始語音對話",
             settings: "設定中心...",
@@ -40,7 +40,7 @@ pub(crate) fn resolve_tray_labels(language: &str) -> TrayLabels {
         }
     } else if lower.starts_with("zh") {
         TrayLabels {
-            toggle_orb: "显示 / 隐藏悬浮灵体",
+            toggle_orb: "显示 / 隐藏悬浮体",
             command_bar: "呼出文字指令条",
             start_voice: "开始语音对话",
             settings: "设置中心...",

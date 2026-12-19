@@ -711,6 +711,52 @@
 }
 
 /* Companion Form 4-Card Visual Selector */
+.theme-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.theme-filter-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.theme-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: rgba(16, 19, 26, 0.85);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.theme-filter-pill:hover {
+  border-color: var(--border-focus);
+  color: var(--text-primary);
+}
+
+.theme-filter-pill.active {
+  border-color: var(--border-accent);
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--text-primary);
+}
+
+.theme-filter-count {
+  font-size: 10px;
+  opacity: 0.68;
+}
+
 .companion-form-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

@@ -165,6 +165,15 @@ export interface UiMessages {
     appearanceTitle: string;
     voiceTitle: string;
     formSection: string;
+    themeCatAll: string;
+    themeCatCreature: string;
+    themeCatClassic: string;
+    themeCatSciFi: string;
+    themeCatLight: string;
+    themeCatEastern: string;
+    themeCatWestern: string;
+    themeCatMiddleEastern: string;
+    themeCatCharacter: string;
     floatingSize: string;
     sizePresets: [string, string, string, string, string];
     quickDockPlacement: string;
