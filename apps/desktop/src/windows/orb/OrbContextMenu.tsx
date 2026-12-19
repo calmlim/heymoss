@@ -4,6 +4,7 @@ import {
   CommandIcon,
   MicIcon,
   MoonSleepIcon,
+  PowerIcon,
   SettingsIcon,
   StopSquareIcon,
   VolumeOffIcon,
@@ -22,6 +23,7 @@ interface Props {
   onTogglePrivacyLock: () => void;
   onOpenCommandBar: () => void;
   onEmergencyStop: () => void;
+  onQuit: () => void;
 }
 
 export function OrbContextMenu({
@@ -34,6 +36,7 @@ export function OrbContextMenu({
   onTogglePrivacyLock,
   onOpenCommandBar,
   onEmergencyStop,
+  onQuit,
 }: Props): React.ReactElement {
   const isMuted = config.outputMode === "silent_hud";
   const isAutoListen = config.voiceEngine.startupMode === "auto_listen";
@@ -114,6 +117,18 @@ export function OrbContextMenu({
       >
         <span>{msg.orb.dockStop}</span>
         <StopSquareIcon size={12} />
+      </button>
+      <div className="ctx-divider" />
+      <button
+        type="button"
+        className="ctx-item danger"
+        onClick={() => {
+          onClose();
+          onQuit();
+        }}
+      >
+        <span>{msg.orb.ctxQuit}</span>
+        <PowerIcon size={13} />
       </button>
     </div>
   );

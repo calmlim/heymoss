@@ -222,6 +222,7 @@ export const KO_KR: UiMessages = {
     ctxPrivacyOn: "개인정보 휴면",
     ctxPrivacyOff: "휴면 해제",
     ctxSettings: "설정...",
+    ctxQuit: "HeyMoss 종료",
     steeredLabel: (txt) => `↪ 방향 수정: ${txt}`,
     abortedLabel: "⏹ 요청에 의해 중지됨",
     privacyLockedBody: "우클릭하여 잠금을 해제할 수 있습니다.",

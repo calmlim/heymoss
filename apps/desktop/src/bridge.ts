@@ -195,6 +195,11 @@ export async function triggerEmergencyStop(): Promise<boolean> {
   return invoke<boolean>("trigger_emergency_stop");
 }
 
+export async function quitDesktopApp(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("quit_app");
+}
+
 export async function getSystemPermissions(): Promise<SystemPermissionCheck[]> {
   if (!isTauriRuntime()) {
     return [

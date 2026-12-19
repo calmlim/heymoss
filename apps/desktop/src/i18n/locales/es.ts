@@ -222,6 +222,7 @@ export const ES_ES: UiMessages = {
     ctxPrivacyOn: "Modo privacidad (pausa)",
     ctxPrivacyOff: "Salir del modo privacidad",
     ctxSettings: "Configuración...",
+    ctxQuit: "Salir de HeyMoss",
     steeredLabel: (txt) => `↪ Redirigido: ${txt}`,
     abortedLabel: "⏹ Detenido por instrucción",
     privacyLockedBody: "Haz clic derecho para desbloquear.",

@@ -33,6 +33,7 @@ import {
   loadAppConfig,
   openDesktopWindow,
   openSettingsTab,
+  quitDesktopApp,
   saveAppConfig,
   steerAutonomousAgent,
   submitUserTurn,
@@ -1774,6 +1775,12 @@ export function OrbWindow(): React.ReactElement {
     void triggerEmergencyStop();
   };
 
+  const handleQuitAppClick = () => {
+    ttsRef.current?.stop();
+    micRef.current?.cancel();
+    void quitDesktopApp();
+  };
+
   const quickDockBar =
     quickDockPlacement === "top" || quickDockPlacement === "bottom" ? (
       <OrbQuickDock
@@ -1886,6 +1893,7 @@ export function OrbWindow(): React.ReactElement {
           onTogglePrivacyLock={togglePrivacyLock}
           onOpenCommandBar={openTextCommandBar}
           onEmergencyStop={handleEmergencyStopClick}
+          onQuit={handleQuitAppClick}
         />
       ) : (
         <OrbOverlayPanel

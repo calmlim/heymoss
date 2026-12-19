@@ -222,6 +222,7 @@ export const EN_US: UiMessages = {
     ctxPrivacyOn: "Privacy Sleep",
     ctxPrivacyOff: "Unlock Privacy",
     ctxSettings: "Settings...",
+    ctxQuit: "Quit HeyMoss",
     steeredLabel: (txt) => `↪ Steered: ${txt}`,
     abortedLabel: "⏹ Stopped by instruction",
     privacyLockedBody: "Right-click companion to unlock.",

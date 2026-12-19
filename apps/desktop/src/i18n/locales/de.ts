@@ -222,6 +222,7 @@ export const DE_DE: UiMessages = {
     ctxPrivacyOn: "Datenschutz-Pause",
     ctxPrivacyOff: "Datenschutz-Pause beenden",
     ctxSettings: "Einstellungen...",
+    ctxQuit: "HeyMoss beenden",
     steeredLabel: (txt) => `↪ Umgelenkt: ${txt}`,
     abortedLabel: "⏹ Auf Anweisung gestoppt",
     privacyLockedBody: "Rechtsklick zum Entsperren.",

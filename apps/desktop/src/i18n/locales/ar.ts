@@ -222,6 +222,7 @@ export const AR_SA: UiMessages = {
     ctxPrivacyOn: "سكون الخصوصية",
     ctxPrivacyOff: "إلغاء سكون الخصوصية",
     ctxSettings: "الإعدادات...",
+    ctxQuit: "إنهاء HeyMoss",
     steeredLabel: (txt) => `↪ تم التوجيه: ${txt}`,
     abortedLabel: "⏹ تم الإيقاف بناءً على طلبك",
     privacyLockedBody: "انقر بزر الماوس الأيمن لإلغاء القفل.",

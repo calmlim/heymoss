@@ -222,6 +222,7 @@ export const JA_JP: UiMessages = {
     ctxPrivacyOn: "プライバシースリープ",
     ctxPrivacyOff: "プライバシー解除",
     ctxSettings: "設定...",
+    ctxQuit: "HeyMoss を終了",
     steeredLabel: (txt) => `↪ 軌道修正：${txt}`,
     abortedLabel: "⏹ 指示により中断",
     privacyLockedBody: "右クリックでいつでも解除できます。",

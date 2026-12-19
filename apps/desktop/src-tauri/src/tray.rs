@@ -217,21 +217,39 @@ fn build_tray_menu<R: Runtime, M: Manager<R>>(
     )
 }
 
-/// Immediately updates the OS system tray menu and native desktop window titles
-/// whenever the user changes UI language (zero restart required).
-pub(crate) fn refresh_tray_and_window_titles(app: &AppHandle, language: &str) {
+/// Updates native desktop window titles whenever UI language is resolved or changed.
+pub(crate) fn refresh_window_titles(app: &AppHandle, language: &str) {
     let labels = resolve_tray_labels(language);
-    if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        if let Ok(menu) = build_tray_menu(app, language) {
-            let _ = tray.set_menu(Some(menu));
-        }
-    }
     if let Some(settings) = app.get_webview_window("settings") {
         let _ = settings.set_title(labels.settings_title);
     }
     if let Some(pip) = app.get_webview_window("pip-stage") {
         let _ = pip.set_title(labels.pip_title);
     }
+}
+
+/// Immediately updates the OS system tray menu and native desktop window titles
+/// whenever the user changes UI language (zero restart required).
+pub(crate) fn refresh_tray_and_window_titles(app: &AppHandle, language: &str) {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        if let Ok(menu) = build_tray_menu(app, language) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+    refresh_window_titles(app, language);
+}
+
+/// Gracefully shuts down active sidecar / overlays, removes the OS tray icon
+/// cleanly (preventing stale ghost tray icons on Windows), and exits the app.
+pub(crate) async fn graceful_quit_app(app: &AppHandle) {
+    let state = app.state::<AppRuntimeState>();
+    state.kill_switch.trigger_emergency_stop();
+    state.takeover.reset();
+    hide_action_overlay(app, &state.overlay_hide_gen);
+    hide_ambient_stage_window(app);
+    state.sidecar.emergency_stop().await;
+    let _ = app.remove_tray_by_id(TRAY_ID);
+    app.exit(0);
 }
 
 pub(crate) fn setup_system_tray(
@@ -315,9 +333,7 @@ pub(crate) fn setup_system_tray(
             "tray_quit" => {
                 let handle = app_handle.clone();
                 tauri::async_runtime::spawn(async move {
-                    let state = handle.state::<AppRuntimeState>();
-                    state.sidecar.emergency_stop().await;
-                    handle.exit(0);
+                    graceful_quit_app(&handle).await;
                 });
             }
             _ => {}

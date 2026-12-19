@@ -222,6 +222,7 @@ export const ZH_CN: UiMessages = {
     ctxPrivacyOn: "隐私休眠",
     ctxPrivacyOff: "解除隐私休眠",
     ctxSettings: "设置中心...",
+    ctxQuit: "退出 HeyMoss",
     steeredLabel: (txt) => `↪ 已插话转向：${txt}`,
     abortedLabel: "⏹ 已按指令中止",
     privacyLockedBody: "右键悬浮体可随时解除隐私锁定。",

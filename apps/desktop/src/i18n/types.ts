@@ -303,6 +303,7 @@ export interface UiMessages {
     ctxPrivacyOn: string;
     ctxPrivacyOff: string;
     ctxSettings: string;
+    ctxQuit: string;
     steeredLabel: (text: string) => string;
     abortedLabel: string;
     privacyLockedBody: string;

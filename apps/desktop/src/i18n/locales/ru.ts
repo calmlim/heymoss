@@ -222,6 +222,7 @@ export const RU_RU: UiMessages = {
     ctxPrivacyOn: "Приватная пауза",
     ctxPrivacyOff: "Выйти из приватной паузы",
     ctxSettings: "Настройки...",
+    ctxQuit: "Выйти из HeyMoss",
     steeredLabel: (txt) => `↪ Скорректировано: ${txt}`,
     abortedLabel: "⏹ Остановлено по команде",
     privacyLockedBody: "Нажмите ПКМ по компаньону для разблокировки.",

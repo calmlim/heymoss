@@ -30,7 +30,10 @@ use security::kill_switch::KillSwitch;
 use security::secret_store::SecretStorageMode;
 use security::session_token::generate_session_token;
 use sidecar::SidecarManager;
-use tray::{refresh_tray_and_window_titles, resolve_tray_labels, setup_system_tray};
+use tray::{
+    graceful_quit_app, refresh_tray_and_window_titles, refresh_window_titles, resolve_tray_labels,
+    setup_system_tray,
+};
 use window_layout::{
     dispatch_action_overlay, hide_action_overlay, hide_ambient_stage_window,
     toggle_window_visibility, OrbWindowLayoutState,
@@ -232,6 +235,12 @@ async fn trigger_emergency_stop(
     let _ = app.emit("heymoss://orb-state", "idle");
     let _ = app.emit("heymoss://hud-notice", stop_notice);
     Ok(state.kill_switch.is_locked())
+}
+
+#[tauri::command]
+async fn quit_app(app: AppHandle) -> Result<(), String> {
+    graceful_quit_app(&app).await;
+    Ok(())
 }
 
 pub(crate) fn active_secret_mode(state: &AppRuntimeState) -> SecretStorageMode {
@@ -518,9 +527,10 @@ pub fn run() {
         })
         .setup(move |app| {
             if let Err(err) = setup_system_tray(app, tray_style, &tray_lang) {
+                eprintln!("[HeyMoss] Failed to initialize system tray: {err}");
                 tracing::warn!("Failed to initialize system tray: {err}");
             }
-            refresh_tray_and_window_titles(app.handle(), &tray_lang);
+            refresh_window_titles(app.handle(), &tray_lang);
 
             // Register standard OS-safe global shortcuts (never WH_KEYBOARD_LL)
             if let Some(sc) = cmd_bar_shortcut {
@@ -635,6 +645,7 @@ pub fn run() {
             window_layout::resize_command_bar,
             window_layout::trigger_voice_from_ui,
             trigger_emergency_stop,
+            quit_app,
             save_provider_secret,
             delete_provider_secret,
             list_configured_providers,
@@ -751,10 +762,10 @@ mod perception_tests {
             compute_orb_compact_dims(180, false)
         );
 
-        // Capsule stays lightweight while streamlined 6-item context menu reserves clean room
+        // Capsule stays lightweight while 7-item context menu (including Quit) reserves clean room
         assert_eq!(resolve_overlay_extra_height("none"), 0.0);
         assert!(resolve_overlay_extra_height("capsule") < 80.0);
-        assert!(resolve_overlay_extra_height("menu") >= 220.0);
+        assert!(resolve_overlay_extra_height("menu") >= 260.0);
         assert_eq!(resolve_effective_ui_language("auto", "zh-CN"), "zh-CN");
         assert_eq!(resolve_effective_ui_language("auto", "ru-RU"), "ru-RU");
         assert_eq!(resolve_effective_ui_language("en-US", "zh-CN"), "en-US");

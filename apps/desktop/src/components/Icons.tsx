@@ -53,6 +53,13 @@ export const StopSquareIcon = ({ size = 15, className }: IconProps) => (
   </svg>
 );
 
+export const PowerIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M12 3v8" />
+    <path d="M6.8 6.4a7.5 7.5 0 1 0 10.4 0" />
+  </svg>
+);
+
 export const SparkleOrbIcon = ({ size = 15, className }: IconProps) => (
   <svg {...baseProps(size, className)}>
     <circle cx="12" cy="12" r="7.5" />
