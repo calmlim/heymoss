@@ -16,8 +16,13 @@ export type OrbRendererType =
 
 export type OrbThemeCategory =
   | "organic"
+  | "creature"
   | "character"
   | "sci-fi"
+  | "light"
+  | "eastern"
+  | "western"
+  | "middle-eastern"
   | "minimal"
   | "artistic";
 

@@ -35,7 +35,7 @@ export class InkKoiTheme implements OrbThemePlugin {
   readonly description =
     "Eastern Zen sumi-e rice-paper sphere with swimming vermilion & ink koi and water ripples";
   readonly badge = "Zen";
-  readonly category = "artistic" as const;
+  readonly category = "eastern" as const;
   readonly rendererType = "canvas2d" as const;
 
   private canvas: HTMLCanvasElement | null = null;

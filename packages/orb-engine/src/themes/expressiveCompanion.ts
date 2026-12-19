@@ -1,5 +1,9 @@
 import type { OrbSignalFrame, OrbState } from "@heymoss/shared";
-import type { OrbThemeConfig, OrbThemePlugin } from "../types.js";
+import type {
+  OrbThemeCategory,
+  OrbThemeConfig,
+  OrbThemePlugin,
+} from "../types.js";
 
 export type CompanionVariant = "mist-wisp" | "obsidian-sprite" | "celadon-spirit";
 
@@ -25,6 +29,7 @@ interface VariantMeta {
   chineseName: string;
   description: string;
   badge: string;
+  category: OrbThemeCategory;
   bodyShape: "wisp" | "sphere";
   palettes: Record<OrbState, PaletteSpec>;
 }
@@ -279,6 +284,7 @@ export const COMPANION_VARIANTS: Record<CompanionVariant, VariantMeta> = {
     description:
       "HeyMoss default sculptural frosted-mist spirit with flowing tails and 3D expressive eyes",
     badge: "Default",
+    category: "organic",
     bodyShape: "wisp",
     palettes: MIST_WISP_PALETTES,
   },
@@ -289,6 +295,7 @@ export const COMPANION_VARIANTS: Record<CompanionVariant, VariantMeta> = {
     description:
       "Satin dark obsidian 3D sphere with curved luminous eyes and orbital instrumentation",
     badge: "Pro",
+    category: "organic",
     bodyShape: "sphere",
     palettes: OBSIDIAN_SPRITE_PALETTES,
   },
@@ -299,6 +306,7 @@ export const COMPANION_VARIANTS: Record<CompanionVariant, VariantMeta> = {
     description:
       "Translucent pale-jade porcelain spirit with serene warm-jade glow and expressive gaze",
     badge: "Jade",
+    category: "eastern",
     bodyShape: "sphere",
     palettes: CELADON_SPIRIT_PALETTES,
   },
@@ -315,6 +323,7 @@ export class ExpressiveCompanionTheme implements OrbThemePlugin {
   readonly chineseName: string;
   readonly description: string;
   readonly badge: string;
+  readonly category: OrbThemeCategory;
   readonly rendererType = "canvas2d" as const;
 
   private readonly meta: VariantMeta;
@@ -358,6 +367,7 @@ export class ExpressiveCompanionTheme implements OrbThemePlugin {
     this.chineseName = this.meta.chineseName;
     this.description = this.meta.description;
     this.badge = this.meta.badge;
+    this.category = this.meta.category;
     this.palette = clonePalette(this.meta.palettes.idle);
   }
 

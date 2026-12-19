@@ -16,6 +16,7 @@ export class MinimalHaloTheme implements OrbThemePlugin {
   readonly chineseName = "极简商务光环";
   readonly description = "Pure geometric luminous ring with zero eyes for ultra-quiet focus";
   readonly badge = "Silent";
+  readonly category = "minimal" as const;
   readonly rendererType = "canvas2d" as const;
 
   private canvas: HTMLCanvasElement | null = null;

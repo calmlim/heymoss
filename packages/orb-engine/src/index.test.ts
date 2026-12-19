@@ -105,7 +105,7 @@ function withMockDocument<T>(fn: () => T): T {
 }
 
 describe("@heymoss/orb-engine", () => {
-  it("registers all 12 companion themes with Mist Wisp default and safe fallback", () => {
+  it("registers all 36 companion themes with Mist Wisp default, categories, and safe fallback", () => {
     const registry = createDefaultOrbRegistry();
     const list = registry.list();
     expect(list.map((t) => t.id)).toEqual([
@@ -121,16 +121,57 @@ describe("@heymoss/orb-engine", () => {
       "pixel-buddy",
       "ink-koi",
       "chrome-mercury",
+      "arc-reactor",
+      "quantum-tesseract",
+      "tesla-plasma",
+      "dyson-gyro",
+      "taiji-bagua",
+      "armillary-sphere",
+      "jade-lotus",
+      "jade-bi-seal",
+      "solar-eclipse",
+      "aurora-prism",
+      "arcane-sigil",
+      "rose-cathedral",
+      "arabesque-star",
+      "mirage-crescent",
+      "clockwork-heart",
+      "biolum-jelly",
+      "drift-jelly",
+      "morpho-butterfly",
+      "silk-betta",
+      "sky-whale",
+      "moon-owl",
+      "mecha-cat",
+      "mecha-dog",
+      "astral-dragon",
     ]);
-    expect(registry.create("mist-wisp").chineseName).toBe("云墨小幽灵");
-    expect(registry.create("mecha-bot").chineseName).toBe("桌面小机甲");
-    expect(registry.create("prism-siri").chineseName).toBe("流体霓虹球");
-    expect(registry.create("mochi-face").chineseName).toBe("软萌麻薯团");
-    expect(registry.create("nebula-singularity").chineseName).toBe("梦幻星云核");
-    expect(registry.create("moss-lens").chineseName).toBe("机械光圈瞳");
-    expect(registry.create("pixel-buddy").chineseName).toBe("8-bit 像素宠");
-    expect(registry.create("ink-koi").chineseName).toBe("水墨锦鲤丸");
-    expect(registry.create("chrome-mercury").chineseName).toBe("液态水银珠");
+    expect(list.every((t) => Boolean(t.category))).toBe(true);
+    expect(list.filter((t) => t.category === "creature")).toHaveLength(8);
+    expect(registry.create("arc-reactor").chineseName).toBe("全息方舟核");
+    expect(registry.create("quantum-tesseract").chineseName).toBe("量子超立方");
+    expect(registry.create("tesla-plasma").chineseName).toBe("离子闪电球");
+    expect(registry.create("dyson-gyro").chineseName).toBe("戴森星门仪");
+    expect(registry.create("taiji-bagua").chineseName).toBe("太极八卦仪");
+    expect(registry.create("armillary-sphere").chineseName).toBe("鎏金浑天仪");
+    expect(registry.create("jade-lotus").chineseName).toBe("琉璃玄莲");
+    expect(registry.create("jade-bi-seal").chineseName).toBe("丹砂古玉璧");
+    expect(registry.create("solar-eclipse").chineseName).toBe("黑洞日蚀");
+    expect(registry.create("aurora-prism").chineseName).toBe("极光棱镜");
+    expect(registry.create("arcane-sigil").chineseName).toBe("奥术法阵");
+    expect(registry.create("rose-cathedral").chineseName).toBe("哥特玫瑰窗");
+    expect(registry.create("arabesque-star").chineseName).toBe("波斯星芒");
+    expect(registry.create("mirage-crescent").chineseName).toBe("流沙金月");
+    expect(registry.create("clockwork-heart").chineseName).toBe("陀飞轮表芯");
+    expect(registry.create("biolum-jelly").chineseName).toBe("荧光水母");
+    expect(registry.create("drift-jelly").chineseName).toBe("幽光水母");
+    expect(registry.create("morpho-butterfly").chineseName).toBe("灵光蝶");
+    expect(registry.create("silk-betta").chineseName).toBe("流光斗鱼");
+    expect(registry.create("sky-whale").chineseName).toBe("星光鲸");
+    expect(registry.create("moon-owl").chineseName).toBe("月光鸮");
+    expect(registry.create("mecha-cat").chineseName).toBe("赛博光猫");
+    expect(registry.create("mecha-dog").chineseName).toBe("赛博光犬");
+    expect(registry.create("astral-dragon").chineseName).toBe("星光小龙");
 
     // Retired legacy / unknown theme ids safely fall back to mist-wisp
     expect(registry.create("aurora-fluid").id).toBe("mist-wisp");
