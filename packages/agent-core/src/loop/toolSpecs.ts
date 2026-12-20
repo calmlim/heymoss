@@ -213,18 +213,38 @@ const DESKTOP_TOOLS: LlmToolDefinition[] = [
   },
   {
     name: "desktop_scroll",
-    description: "Scroll the active desktop window vertically or horizontally.",
+    description:
+      "Smoothly scroll or page up/down any open desktop app or primary browser webpage (Chrome, Safari, Edge, docs, feeds). Automatically aims the cursor into the target window content area when nx/ny are omitted. ALWAYS use desktop_scroll (NOT browser_scroll) to scroll webpages on the user's screen.",
     parameters: {
       type: "object",
       properties: {
-        deltaY: { type: "integer", description: "Vertical scroll lines (negative scrolls down)." },
+        direction: {
+          type: "string",
+          enum: ["down", "up", "left", "right"],
+          description:
+            "Preferred semantic scroll direction: 'down' moves further down the page/document, 'up' moves back toward the top.",
+        },
+        amount: {
+          type: "string",
+          enum: ["small", "half_page", "page"],
+          description:
+            "Scroll distance preset: 'page' (~1 full screen, default for 翻页 / page down), 'half_page' (~half screen), 'small' (a few lines).",
+        },
+        deltaY: {
+          type: "integer",
+          description:
+            "Optional numeric vertical scroll lines (negative scrolls down, positive scrolls up; e.g. -18 for a full page). Ignored in sign when `direction` is set.",
+        },
         deltaX: { type: "integer", description: "Optional horizontal scroll." },
-        nx: { type: "number", description: "Optional normalized X." },
-        ny: { type: "number", description: "Optional normalized Y." },
-        targetApp: { type: "string" },
+        nx: { type: "number", description: "Optional normalized X (auto-centered on target window if omitted)." },
+        ny: { type: "number", description: "Optional normalized Y (auto-centered on target window if omitted)." },
+        targetApp: {
+          type: "string",
+          description:
+            "Target application name (e.g. 'Google Chrome', 'Safari', 'Edge') when scrolling a webpage or non-focused visible window.",
+        },
         displayId: { type: "string", description: "Optional display identifier (e.g. 'main' or 'display:2')." },
       },
-      required: ["deltaY"],
     },
   },
   {
@@ -314,7 +334,8 @@ const BROWSER_TOOLS: LlmToolDefinition[] = [
   },
   {
     name: "browser_scroll",
-    description: "Scroll the virtual browser page vertically or horizontally.",
+    description:
+      "Scroll ONLY inside the isolated hidden Virtual PiP browser stage (never affects Chrome/Safari on the user's screen). Use desktop_scroll instead for normal webpages.",
     parameters: {
       type: "object",
       properties: {
@@ -623,7 +644,7 @@ export const NATIVE_AGENT_SYSTEM_PROMPT = [
   "For pure conversation or knowledge questions that need no computer actions, answer directly without calling tools.",
   "When the user asks to operate apps, browse/search the web, read screen content, control media, manage files, or draft/send messages, genuinely execute the task using native function-calling tools. NEVER fabricate pseudo-XML tags like <desktop.launch_app> or <｜DSML｜> in plain text.",
   "Dynamic app discovery: you can pass localized Chinese or English names directly to desktop_launch_app (e.g. 网易云音乐, 备忘录, 提醒事项, 谷歌浏览器, Safari, 邮件, 微信). If unsure of an app name, call desktop_list_apps first.",
-  "Primary browser workflow (Chrome / Safari / Edge): ALWAYS prefer `desktop_open_url` to open any website or search URL directly in ONE step (e.g. X/Twitter `https://x.com/search?q=...`, Google `https://www.google.com/search?q=...`, Baidu `https://www.baidu.com/s?wd=...`, GitHub `https://github.com/search?q=...`, YouTube `https://www.youtube.com/results?search_query=...`, Bilibili `https://search.bilibili.com/all?keyword=...`) instead of opening the homepage and clicking the search box or pressing Ctrl+T/Ctrl+L manually. When the user ONLY asks to open a site, run a search, or click a target (and does NOT ask to read or summarize page content), set `doneAfter: true` and a 1-line `doneSummary` on the final action tool call so HeyMoss finishes immediately without an extra summary LLM call or unnecessary `desktop_wait`/`desktop_inspect_ui` checks! When the user DOES ask to READ, SUMMARIZE, or CLICK content on an open browser webpage (even on a secondary monitor), call `desktop_inspect_ui({ appName: \"Google Chrome\" })` (which extracts the live Page Title, Page URL, document-order webpage body text, and clickable links/buttons/inputs with exact normalized coords); if the webpage is image/canvas-heavy or text is sparse, immediately follow with `desktop_ocr_screen({ targetApp: \"Google Chrome\" })` or `desktop_screenshot({ targetApp: \"Google Chrome\" })`. Only use virtual browser_* tools when the user asks for background research / PiP / not stealing cursor focus.",
+  "Primary browser workflow (Chrome / Safari / Edge): ALWAYS prefer `desktop_open_url` to open any website or search URL directly in ONE step (e.g. X/Twitter `https://x.com/search?q=...`, Google `https://www.google.com/search?q=...`, Baidu `https://www.baidu.com/s?wd=...`, GitHub `https://github.com/search?q=...`, YouTube `https://www.youtube.com/results?search_query=...`, Bilibili `https://search.bilibili.com/all?keyword=...`) instead of opening the homepage and clicking the search box or pressing Ctrl+T/Ctrl+L manually. When the user asks to scroll or page down/up a webpage or document on their screen (e.g. '往下翻页', '向上滚', 'scroll down'), ALWAYS call `desktop_scroll` with `direction: 'down' | 'up'` and `amount: 'page' | 'half_page'` (pass `targetApp` such as `'Google Chrome'` or `'Safari'` if a browser window is visible) and set `doneAfter: true` — NEVER call `browser_scroll` unless the Virtual PiP stage is explicitly open. When the user ONLY asks to open a site, run a search, scroll, or click a target (and does NOT ask to read or summarize page content), set `doneAfter: true` and a 1-line `doneSummary` on the final action tool call so HeyMoss finishes immediately without an extra summary LLM call or unnecessary `desktop_wait`/`desktop_inspect_ui` checks! When the user DOES ask to READ, SUMMARIZE, or CLICK content on an open browser webpage (even on a secondary monitor), call `desktop_inspect_ui({ appName: \"Google Chrome\" })` (which extracts the live Page Title, Page URL, document-order webpage body text, and clickable links/buttons/inputs with exact normalized coords); if the webpage is image/canvas-heavy or text is sparse, immediately follow with `desktop_ocr_screen({ targetApp: \"Google Chrome\" })` or `desktop_screenshot({ targetApp: \"Google Chrome\" })`. Only use virtual browser_* tools when the user asks for background research / PiP / not stealing cursor focus.",
   "Multi-monitor awareness: desktop_inspect_ui, desktop_ocr_screen, and desktop_screenshot automatically resolve the monitor hosting the target window and report `Display: <id>` in their output. Pass `displayId` (or `targetApp`) to desktop_click / desktop_scroll when operating windows on a secondary display.",
   "Visual / Electron / Canvas fallback: if desktop_inspect_ui returns sparse or empty controls (common in music players, Electron apps, or rich webpages), IMMEDIATELY call desktop_ocr_screen to read every visible text label with exact normalized (nx, ny) click coordinates, then desktop_click. Never repeat a failing desktop_inspect_ui more than twice.",
   "Media & Clipboard: use desktop_media_control for play/pause/next/previous/volume; use desktop_clipboard_read / desktop_clipboard_write when copying/pasting structured text.",

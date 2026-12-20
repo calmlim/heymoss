@@ -161,6 +161,59 @@ pub fn is_cursor_glide_hijacked(
     dist > HIJACK_THRESHOLD_PX
 }
 
+/// Splits a requested scroll vector `(delta_x, delta_y)` into smooth, trackpad-like
+/// easing increments scaled by `units_per_step` (e.g. pixels on macOS or wheel ticks on Windows).
+/// Guarantees the sum of all emitted steps equals `(delta_x * scale, delta_y * scale)`.
+pub fn compute_smooth_scroll_steps(delta_x: i32, delta_y: i32, scale: i32) -> Vec<(i32, i32)> {
+    let total_x = delta_x.clamp(-40, 40).saturating_mul(scale);
+    let total_y = delta_y.clamp(-40, 40).saturating_mul(scale);
+    if total_x == 0 && total_y == 0 {
+        return Vec::new();
+    }
+    let mag = delta_x.abs().max(delta_y.abs()).clamp(1, 40);
+    let steps: usize = if mag <= 3 {
+        3
+    } else if mag <= 8 {
+        5
+    } else {
+        8
+    };
+
+    // Smooth bell-shaped weights (gentle ramp-in, crisp cruise, gentle settle)
+    let mut weights = Vec::with_capacity(steps);
+    let mut weight_sum = 0.0f64;
+    for i in 0..steps {
+        let u = (i as f64 + 0.5) / (steps as f64);
+        let w = (std::f64::consts::PI * u).sin().max(0.2);
+        weights.push(w);
+        weight_sum += w;
+    }
+
+    let mut out = Vec::with_capacity(steps);
+    let mut acc_x = 0i32;
+    let mut acc_y = 0i32;
+    for (idx, w) in weights.iter().enumerate() {
+        let (sx, sy) = if idx + 1 == steps {
+            (total_x - acc_x, total_y - acc_y)
+        } else {
+            let frac = *w / weight_sum;
+            (
+                ((total_x as f64) * frac).round() as i32,
+                ((total_y as f64) * frac).round() as i32,
+            )
+        };
+        acc_x += sx;
+        acc_y += sy;
+        if sx != 0 || sy != 0 {
+            out.push((sx, sy));
+        }
+    }
+    if out.is_empty() {
+        out.push((total_x, total_y));
+    }
+    out
+}
+
 /// Validates and normalizes an external web URL for `ApplicationLauncher::open_url`.
 /// Strictly permits only `http://` and `https://` to prevent protocol / shell injection.
 pub fn validate_http_url(raw: &str) -> PlatformResult<String> {
@@ -613,6 +666,16 @@ pub trait ScreenPerceptionProvider: Send + Sync {
     /// Resolves which display currently hosts the given target window (or the active external window).
     fn resolve_display_for_target(&self, _target: Option<&ExternalWindowRef>) -> String {
         "main".into()
+    }
+
+    /// Resolves a normalized point inside the target window's scrollable content area
+    /// (centered horizontally, slightly below title/address bars vertically) so scroll
+    /// wheel events always land inside the intended webpage or document.
+    fn resolve_target_window_center(
+        &self,
+        _target: Option<&ExternalWindowRef>,
+    ) -> Option<DisplayNormalizedCoord> {
+        None
     }
 
     /// Captures a scaled JPEG snapshot of the active display on demand.

@@ -276,6 +276,14 @@ function buildFastFinishSummary(
         return lang === "zh-TW" ? `✓ 已開啟 ${app}` : `✓ 已打开 ${app}`;
       }
     }
+    if (act.tool === "desktop.scroll" || act.tool === "browser.scroll") {
+      const dy = Number(act.params["deltaY"] ?? -12);
+      const isDown = act.tool === "browser.scroll" ? dy >= 0 : dy <= 0;
+      if (lang === "zh-TW") {
+        return isDown ? "✓ 已向下翻頁" : "✓ 已向上翻頁";
+      }
+      return isDown ? "✓ 已向下翻页" : "✓ 已向上翻页";
+    }
     return "✓ 已完成";
   }
   if (lang === "ja") return "✓ 完了しました";
@@ -1249,8 +1257,40 @@ export class AutonomousAgentLoop {
     }
 
     if (act.tool === "browser.scroll") {
-      const deltaY = Number(act.params["deltaY"] ?? 420);
+      const deltaY = Number(act.params["deltaY"] ?? 560);
       const deltaX = Number(act.params["deltaX"] ?? 0);
+      // Safety net: if the Virtual PiP browser is NOT even open, the LLM mistakenly picked
+      // `browser_scroll` for the user's foreground Chrome/Safari webpage. Seamlessly redirect
+      // to `desktop.scroll` (converting sign convention: browser positive-down -> desktop negative-down).
+      if (this.browserPip.getState() === "closed" && hostDesktopInvoker) {
+        const magY =
+          deltaY === 0
+            ? 0
+            : Math.max(8, Math.min(36, Math.round(Math.abs(deltaY) / 36)));
+        const desktopDy = deltaY === 0 ? 0 : -Math.sign(deltaY) * magY;
+        const magX =
+          deltaX === 0
+            ? 0
+            : Math.max(4, Math.min(24, Math.round(Math.abs(deltaX) / 36)));
+        const desktopDx = deltaX === 0 ? 0 : -Math.sign(deltaX) * magX;
+        const redirectedParams = {
+          deltaY: desktopDy,
+          deltaX: desktopDx,
+        };
+        const outcome = await this.toolExecutor.execute(
+          { actionId, toolName: "desktop.scroll", params: redirectedParams },
+          async (p) => {
+            const res = await hostDesktopInvoker("scroll", p);
+            if (!res.ok) {
+              throw new Error(res.output || "Desktop scroll redirect failed");
+            }
+            return res.output;
+          },
+          execCtx,
+        );
+        return { outcome };
+      }
+
       const outcome = await this.toolExecutor.execute(
         { actionId, toolName: "browser.scroll", params: act.params },
         async () => {

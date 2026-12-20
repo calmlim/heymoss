@@ -580,6 +580,57 @@ impl ScreenPerceptionProvider for MacOsPlatform {
         self.resolve_target_display_info(target).2.display_id
     }
 
+    fn resolve_target_window_center(
+        &self,
+        target: Option<&ExternalWindowRef>,
+    ) -> Option<DisplayNormalizedCoord> {
+        let all = native_cg::list_active_displays();
+        let infos: Vec<DisplayBoundsInfo> = all.iter().map(|(_, _, info)| info.clone()).collect();
+        if infos.is_empty() {
+            return None;
+        }
+
+        let rect = target
+            .and_then(|t| native_cg::find_window_bounds_cg(t.pid, &t.app_name))
+            .or_else(|| {
+                self.get_foreground_app().ok().and_then(|fg| {
+                    if !fg.is_heymoss_self && !fg.app_name.is_empty() {
+                        native_cg::find_window_bounds_cg(fg.pid, &fg.app_name)
+                    } else {
+                        None
+                    }
+                })
+            })
+            .or_else(|| {
+                self.get_last_external_target()
+                    .ok()
+                    .and_then(|last| native_cg::find_window_bounds_cg(last.pid, &last.app_name))
+            })?;
+
+        if rect.size.width < 40.0 || rect.size.height < 40.0 {
+            return None;
+        }
+
+        let disp = select_display_for_rect(
+            &infos,
+            rect.origin.x,
+            rect.origin.y,
+            rect.size.width,
+            rect.size.height,
+        )?;
+        let cx = rect.origin.x + rect.size.width * 0.5;
+        // Aim slightly below top chrome (tab bar / address bar / title bar)
+        let cy = rect.origin.y + (rect.size.height * 0.56).min((rect.size.height - 28.0).max(20.0));
+        let nx = ((cx - disp.origin_x) / disp.width.max(1.0)).clamp(0.05, 0.95);
+        let ny = ((cy - disp.origin_y) / disp.height.max(1.0)).clamp(0.08, 0.94);
+
+        Some(DisplayNormalizedCoord {
+            display_id: disp.display_id,
+            nx,
+            ny,
+        })
+    }
+
     fn capture_active_screen(&self, max_dimension_px: u32) -> PlatformResult<CapturedScreenFrame> {
         self.capture_display_screen(max_dimension_px, None)
     }

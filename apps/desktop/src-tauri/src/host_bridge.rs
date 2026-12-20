@@ -1331,24 +1331,41 @@ pub fn execute_host_action(
             if let Err((code, msg)) = ensure_safe_for_injection(ctx, req.target_app.as_deref()) {
                 return HostDesktopActionResponse::err_text(code, msg);
             }
-            let target_disp = resolve_action_display_id(
+            let resolved_target = resolve_target_window(
+                &*ctx.platform,
+                req.target_app.as_deref(),
+                req.app_id.as_deref(),
+            );
+            let mut target_disp = resolve_action_display_id(
                 ctx,
                 req.display_id.as_deref(),
                 req.target_app.as_deref(),
             );
-            remember_display_id(ctx, &target_disp);
+            // Always aim scroll events inside the target window's scrollable content area
+            // when explicit (nx, ny) are omitted — on macOS, wheel events route strictly to
+            // whichever window sits under the cursor pointer, NOT the focused window.
             let coord = match (req.nx, req.ny) {
-                (Some(nx), Some(ny)) => Some(DisplayNormalizedCoord {
+                (Some(nx), Some(ny)) => DisplayNormalizedCoord {
                     display_id: target_disp.clone(),
-                    nx,
-                    ny,
-                }),
-                _ => None,
+                    nx: nx.clamp(0.0, 1.0),
+                    ny: ny.clamp(0.0, 1.0),
+                },
+                _ => ctx
+                    .platform
+                    .resolve_target_window_center(resolved_target.as_ref())
+                    .unwrap_or_else(|| DisplayNormalizedCoord {
+                        display_id: target_disp.clone(),
+                        nx: 0.5,
+                        ny: 0.56,
+                    }),
             };
+            target_disp = coord.display_id.clone();
+            remember_display_id(ctx, &target_disp);
+
             let dx = req.delta_x.unwrap_or(0);
-            let dy = req.delta_y.unwrap_or(-5);
+            let dy = req.delta_y.unwrap_or(-16);
             ctx.kill_switch.arm_for_acting();
-            let res = ctx.platform.scroll(coord.as_ref(), dx, dy);
+            let res = ctx.platform.scroll(Some(&coord), dx, dy);
             ctx.kill_switch.disarm_when_idle();
             match res {
                 Ok(()) => {
@@ -1361,8 +1378,8 @@ pub fn execute_host_action(
                             id: next_overlay_id("scroll"),
                             kind: "scroll".into(),
                             display_id: Some(target_disp),
-                            nx: req.nx.map(|v| v.clamp(0.0, 1.0)),
-                            ny: req.ny.map(|v| v.clamp(0.0, 1.0)),
+                            nx: Some(coord.nx),
+                            ny: Some(coord.ny),
                             label: if dy < 0 {
                                 "Scroll Down".into()
                             } else if dy > 0 {

@@ -151,8 +151,56 @@ export function normalizeActionParams(
       p["displayId"] = p["display_id"];
     }
   } else if (canonicalTool === "desktop.scroll") {
-    if (typeof p["deltaY"] !== "number" && typeof p["amount"] === "number") {
-      p["deltaY"] = p["amount"];
+    const rawDir =
+      typeof p["direction"] === "string"
+        ? p["direction"].trim().toLowerCase()
+        : "";
+    const rawAmount = p["amount"];
+    let presetMagnitude: number | null = null;
+    if (typeof rawAmount === "string") {
+      const a = rawAmount.trim().toLowerCase();
+      if (a.includes("half") || a.includes("半")) {
+        presetMagnitude = 10;
+      } else if (a.includes("small") || a.includes("line") || a.includes("小") || a.includes("微")) {
+        presetMagnitude = 5;
+      } else if (a.includes("page") || a.includes("screen") || a.includes("页") || a.includes("屏")) {
+        presetMagnitude = 18;
+      }
+    } else if (typeof rawAmount === "number" && Number.isFinite(rawAmount)) {
+      if (typeof p["deltaY"] !== "number") {
+        p["deltaY"] = rawAmount;
+      }
+    }
+
+    if (rawDir === "down" || rawDir === "up") {
+      const sign = rawDir === "down" ? -1 : 1;
+      const numericMag =
+        typeof p["deltaY"] === "number" && Number.isFinite(p["deltaY"]) && p["deltaY"] !== 0
+          ? Math.abs(Math.round(p["deltaY"]))
+          : null;
+      // Default semantic page scroll to a full page (18 units ~ 680px); never let tiny 1-line values stall paging
+      const mag = presetMagnitude ?? (numericMag !== null ? Math.max(numericMag, 6) : 18);
+      p["deltaY"] = sign * Math.min(mag, 40);
+    } else if (rawDir === "left" || rawDir === "right") {
+      const sign = rawDir === "right" ? -1 : 1;
+      const numericMag =
+        typeof p["deltaX"] === "number" && Number.isFinite(p["deltaX"]) && p["deltaX"] !== 0
+          ? Math.abs(Math.round(p["deltaX"]))
+          : null;
+      const mag = presetMagnitude ?? (numericMag !== null ? Math.max(numericMag, 5) : 10);
+      p["deltaX"] = sign * Math.min(mag, 40);
+      if (typeof p["deltaY"] !== "number") {
+        p["deltaY"] = 0;
+      }
+    } else if (typeof p["deltaY"] !== "number" && typeof p["deltaX"] !== "number") {
+      p["deltaY"] = -(presetMagnitude ?? 16);
+    } else if (presetMagnitude !== null && typeof p["deltaY"] === "number") {
+      const sign = p["deltaY"] > 0 ? 1 : -1;
+      p["deltaY"] = sign * presetMagnitude;
+    }
+
+    if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {
+      p["targetApp"] = p["appName"];
     }
     if (typeof p["displayId"] !== "string" && typeof p["display_id"] === "string") {
       p["displayId"] = p["display_id"];

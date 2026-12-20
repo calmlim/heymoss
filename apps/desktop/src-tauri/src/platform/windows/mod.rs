@@ -983,6 +983,7 @@ impl InputController for WindowsPlatform {
         delta_x: i32,
         delta_y: i32,
     ) -> PlatformResult<()> {
+        use crate::platform::traits::compute_smooth_scroll_steps;
         use native_win32::*;
         if let Some(c) = coord {
             c.validate()?;
@@ -994,46 +995,54 @@ impl InputController for WindowsPlatform {
                 f64::from(disp.phys_h),
             )?;
             glide_cursor_windows(self, (x, y))?;
-            thread::sleep(Duration::from_millis(12));
+            thread::sleep(Duration::from_millis(20));
         }
-        let mut inputs: Vec<Input> = Vec::new();
-        if delta_y != 0 {
-            inputs.push(Input {
-                r#type: INPUT_MOUSE,
-                u: InputUnion {
-                    mi: MouseInput {
-                        dx: 0,
-                        dy: 0,
-                        mouse_data: (delta_y.clamp(-20, 20) * 120) as u32,
-                        dw_flags: MOUSEEVENTF_WHEEL,
-                        time: 0,
-                        dw_extra_info: 0,
+
+        // Smooth multi-frame wheel ticks (dy=-18 page scroll -> -720 wheel ticks = 6 detents)
+        let steps = compute_smooth_scroll_steps(delta_x, delta_y, 40);
+        for (idx, (sx, sy)) in steps.iter().enumerate() {
+            let mut inputs: Vec<Input> = Vec::new();
+            if *sy != 0 {
+                inputs.push(Input {
+                    r#type: INPUT_MOUSE,
+                    u: InputUnion {
+                        mi: MouseInput {
+                            dx: 0,
+                            dy: 0,
+                            mouse_data: *sy as u32,
+                            dw_flags: MOUSEEVENTF_WHEEL,
+                            time: 0,
+                            dw_extra_info: 0,
+                        },
                     },
-                },
-            });
-        }
-        if delta_x != 0 {
-            inputs.push(Input {
-                r#type: INPUT_MOUSE,
-                u: InputUnion {
-                    mi: MouseInput {
-                        dx: 0,
-                        dy: 0,
-                        mouse_data: (delta_x.clamp(-20, 20) * 120) as u32,
-                        dw_flags: MOUSEEVENTF_HWHEEL,
-                        time: 0,
-                        dw_extra_info: 0,
+                });
+            }
+            if *sx != 0 {
+                inputs.push(Input {
+                    r#type: INPUT_MOUSE,
+                    u: InputUnion {
+                        mi: MouseInput {
+                            dx: 0,
+                            dy: 0,
+                            mouse_data: *sx as u32,
+                            dw_flags: MOUSEEVENTF_HWHEEL,
+                            time: 0,
+                            dw_extra_info: 0,
+                        },
                     },
-                },
-            });
-        }
-        if !inputs.is_empty() {
-            unsafe {
-                SendInput(
-                    inputs.len() as u32,
-                    inputs.as_ptr(),
-                    size_of::<Input>() as i32,
-                );
+                });
+            }
+            if !inputs.is_empty() {
+                unsafe {
+                    SendInput(
+                        inputs.len() as u32,
+                        inputs.as_ptr(),
+                        size_of::<Input>() as i32,
+                    );
+                }
+            }
+            if idx + 1 < steps.len() {
+                thread::sleep(Duration::from_millis(14));
             }
         }
         Ok(())

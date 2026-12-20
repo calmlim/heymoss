@@ -3063,4 +3063,134 @@ describe("@heymoss/agent-core", () => {
     expect(minimalBodies[1]?.["reasoning"]).toEqual({ effort: "minimal" });
     expect(minimalBodies[2]?.["reasoning"]).toEqual({ effort: "minimal" });
   });
+
+  it("normalizes semantic desktop_scroll direction/amount and redirects stray browser_scroll when PiP is closed", async () => {
+    const token = "scroll-test-token-0123456789abcdef0123456789abcdef";
+    const sidecar = await startAuthenticatedSidecar({ sessionToken: token });
+    cleanups.push(sidecar.close);
+
+    const bridgeCalls: Array<{ action: string; params: Record<string, unknown> }> = [];
+    const mockBridge = await startMockServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) {
+        chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      }
+      const parsed = JSON.parse(Buffer.concat(chunks).toString("utf-8")) as {
+        action: string;
+        [k: string]: unknown;
+      };
+      bridgeCalls.push({ action: parsed.action, params: parsed });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          output: `Scrolled dy=${String(parsed["deltaY"] ?? 0)}`,
+        }),
+      );
+    });
+
+    let callNum = 0;
+    const mockLlm = await startMockServer((_req, res) => {
+      callNum += 1;
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      if (callNum === 1) {
+        // Turn 1: semantic direction="down", amount="page", even with wrong positive deltaY=3
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "call_scroll_1",
+                      function: {
+                        name: "desktop_scroll",
+                        arguments: JSON.stringify({
+                          direction: "down",
+                          amount: "page",
+                          deltaY: 3,
+                          targetApp: "Google Chrome",
+                          doneAfter: true,
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          })}\n\n`,
+        );
+      } else {
+        // Turn 2: LLM mistakenly picks browser_scroll({ deltaY: 650 }) while PiP is closed
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "call_scroll_2",
+                      function: {
+                        name: "browser_scroll",
+                        arguments: JSON.stringify({
+                          deltaY: 650,
+                          doneAfter: true,
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          })}\n\n`,
+        );
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const cfg = createDefaultConfig();
+    cfg.language = "zh-CN";
+    cfg.actionApprovalPolicy = "auto_allow";
+    cfg.replyVerbosity = "concise";
+    cfg.modelRouting.defaultProfile.baseUrl = mockLlm.url;
+
+    const sendTurn = async (turnId: string, text: string) =>
+      fetch(`http://${sidecar.host}:${sidecar.port}/v1/chat/stream`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          turn: {
+            turnId,
+            inputChannel: "voice",
+            text,
+            attachments: [],
+            timestamp: Date.now(),
+          },
+          config: cfg,
+          apiKey: "sk-scroll-test",
+          hostBridgeUrl: mockBridge.url,
+        }),
+      });
+
+    const r1 = await sendTurn("t-scroll-1", "对网页往下翻页");
+    expect(r1.status).toBe(200);
+    const body1 = await r1.text();
+    expect(body1).toContain("已向下翻页");
+    expect(bridgeCalls[0]?.action).toBe("scroll");
+    expect(bridgeCalls[0]?.params["deltaY"]).toBe(-18);
+    expect(bridgeCalls[0]?.params["targetApp"]).toBe("Google Chrome");
+
+    const r2 = await sendTurn("t-scroll-2", "再往下翻一页");
+    expect(r2.status).toBe(200);
+    const body2 = await r2.text();
+    expect(body2).toContain("已向下翻页");
+    expect(bridgeCalls[1]?.action).toBe("scroll");
+    expect(Number(bridgeCalls[1]?.params["deltaY"])).toBe(-18);
+  });
 });

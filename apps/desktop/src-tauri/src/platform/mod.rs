@@ -215,4 +215,22 @@ mod tests {
             (460.0, 200.0),
         ));
     }
+
+    #[test]
+    fn smooth_scroll_steps_conserve_total_distance() {
+        use super::traits::compute_smooth_scroll_steps;
+
+        assert!(compute_smooth_scroll_steps(0, 0, 38).is_empty());
+
+        let page_down = compute_smooth_scroll_steps(0, -18, 38);
+        assert_eq!(page_down.len(), 8);
+        let sum_y: i32 = page_down.iter().map(|(_, y)| *y).sum();
+        assert_eq!(sum_y, -18 * 38);
+        assert!(page_down.iter().all(|(x, y)| *x == 0 && *y < 0));
+
+        let page_up = compute_smooth_scroll_steps(0, 10, 40);
+        assert_eq!(page_up.len(), 8);
+        let sum_up: i32 = page_up.iter().map(|(_, y)| *y).sum();
+        assert_eq!(sum_up, 400);
+    }
 }

@@ -331,6 +331,7 @@ impl InputController for MacOsPlatform {
         delta_x: i32,
         delta_y: i32,
     ) -> PlatformResult<()> {
+        use crate::platform::traits::compute_smooth_scroll_steps;
         use native_cg::*;
 
         if !has_accessibility_permission() {
@@ -346,17 +347,36 @@ impl InputController for MacOsPlatform {
             let (x, y) =
                 c.to_logical_pixels(disp.origin_x, disp.origin_y, disp.width, disp.height)?;
             glide_cursor_macos(self, src_ptr, (x, y), K_CG_MOUSE_BUTTON_LEFT)?;
-            thread::sleep(Duration::from_millis(12));
+            thread::sleep(Duration::from_millis(20));
         }
 
-        let dy = delta_y.clamp(-40, 40);
-        let dx = delta_x.clamp(-40, 40);
-        let scroll_evt = OwnedCf::from_raw(unsafe {
-            CGEventCreateScrollWheelEvent(src_ptr, K_CG_SCROLL_EVENT_UNIT_LINE, 2, dy, dx)
-        })
-        .ok_or_else(|| PlatformError::Internal("failed creating scroll wheel event".into()))?;
+        // Convert logical scroll units to smooth multi-frame pixel increments
+        // (e.g. dy=-18 page scroll -> ~684px over 8 eased frames, ~112ms total).
+        let steps = compute_smooth_scroll_steps(delta_x, delta_y, 38);
+        for (idx, (sx, sy)) in steps.iter().enumerate() {
+            let scroll_evt = if *sx == 0 {
+                // Single-axis fixed-arg call avoids variadic stack slots on Apple Silicon ARM64
+                OwnedCf::from_raw(unsafe {
+                    CGEventCreateScrollWheelEvent(src_ptr, K_CG_SCROLL_EVENT_UNIT_PIXEL, 1, *sy)
+                })
+            } else {
+                OwnedCf::from_raw(unsafe {
+                    CGEventCreateScrollWheelEvent(
+                        src_ptr,
+                        K_CG_SCROLL_EVENT_UNIT_PIXEL,
+                        2,
+                        *sy,
+                        *sx,
+                    )
+                })
+            }
+            .ok_or_else(|| PlatformError::Internal("failed creating scroll wheel event".into()))?;
 
-        unsafe { CGEventPost(K_CG_HID_EVENT_TAP, scroll_evt.as_ptr()) };
+            unsafe { CGEventPost(K_CG_HID_EVENT_TAP, scroll_evt.as_ptr()) };
+            if idx + 1 < steps.len() {
+                thread::sleep(Duration::from_millis(14));
+            }
+        }
         Ok(())
     }
 
