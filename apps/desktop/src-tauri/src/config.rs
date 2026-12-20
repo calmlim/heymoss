@@ -26,6 +26,28 @@ pub struct ModelProfile {
     pub protocol: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thinking_level: Option<String>,
+    /// Logical slot key inside encrypted secret store (never stores plaintext API keys).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedModelProfile {
+    pub id: String,
+    pub name: String,
+    pub provider_id: String,
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +55,10 @@ pub struct ModelProfile {
 pub struct ModelRoutingConfig {
     pub simple_mode: bool,
     pub default_profile: ModelProfile,
+    #[serde(default)]
+    pub saved_profiles: Vec<SavedModelProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_profile_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fast_brain_profile: Option<ModelProfile>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -266,7 +292,20 @@ impl Default for HeyMossConfig {
                     base_url: Some("https://api.deepseek.com/v1".into()),
                     protocol: None,
                     thinking_level: Some("off".into()),
+                    secret_key: None,
                 },
+                saved_profiles: vec![SavedModelProfile {
+                    id: "profile-default".into(),
+                    name: "DeepSeek · deepseek-flash".into(),
+                    provider_id: "deepseek".into(),
+                    model: "deepseek-flash".into(),
+                    base_url: Some("https://api.deepseek.com/v1".into()),
+                    protocol: None,
+                    thinking_level: Some("off".into()),
+                    secret_key: None,
+                    updated_at: None,
+                }],
+                active_profile_id: Some("profile-default".into()),
                 fast_brain_profile: None,
                 action_brain_profile: None,
                 vision_eye_profile: None,
@@ -397,6 +436,67 @@ mod tests {
         save_config_to_path(&path, &custom).unwrap();
         let preserved = load_config_from_path(&path);
         assert_eq!(preserved.cost_policy.max_tokens_per_task, 77_777);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saved_model_profiles_round_trip_and_accept_legacy_json() {
+        let dir = std::env::temp_dir().join("heymoss_saved_profiles_test");
+        let path = dir.join("config.json");
+
+        let mut cfg = HeyMossConfig::default();
+        cfg.model_routing.saved_profiles.push(super::SavedModelProfile {
+            id: "prof_custom_1".into(),
+            name: "Company Relay Claude".into(),
+            provider_id: "custom_openai".into(),
+            model: "claude-sonnet-4".into(),
+            base_url: Some("https://relay.example.com/v1".into()),
+            protocol: Some("anthropic".into()),
+            thinking_level: Some("low".into()),
+            secret_key: Some("profile:prof_custom_1".into()),
+            updated_at: Some(1_735_000_000_000),
+        });
+        cfg.model_routing.active_profile_id = Some("prof_custom_1".into());
+        cfg.model_routing.default_profile.secret_key = Some("profile:prof_custom_1".into());
+
+        save_config_to_path(&path, &cfg).unwrap();
+        let loaded = load_config_from_path(&path);
+        assert_eq!(loaded.model_routing.saved_profiles.len(), 2);
+        assert_eq!(
+            loaded.model_routing.active_profile_id.as_deref(),
+            Some("prof_custom_1")
+        );
+        assert_eq!(
+            loaded.model_routing.default_profile.secret_key.as_deref(),
+            Some("profile:prof_custom_1")
+        );
+        assert_eq!(
+            loaded.model_routing.saved_profiles[1].name,
+            "Company Relay Claude"
+        );
+
+        // Legacy config JSON missing savedProfiles / activeProfileId / secretKey must still deserialize
+        let mut raw_val: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        if let Some(routing) = raw_val
+            .get_mut("modelRouting")
+            .and_then(|v| v.as_object_mut())
+        {
+            routing.remove("savedProfiles");
+            routing.remove("activeProfileId");
+            if let Some(def) = routing
+                .get_mut("defaultProfile")
+                .and_then(|v| v.as_object_mut())
+            {
+                def.remove("secretKey");
+            }
+        }
+        std::fs::write(&path, serde_json::to_string_pretty(&raw_val).unwrap()).unwrap();
+        let legacy_loaded = load_config_from_path(&path);
+        assert!(legacy_loaded.model_routing.saved_profiles.is_empty());
+        assert!(legacy_loaded.model_routing.active_profile_id.is_none());
+        assert!(legacy_loaded.model_routing.default_profile.secret_key.is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

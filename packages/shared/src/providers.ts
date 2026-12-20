@@ -191,8 +191,17 @@ export const ModelProfileSchema = z.object({
   baseUrl: z.string().trim().url().optional(),
   protocol: LlmProtocolSchema.optional(),
   thinkingLevel: ThinkingLevelSchema.optional(),
+  /** Logical slot key inside encrypted secret store (never stores plaintext API keys). */
+  secretKey: z.string().trim().min(1).optional(),
 });
 export type ModelProfile = z.infer<typeof ModelProfileSchema>;
+
+export const SavedModelProfileSchema = ModelProfileSchema.extend({
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1),
+  updatedAt: z.number().int().nonnegative().optional(),
+});
+export type SavedModelProfile = z.infer<typeof SavedModelProfileSchema>;
 
 export const DecisionPlaneModeSchema = z.enum([
   "auto_fallback",
@@ -204,6 +213,8 @@ export type DecisionPlaneMode = z.infer<typeof DecisionPlaneModeSchema>;
 export const ModelRoutingConfigSchema = z.object({
   simpleMode: z.boolean(),
   defaultProfile: ModelProfileSchema,
+  savedProfiles: z.array(SavedModelProfileSchema).default([]),
+  activeProfileId: z.string().trim().min(1).optional(),
   fastBrainProfile: ModelProfileSchema.optional(),
   actionBrainProfile: ModelProfileSchema.optional(),
   visionEyeProfile: ModelProfileSchema.optional(),
@@ -212,15 +223,133 @@ export const ModelRoutingConfigSchema = z.object({
 });
 export type ModelRoutingConfig = z.infer<typeof ModelRoutingConfigSchema>;
 
+export function buildSecretKeyForProfile(profileId: string): string {
+  return `profile:${profileId.trim()}`;
+}
+
+export function resolveProfileSecretKey(
+  profile: Pick<ModelProfile, "providerId" | "secretKey">,
+): string {
+  const custom = profile.secretKey?.trim();
+  return custom ? custom : profile.providerId;
+}
+
+export function toRuntimeModelProfile(saved: SavedModelProfile): ModelProfile {
+  return {
+    providerId: saved.providerId,
+    model: saved.model,
+    baseUrl: saved.baseUrl,
+    protocol: saved.protocol,
+    thinkingLevel: saved.thinkingLevel,
+    secretKey: saved.secretKey,
+  };
+}
+
+export function suggestSavedProfileName(
+  providerId: LlmProviderId,
+  model: string,
+  customProviderLabel?: string,
+): string {
+  const preset = getProviderPreset(providerId);
+  const providerLabel =
+    providerId === "custom_openai" && customProviderLabel?.trim()
+      ? customProviderLabel.trim()
+      : preset.name;
+  const trimmedModel = model.trim();
+  return trimmedModel ? `${providerLabel} · ${trimmedModel}` : providerLabel;
+}
+
+export function createSavedProfileId(): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `prof_${Date.now().toString(36)}_${rand}`;
+}
+
+export function ensureSavedModelProfiles(
+  routing: ModelRoutingConfig,
+  customProviderLabel?: string,
+): ModelRoutingConfig {
+  const existing = Array.isArray(routing.savedProfiles)
+    ? routing.savedProfiles
+    : [];
+  if (existing.length > 0) {
+    const hasActive =
+      Boolean(routing.activeProfileId) &&
+      existing.some((p) => p.id === routing.activeProfileId);
+    if (hasActive) {
+      return routing;
+    }
+    const matched = existing.find(
+      (p) =>
+        p.providerId === routing.defaultProfile.providerId &&
+        p.model === routing.defaultProfile.model &&
+        (p.baseUrl ?? "") === (routing.defaultProfile.baseUrl ?? "") &&
+        (p.secretKey ?? "") === (routing.defaultProfile.secretKey ?? ""),
+    );
+    return {
+      ...routing,
+      savedProfiles: existing,
+      activeProfileId: matched?.id ?? existing[0]?.id,
+    };
+  }
+
+  const migratedId = "profile-default";
+  const def = routing.defaultProfile;
+  const migrated: SavedModelProfile = {
+    id: migratedId,
+    name: suggestSavedProfileName(
+      def.providerId,
+      def.model,
+      customProviderLabel,
+    ),
+    providerId: def.providerId,
+    model: def.model,
+    baseUrl: def.baseUrl,
+    protocol: def.protocol,
+    thinkingLevel: def.thinkingLevel,
+    secretKey: def.secretKey,
+  };
+  return {
+    ...routing,
+    savedProfiles: [migrated],
+    activeProfileId: migratedId,
+  };
+}
+
+export function activateSavedModelProfile(
+  routing: ModelRoutingConfig,
+  profileId: string,
+): ModelRoutingConfig {
+  const existing = routing.savedProfiles ?? [];
+  const target = existing.find((p) => p.id === profileId);
+  if (!target) {
+    return routing;
+  }
+  return {
+    ...routing,
+    activeProfileId: target.id,
+    defaultProfile: toRuntimeModelProfile(target),
+  };
+}
+
 export function createDefaultModelRoutingConfig(): ModelRoutingConfig {
+  const defaultSavedId = "profile-default";
+  const defaultProfile: ModelProfile = {
+    providerId: "deepseek",
+    model: "deepseek-flash",
+    baseUrl: "https://api.deepseek.com/v1",
+    thinkingLevel: "off",
+  };
   return {
     simpleMode: true,
-    defaultProfile: {
-      providerId: "deepseek",
-      model: "deepseek-flash",
-      baseUrl: "https://api.deepseek.com/v1",
-      thinkingLevel: "off",
-    },
+    defaultProfile,
+    savedProfiles: [
+      {
+        id: defaultSavedId,
+        name: "DeepSeek · deepseek-flash",
+        ...defaultProfile,
+      },
+    ],
+    activeProfileId: defaultSavedId,
     decisionPlaneMode: "auto_fallback",
     decisionModel: "gemini-decision-2",
   };

@@ -40,6 +40,7 @@ fn load_voice_key_or_default(
     mode: SecretStorageMode,
     dedicated_slot: &str,
     default_provider: &str,
+    default_secret_key: Option<&str>,
     service_url: Option<&str>,
 ) -> Result<Option<String>, String> {
     if let Some(key) = security::secret_store::load_api_key(platform, mode, dedicated_slot)? {
@@ -48,7 +49,12 @@ fn load_voice_key_or_default(
     if is_loopback_url(service_url) || default_provider == "ollama" {
         return Ok(None);
     }
-    security::secret_store::load_api_key(platform, mode, default_provider)
+    security::secret_store::load_api_key_for_profile(
+        platform,
+        mode,
+        default_provider,
+        default_secret_key,
+    )
 }
 
 #[tauri::command]
@@ -161,6 +167,7 @@ pub(crate) async fn transcribe_voice(
         secret_mode,
         "voice_stt",
         &cfg.model_routing.default_profile.provider_id,
+        cfg.model_routing.default_profile.secret_key.as_deref(),
         cfg.voice_engine.stt_base_url.as_deref(),
     )?;
     let endpoint = state.sidecar.get_or_spawn().await?;
@@ -209,6 +216,7 @@ pub(crate) async fn synthesize_voice(
         secret_mode,
         "voice_tts",
         &cfg.model_routing.default_profile.provider_id,
+        cfg.model_routing.default_profile.secret_key.as_deref(),
         cfg.voice_engine.tts_base_url.as_deref(),
     )?;
     let endpoint = state.sidecar.get_or_spawn().await?;

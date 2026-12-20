@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getSharedOrbRegistry } from "@heymoss/orb-engine";
 import {
+  activateSavedModelProfile,
   classifySteeringIntent,
   classifySystemNoticeKind,
   createDefaultConfig,
+  ensureSavedModelProfiles,
   isVoiceSessionEndPhrase,
   matchWakeWordCommand,
   type ChatStreamEvent,
@@ -1592,6 +1594,26 @@ export function OrbWindow(): React.ReactElement {
     );
   };
 
+  const handleSwitchModel = async (profileId: string, profileName: string) => {
+    const baseRouting = ensureSavedModelProfiles(
+      configRef.current.modelRouting,
+      msg.models.customName,
+    );
+    const nextRouting = activateSavedModelProfile(baseRouting, profileId);
+    const updated = await saveAppConfig({
+      ...configRef.current,
+      modelRouting: nextRouting,
+    });
+    configRef.current = updated;
+    setConfig(updated);
+    presentSystemNotice(msg.orb.modelSwitchedBody(profileName), {
+      kind: "info",
+      tone: "teal",
+      transient: true,
+      autoDismissMs: 2200,
+    });
+  };
+
   const togglePrivacyLock = () => {
     wakeCompanion();
     if (orbState === "privacy_locked") {
@@ -1891,6 +1913,7 @@ export function OrbWindow(): React.ReactElement {
           onToggleAutoListen={() => void toggleAutoListenPref()}
           onToggleSilentMode={() => void toggleSilentMode()}
           onTogglePrivacyLock={togglePrivacyLock}
+          onSwitchModel={(id, name) => void handleSwitchModel(id, name)}
           onOpenCommandBar={openTextCommandBar}
           onEmergencyStop={handleEmergencyStopClick}
           onQuit={handleQuitAppClick}

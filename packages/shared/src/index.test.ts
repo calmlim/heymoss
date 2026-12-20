@@ -12,10 +12,15 @@ import {
   SentenceChunker,
   SidecarMessageSchema,
   ThinkingLevelSchema,
+  activateSavedModelProfile,
+  buildSecretKeyForProfile,
   classifySteeringIntent,
   classifySystemNoticeKind,
   createDefaultConfig,
+  ensureSavedModelProfiles,
   getProviderPreset,
+  resolveProfileSecretKey,
+  suggestSavedProfileName,
   isActionOnlyUserIntent,
   isLikelySttHallucination,
   isVoiceSessionEndPhrase,
@@ -392,5 +397,70 @@ describe("@heymoss/shared schemas", () => {
       },
     });
     expect(parsedLegacy.modelRouting.defaultProfile.thinkingLevel).toBeUndefined();
+  });
+
+  it("migrates legacy modelRouting into savedProfiles and switches active profiles cleanly", () => {
+    const cfg = createDefaultConfig();
+    const legacyRouting = {
+      simpleMode: true,
+      defaultProfile: {
+        providerId: "custom_openai" as const,
+        model: "claude-sonnet-4",
+        baseUrl: "https://relay.example.com/v1",
+        protocol: "anthropic" as const,
+        thinkingLevel: "low" as const,
+      },
+      savedProfiles: [],
+      decisionPlaneMode: "auto_fallback" as const,
+      decisionModel: "gemini-decision-2",
+    };
+
+    const migrated = ensureSavedModelProfiles(legacyRouting, "自定义");
+    expect(migrated.savedProfiles).toHaveLength(1);
+    expect(migrated.activeProfileId).toBe("profile-default");
+    expect(migrated.savedProfiles[0]?.name).toBe("自定义 · claude-sonnet-4");
+    expect(resolveProfileSecretKey(migrated.savedProfiles[0]!)).toBe("custom_openai");
+
+    const secondId = "prof_work_ds";
+    const secondSecretSlot = buildSecretKeyForProfile(secondId);
+    expect(secondSecretSlot).toBe("profile:prof_work_ds");
+
+    const withTwo = {
+      ...migrated,
+      savedProfiles: [
+        ...migrated.savedProfiles,
+        {
+          id: secondId,
+          name: "主力 DeepSeek",
+          providerId: "deepseek" as const,
+          model: "deepseek-v4-pro",
+          baseUrl: "https://api.deepseek.com/v1",
+          thinkingLevel: "medium" as const,
+          secretKey: secondSecretSlot,
+        },
+      ],
+    };
+
+    const switched = activateSavedModelProfile(withTwo, secondId);
+    expect(switched.activeProfileId).toBe(secondId);
+    expect(switched.defaultProfile).toEqual({
+      providerId: "deepseek",
+      model: "deepseek-v4-pro",
+      baseUrl: "https://api.deepseek.com/v1",
+      protocol: undefined,
+      thinkingLevel: "medium",
+      secretKey: secondSecretSlot,
+    });
+    expect(resolveProfileSecretKey(switched.defaultProfile)).toBe(secondSecretSlot);
+    expect(suggestSavedProfileName("deepseek", "deepseek-flash")).toBe(
+      "DeepSeek · deepseek-flash",
+    );
+
+    const parsed = HeyMossConfigSchema.parse({
+      ...cfg,
+      modelRouting: switched,
+    });
+    expect(parsed.modelRouting.savedProfiles).toHaveLength(2);
+    expect(parsed.modelRouting.activeProfileId).toBe(secondId);
   });
 });

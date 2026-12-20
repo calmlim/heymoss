@@ -210,14 +210,21 @@ async fn submit_user_turn_inner(
     let cfg = state.config.read().map_err(|e| e.to_string())?.clone();
 
     let provider_id = cfg.model_routing.default_profile.provider_id.clone();
+    let secret_key = cfg.model_routing.default_profile.secret_key.clone();
     let secret_mode = SecretStorageMode::from_config_str(&cfg.secret_storage_mode);
     let api_key = if provider_id == "ollama" {
         None
     } else {
         let pid_clone = provider_id.clone();
+        let skey_clone = secret_key.clone();
         let platform_clone = state.platform.clone();
         tokio::task::spawn_blocking(move || {
-            security::secret_store::load_api_key(&*platform_clone, secret_mode, &pid_clone)
+            security::secret_store::load_api_key_for_profile(
+                &*platform_clone,
+                secret_mode,
+                &pid_clone,
+                skey_clone.as_deref(),
+            )
         })
         .await
         .map_err(|e| format!("Keychain worker panicked: {e}"))?

@@ -306,6 +306,49 @@ pub fn load_api_key(
     }
 }
 
+/// Loads an API key for a saved/runtime model profile.
+/// - When `secret_key` is explicitly set (e.g. `profile:<id>`), reads ONLY that
+///   isolated slot so separate saved profiles never leak or cross-pollinate keys.
+/// - When `secret_key` is absent (legacy configs), transparently reads the legacy
+///   `provider_id` slot so existing users never need to re-enter keys.
+pub fn load_api_key_for_profile(
+    platform: &dyn DesktopPlatform,
+    mode: SecretStorageMode,
+    provider_id: &str,
+    secret_key: Option<&str>,
+) -> Result<Option<String>, String> {
+    if provider_id.trim() == "ollama" {
+        return Ok(None);
+    }
+    if let Some(slot) = secret_key.map(str::trim).filter(|s| !s.is_empty()) {
+        return load_api_key(platform, mode, slot);
+    }
+    load_api_key(platform, mode, provider_id)
+}
+
+/// Copies a stored API key from one vault slot to another inside Rust without
+/// ever exposing plaintext secrets over IPC to the WebView.
+pub fn copy_api_key(
+    platform: &dyn DesktopPlatform,
+    mode: SecretStorageMode,
+    from_key: &str,
+    to_key: &str,
+) -> Result<bool, String> {
+    let src = from_key.trim();
+    let dst = to_key.trim();
+    if src.is_empty() || dst.is_empty() {
+        return Ok(false);
+    }
+    if src == dst {
+        return Ok(load_api_key(platform, mode, src)?.is_some());
+    }
+    if let Some(secret) = load_api_key(platform, mode, src)? {
+        store_api_key(platform, mode, dst, &secret)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 pub fn delete_api_key(
     platform: &dyn DesktopPlatform,
     mode: SecretStorageMode,

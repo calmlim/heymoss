@@ -162,6 +162,57 @@ export const ArrowUpIcon = ({ size = 15, className }: IconProps) => (
   </svg>
 );
 
+export const SearchIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.8-3.8" />
+  </svg>
+);
+
+export const PlusIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M12 5v14" />
+    <path d="M5 12h14" />
+  </svg>
+);
+
+export const EditIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z" />
+  </svg>
+);
+
+export const TrashIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M3 6h18" />
+    <path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h5A1.5 1.5 0 0 1 16 4.5V6" />
+    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+    <path d="M10 11v6" />
+    <path d="M14 11v6" />
+  </svg>
+);
+
+export const ChevronRightIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <path d="m9 6 6 6-6 6" />
+  </svg>
+);
+
+export const ChevronLeftIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <path d="m15 6-6 6 6 6" />
+  </svg>
+);
+
+export const CpuModelIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="6" y="6" width="12" height="12" rx="2" />
+    <rect x="9.5" y="9.5" width="5" height="5" rx="0.8" />
+    <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
+  </svg>
+);
+
 export const BrandWispMark = ({ size = 22 }: { size?: number }) => {
   const uid = useId().replace(/:/g, "");
   const bodyId = `heymoss-wisp-body-${uid}`;

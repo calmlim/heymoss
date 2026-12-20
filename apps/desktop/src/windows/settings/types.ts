@@ -5,15 +5,9 @@ import type {
   CostPreset,
   HeyMossConfig,
   HeyMossSkill,
-  LlmProviderId,
-  ProviderPreset,
 } from "@heymoss/shared";
 import type { OrbThemeMetadata } from "@heymoss/orb-engine";
-import type {
-  ConnectionTestResponse,
-  ModelListResponse,
-  SystemPermissionCheck,
-} from "../../bridge";
+import type { SystemPermissionCheck } from "../../bridge";
 import {
   SUPPORTED_LOCALES,
   type ResolvedLocale,
@@ -44,25 +38,8 @@ export interface SettingsSharedProps {
 }
 
 export interface ModelsTabProps extends SettingsSharedProps {
-  activePreset: ProviderPreset;
-  activeProviderDisplayName: string;
   activeVaultBadgeLabel: string;
   activeVaultSavedLabel: string;
-  hasStoredKey: boolean;
-  apiKeyDraft: string;
-  setApiKeyDraft: React.Dispatch<React.SetStateAction<string>>;
-  testing: boolean;
-  testResult: ConnectionTestResponse | null;
-  fetchingModels: boolean;
-  modelListResult: ModelListResponse | null;
-  setModelListResult: React.Dispatch<React.SetStateAction<ModelListResponse | null>>;
-  modelFilter: string;
-  setModelFilter: React.Dispatch<React.SetStateAction<string>>;
-  handleSelectProvider: (providerId: LlmProviderId) => Promise<void>;
-  handleSaveKey: () => Promise<void>;
-  handleDeleteKey: () => Promise<void>;
-  handleFetchModels: () => Promise<void>;
-  handleTestConnection: () => Promise<void>;
   handleCostPresetChange: (preset: CostPreset, label: string) => Promise<void>;
 }
 

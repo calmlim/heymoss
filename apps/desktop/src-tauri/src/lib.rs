@@ -274,6 +274,16 @@ fn delete_provider_secret(
 }
 
 #[tauri::command]
+fn clone_provider_secret(
+    state: State<'_, AppRuntimeState>,
+    from_key: String,
+    to_key: String,
+) -> Result<bool, String> {
+    let mode = active_secret_mode(&state);
+    security::secret_store::copy_api_key(&*state.platform, mode, from_key.trim(), to_key.trim())
+}
+
+#[tauri::command]
 fn list_configured_providers(state: State<'_, AppRuntimeState>) -> Vec<String> {
     let mode = active_secret_mode(&state);
     security::secret_store::list_configured_provider_ids(&*state.platform, mode)
@@ -284,12 +294,23 @@ fn list_configured_providers(state: State<'_, AppRuntimeState>) -> Vec<String> {
 async fn fetch_provider_models(
     state: State<'_, AppRuntimeState>,
     profile: ModelProfile,
+    api_key_override: Option<String>,
 ) -> Result<ModelListResponse, String> {
     let mode = active_secret_mode(&state);
+    let override_key = api_key_override
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let api_key = if profile.provider_id == "ollama" {
         None
+    } else if let Some(draft_key) = override_key {
+        Some(draft_key)
     } else {
-        security::secret_store::load_api_key(&*state.platform, mode, &profile.provider_id)?
+        security::secret_store::load_api_key_for_profile(
+            &*state.platform,
+            mode,
+            &profile.provider_id,
+            profile.secret_key.as_deref(),
+        )?
     };
 
     let endpoint = state.sidecar.get_or_spawn().await?;
@@ -317,12 +338,23 @@ async fn fetch_provider_models(
 async fn test_provider_connection(
     state: State<'_, AppRuntimeState>,
     profile: ModelProfile,
+    api_key_override: Option<String>,
 ) -> Result<ConnectionTestResponse, String> {
     let mode = active_secret_mode(&state);
+    let override_key = api_key_override
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let api_key = if profile.provider_id == "ollama" {
         None
+    } else if let Some(draft_key) = override_key {
+        Some(draft_key)
     } else {
-        security::secret_store::load_api_key(&*state.platform, mode, &profile.provider_id)?
+        security::secret_store::load_api_key_for_profile(
+            &*state.platform,
+            mode,
+            &profile.provider_id,
+            profile.secret_key.as_deref(),
+        )?
     };
 
     let endpoint = state.sidecar.get_or_spawn().await?;
@@ -648,6 +680,7 @@ pub fn run() {
             quit_app,
             save_provider_secret,
             delete_provider_secret,
+            clone_provider_secret,
             list_configured_providers,
             fetch_provider_models,
             test_provider_connection,
@@ -809,8 +842,14 @@ mod perception_tests {
             .unwrap_or_default();
         let platform = platform::create_desktop_platform();
         let provider_id = cfg.model_routing.default_profile.provider_id.clone();
+        let secret_key = cfg.model_routing.default_profile.secret_key.clone();
         let secret_mode = SecretStorageMode::from_config_str(&cfg.secret_storage_mode);
-        let api_key = security::secret_store::load_api_key(&*platform, secret_mode, &provider_id)
+        let api_key = security::secret_store::load_api_key_for_profile(
+            &*platform,
+            secret_mode,
+            &provider_id,
+            secret_key.as_deref(),
+        )
             .expect("vault read should succeed");
         eprintln!(
             "[E2E] provider_id={}, model={}, protocol={:?}, api_key_present={}",

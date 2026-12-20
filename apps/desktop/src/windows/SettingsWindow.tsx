@@ -3,13 +3,11 @@ import { getSharedOrbRegistry } from "@heymoss/orb-engine";
 import {
   createBudgetPolicyForPreset,
   createDefaultConfig,
-  getProviderPreset,
   type AppLanguage,
   type AuditEntry,
   type CostPreset,
   type HeyMossConfig,
   type HeyMossSkill,
-  type LlmProviderId,
 } from "@heymoss/shared";
 import {
   BrandWispMark,
@@ -34,8 +32,6 @@ import { SecurityTab } from "./settings/SecurityTab";
 import { VoiceTab } from "./settings/VoiceTab";
 import type { SettingsTab } from "./settings/types";
 import {
-  deleteProviderSecret,
-  fetchProviderModels,
   getAuditTimeline,
   getRuntimeBootstrap,
   getSystemPermissions,
@@ -49,9 +45,6 @@ import {
   saveAppConfig,
   saveProviderSecret,
   subscribeAsync,
-  testProviderConnection,
-  type ConnectionTestResponse,
-  type ModelListResponse,
   type RuntimeBootstrapInfo,
   type SystemPermissionCheck,
 } from "../bridge";
@@ -98,18 +91,9 @@ export function SettingsWindow(): React.ReactElement {
     SystemPermissionCheck[]
   >([]);
   const [configuredKeys, setConfiguredKeys] = useState<string[]>([]);
-  const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [voiceSttKeyDraft, setVoiceSttKeyDraft] = useState("");
   const [voiceTtsKeyDraft, setVoiceTtsKeyDraft] = useState("");
   const [statusBanner, setStatusBanner] = useState<string>("");
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<ConnectionTestResponse | null>(
-    null,
-  );
-  const [fetchingModels, setFetchingModels] = useState(false);
-  const [modelListResult, setModelListResult] =
-    useState<ModelListResponse | null>(null);
-  const [modelFilter, setModelFilter] = useState("");
   const [newBlacklistApp, setNewBlacklistApp] = useState("");
   const [mcpName, setMcpName] = useState("");
   const [mcpCommand, setMcpCommand] = useState("npx");
@@ -267,14 +251,6 @@ export function SettingsWindow(): React.ReactElement {
     }
   }, [tab, refreshAuditAndSkills, refreshPermissions]);
 
-  const activePreset = getProviderPreset(
-    config.modelRouting.defaultProfile.providerId,
-  );
-  const activeProviderDisplayName =
-    activePreset.id === "custom_openai"
-      ? msg.models.customName
-      : activePreset.name;
-  const hasStoredKey = configuredKeys.includes(activePreset.id);
   const isSystemKeychain =
     (config.secretStorageMode ?? "local_encrypted") === "system_keychain";
   const activeVaultSavedLabel = isSystemKeychain
@@ -285,110 +261,6 @@ export function SettingsWindow(): React.ReactElement {
     : msg.models.localVaultBadge;
 
   const isWindowsPlatform = bootstrap?.platformName === "windows";
-
-  const handleSelectProvider = async (providerId: LlmProviderId) => {
-    const preset = getProviderPreset(providerId);
-    setApiKeyDraft("");
-    setTestResult(null);
-    setModelListResult(null);
-    setModelFilter("");
-    await persistConfig(
-      {
-        ...latestConfigRef.current,
-        modelRouting: {
-          ...latestConfigRef.current.modelRouting,
-          defaultProfile: {
-            providerId: preset.id,
-            model: preset.defaultFastModel,
-            baseUrl: preset.defaultBaseUrl,
-            protocol:
-              providerId === "custom_openai"
-                ? (latestConfigRef.current.modelRouting.defaultProfile
-                    .protocol ?? "openai_compatible")
-                : undefined,
-            thinkingLevel:
-              latestConfigRef.current.modelRouting.defaultProfile
-                .thinkingLevel ?? "off",
-          },
-        },
-      },
-      providerId === "custom_openai" ? msg.models.customName : preset.name,
-    );
-  };
-
-  const handleSaveKey = async () => {
-    if (!apiKeyDraft.trim()) return;
-    await flushDebouncedSave();
-    await saveProviderSecret(activePreset.id, apiKeyDraft.trim());
-    setApiKeyDraft("");
-    setConfiguredKeys(await listConfiguredProviders());
-    showToast(`${activeProviderDisplayName} · ${activeVaultSavedLabel}`);
-  };
-
-  const handleDeleteKey = async () => {
-    await deleteProviderSecret(activePreset.id);
-    setConfiguredKeys(await listConfiguredProviders());
-    showToast(`${activeProviderDisplayName} · ${msg.models.clear}`);
-  };
-
-  const handleFetchModels = async () => {
-    setFetchingModels(true);
-    setModelFilter("");
-    try {
-      await flushDebouncedSave();
-      if (activePreset.id !== "ollama" && apiKeyDraft.trim()) {
-        await saveProviderSecret(activePreset.id, apiKeyDraft.trim());
-        setApiKeyDraft("");
-        setConfiguredKeys(await listConfiguredProviders());
-      }
-      const profile = latestConfigRef.current.modelRouting.defaultProfile;
-      const res = await fetchProviderModels({
-        ...profile,
-        model: profile.model.trim() || activePreset.defaultFastModel,
-        baseUrl: profile.baseUrl?.trim() || undefined,
-      });
-      setModelListResult(res);
-    } catch (err) {
-      setModelListResult({
-        ok: false,
-        latencyMs: 0,
-        models: [],
-        message: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setFetchingModels(false);
-    }
-  };
-
-  const handleTestConnection = async () => {
-    setTesting(true);
-    setTestResult(null);
-    try {
-      await flushDebouncedSave();
-      if (activePreset.id !== "ollama" && apiKeyDraft.trim()) {
-        await saveProviderSecret(activePreset.id, apiKeyDraft.trim());
-        setApiKeyDraft("");
-        setConfiguredKeys(await listConfiguredProviders());
-      }
-      const profile = latestConfigRef.current.modelRouting.defaultProfile;
-      const res = await testProviderConnection({
-        ...profile,
-        model: profile.model.trim(),
-        baseUrl: profile.baseUrl?.trim() || undefined,
-      });
-      setTestResult(res);
-    } catch (err) {
-      setTestResult({
-        ok: false,
-        latencyMs: 0,
-        providerId: activePreset.id,
-        model: latestConfigRef.current.modelRouting.defaultProfile.model,
-        message: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setTesting(false);
-    }
-  };
 
   const handleCostPresetChange = async (preset: CostPreset, label: string) => {
     await persistConfig(
@@ -575,25 +447,8 @@ export function SettingsWindow(): React.ReactElement {
             showToast={showToast}
             configuredKeys={configuredKeys}
             setConfiguredKeys={setConfiguredKeys}
-            activePreset={activePreset}
-            activeProviderDisplayName={activeProviderDisplayName}
             activeVaultBadgeLabel={activeVaultBadgeLabel}
             activeVaultSavedLabel={activeVaultSavedLabel}
-            hasStoredKey={hasStoredKey}
-            apiKeyDraft={apiKeyDraft}
-            setApiKeyDraft={setApiKeyDraft}
-            testing={testing}
-            testResult={testResult}
-            fetchingModels={fetchingModels}
-            modelListResult={modelListResult}
-            setModelListResult={setModelListResult}
-            modelFilter={modelFilter}
-            setModelFilter={setModelFilter}
-            handleSelectProvider={handleSelectProvider}
-            handleSaveKey={handleSaveKey}
-            handleDeleteKey={handleDeleteKey}
-            handleFetchModels={handleFetchModels}
-            handleTestConnection={handleTestConnection}
             handleCostPresetChange={handleCostPresetChange}
           />
         )}

@@ -84,6 +84,7 @@ export function isTauriRuntime(): boolean {
 }
 
 let browserFallbackConfig: HeyMossConfig = createDefaultConfig();
+const browserFallbackSecrets = new Set<string>(["ollama"]);
 
 export async function loadAppConfig(): Promise<HeyMossConfig> {
   if (!isTauriRuntime()) return browserFallbackConfig;
@@ -237,22 +238,45 @@ export async function saveProviderSecret(
   providerId: string,
   secret: string,
 ): Promise<void> {
-  if (!isTauriRuntime()) return;
+  if (!isTauriRuntime()) {
+    if (providerId.trim() && secret.trim()) {
+      browserFallbackSecrets.add(providerId.trim());
+    }
+    return;
+  }
   await invoke("save_provider_secret", { providerId, secret });
 }
 
 export async function deleteProviderSecret(providerId: string): Promise<void> {
-  if (!isTauriRuntime()) return;
+  if (!isTauriRuntime()) {
+    browserFallbackSecrets.delete(providerId.trim());
+    return;
+  }
   await invoke("delete_provider_secret", { providerId });
 }
 
+export async function cloneProviderSecret(
+  fromKey: string,
+  toKey: string,
+): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    if (browserFallbackSecrets.has(fromKey.trim()) && toKey.trim()) {
+      browserFallbackSecrets.add(toKey.trim());
+      return true;
+    }
+    return false;
+  }
+  return invoke<boolean>("clone_provider_secret", { fromKey, toKey });
+}
+
 export async function listConfiguredProviders(): Promise<string[]> {
-  if (!isTauriRuntime()) return ["ollama"];
+  if (!isTauriRuntime()) return Array.from(browserFallbackSecrets);
   return invoke<string[]>("list_configured_providers");
 }
 
 export async function fetchProviderModels(
   profile: ModelProfile,
+  apiKeyOverride?: string,
 ): Promise<ModelListResponse> {
   if (!isTauriRuntime()) {
     return {
@@ -262,11 +286,16 @@ export async function fetchProviderModels(
       message: "Found 4 models (browser preview)",
     };
   }
-  return invoke<ModelListResponse>("fetch_provider_models", { profile });
+  const trimmedKey = apiKeyOverride?.trim();
+  return invoke<ModelListResponse>("fetch_provider_models", {
+    profile,
+    ...(trimmedKey ? { apiKeyOverride: trimmedKey } : {}),
+  });
 }
 
 export async function testProviderConnection(
   profile: ModelProfile,
+  apiKeyOverride?: string,
 ): Promise<ConnectionTestResponse> {
   if (!isTauriRuntime()) {
     return {
@@ -277,7 +306,11 @@ export async function testProviderConnection(
       message: "Browser preview mock OK",
     };
   }
-  return invoke<ConnectionTestResponse>("test_provider_connection", { profile });
+  const trimmedKey = apiKeyOverride?.trim();
+  return invoke<ConnectionTestResponse>("test_provider_connection", {
+    profile,
+    ...(trimmedKey ? { apiKeyOverride: trimmedKey } : {}),
+  });
 }
 
 export interface ChatHistoryItem {

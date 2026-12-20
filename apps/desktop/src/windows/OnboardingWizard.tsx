@@ -2,11 +2,17 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   CUSTOM_PROTOCOL_OPTIONS,
   PROVIDER_PRESETS,
+  buildSecretKeyForProfile,
   createBudgetPolicyForPreset,
+  createSavedProfileId,
+  ensureSavedModelProfiles,
   getProviderPreset,
+  suggestSavedProfileName,
+  toRuntimeModelProfile,
   type LlmProtocol,
   type LlmProviderId,
   type HeyMossConfig,
+  type SavedModelProfile,
 } from "@heymoss/shared";
 import { getMessages } from "../i18n";
 import {
@@ -153,8 +159,50 @@ export function OnboardingWizard({
   const applyPersonaAndFinish = async (
     persona: "office_silent" | "balanced" | "home_voice",
   ) => {
+    const def = draft.modelRouting.defaultProfile;
+    const baseRouting = ensureSavedModelProfiles(
+      draft.modelRouting,
+      msg.models.customName,
+    );
+    const activeId = baseRouting.activeProfileId ?? createSavedProfileId();
+    const cleanModel = def.model.trim() || activePreset.defaultFastModel;
+    const cleanUrl = def.baseUrl?.trim() || undefined;
+    let secretKey = def.secretKey;
+    if (def.providerId !== "ollama" && apiKey.trim()) {
+      secretKey = secretKey || buildSecretKeyForProfile(activeId);
+      await saveProviderSecret(secretKey, apiKey.trim());
+      setApiKey("");
+    }
+    const syncedSaved: SavedModelProfile = {
+      id: activeId,
+      name: suggestSavedProfileName(
+        def.providerId,
+        cleanModel,
+        msg.models.customName,
+      ),
+      providerId: def.providerId,
+      model: cleanModel,
+      baseUrl: cleanUrl,
+      protocol: def.providerId === "custom_openai" ? def.protocol : undefined,
+      thinkingLevel: def.thinkingLevel ?? "off",
+      secretKey,
+      updatedAt: Date.now(),
+    };
+    const exists = baseRouting.savedProfiles.some((p) => p.id === activeId);
+    const nextProfiles = exists
+      ? baseRouting.savedProfiles.map((p) =>
+          p.id === activeId ? syncedSaved : p,
+        )
+      : [...baseRouting.savedProfiles, syncedSaved];
+
     let next: HeyMossConfig = {
       ...draft,
+      modelRouting: {
+        ...baseRouting,
+        savedProfiles: nextProfiles,
+        activeProfileId: activeId,
+        defaultProfile: toRuntimeModelProfile(syncedSaved),
+      },
       language: config.language,
       onboardingCompleted: true,
     };
