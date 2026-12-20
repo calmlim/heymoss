@@ -36,6 +36,7 @@ import { SecurityTab } from "./settings/SecurityTab";
 import { VoiceTab } from "./settings/VoiceTab";
 import type { SettingsTab } from "./settings/types";
 import {
+  checkForAppUpdate,
   getAuditTimeline,
   getChatHistory,
   getRuntimeBootstrap,
@@ -49,10 +50,12 @@ import {
   listenMemoriesUpdated,
   listenSettingsTab,
   loadAppConfig,
+  openExternalUrl,
   openPermissionSettings,
   saveAppConfig,
   saveProviderSecret,
   subscribeAsync,
+  type AppUpdateInfo,
   type RuntimeBootstrapInfo,
   type SystemPermissionCheck,
 } from "../bridge";
@@ -113,6 +116,8 @@ export function SettingsWindow(): React.ReactElement {
   );
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [skills, setSkills] = useState<HeyMossSkill[]>([]);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [chatHistory, setChatHistory] = useState<ChatHistoryEntry[]>([]);
   const [userMemories, setUserMemories] = useState<UserMemoryItem[]>([]);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -410,6 +415,26 @@ export function SettingsWindow(): React.ReactElement {
     }
   };
 
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const info = await checkForAppUpdate();
+      setUpdateInfo(info);
+      if (info.updateAvailable) {
+        showToast(msg.nav.updateAvailable(info.latestVersion), 4000);
+      } else {
+        showToast(msg.nav.upToDate(info.currentVersion), 2400);
+      }
+    } catch (err) {
+      showToast(
+        `${msg.nav.updateCheckFailed}: ${err instanceof Error ? err.message : String(err)}`,
+        3600,
+      );
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
   const langOptions: Array<[AppLanguage, string]> = [
     ["auto", msg.overview.langAuto],
     ...SUPPORTED_LOCALES.map(
@@ -457,8 +482,29 @@ export function SettingsWindow(): React.ReactElement {
           >
             {msg.nav.onboardingBtn}
           </button>
+          {updateInfo?.updateAvailable ? (
+            <button
+              type="button"
+              className="sidebar-update-banner"
+              onClick={() => void openExternalUrl(updateInfo.releaseUrl)}
+              title={updateInfo.notesSummary || updateInfo.releaseUrl}
+            >
+              {msg.nav.updateAvailable(updateInfo.latestVersion)} ↗
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="sidebar-link-btn"
+              disabled={checkingUpdate}
+              onClick={() => void handleCheckUpdate()}
+            >
+              {checkingUpdate ? msg.nav.checkingUpdates : msg.nav.checkUpdates}
+            </button>
+          )}
           <div className="sidebar-version-row">
-            <span>v0.1.0</span>
+            <span>
+              v{updateInfo?.currentVersion ?? bootstrap?.appVersion ?? "0.1.0"}
+            </span>
             <span>{bootstrap?.platformName ?? "desktop"}</span>
           </div>
         </div>

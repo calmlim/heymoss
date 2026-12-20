@@ -17,8 +17,13 @@ jobs:
         include:
           - os: macos-latest
             target: aarch64-apple-darwin
+            label: macos-arm64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            label: macos-x64
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            label: windows-x64
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout HeyMoss
@@ -38,6 +43,7 @@ jobs:
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
+          components: clippy, rustfmt
           targets: ${{ matrix.target }}
 
       - name: Install dependencies
@@ -47,17 +53,76 @@ jobs:
         run: |
           pnpm -r typecheck
           pnpm -r test
+          pnpm --filter @heymoss/desktop build
+          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+          cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 
-      - name: Build Tauri Community installer
+      - name: Configure optional Windows Authenticode signing
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE)) {
+            Write-Host "No WINDOWS_CERTIFICATE configured; proceeding with unsigned Community build."
+            "TAURI_EXTRA_ARGS=" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            exit 0
+          }
+          $certPath = Join-Path $env:RUNNER_TEMP "heymoss-codesign.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $pwd = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $certPath -CertStoreLocation Cert:\CurrentUser\My -Password $pwd
+          $signCfgPath = Join-Path $env:RUNNER_TEMP "tauri-win-sign.json"
+          @{ bundle = @{ windows = @{ certificateThumbprint = $cert.Thumbprint } } } | ConvertTo-Json -Depth 4 | Set-Content -Path $signCfgPath -Encoding utf8
+          "TAURI_EXTRA_ARGS=--config `"$signCfgPath`"" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build & sign Tauri Community installer
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # macOS Developer ID code signing & Apple Notarization (optional; auto-enabled when secrets exist)
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Tauri Updater signature generation (optional; emits .sig + latest.json when key is set)
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/desktop
           tagName: ${{ github.ref_name }}
           releaseName: "HeyMoss Community ${{ github.ref_name }}"
-          releaseBody: "Open-source Community build of HeyMoss (Apache-2.0)."
+          releaseBody: |
+            Open-source Community build of HeyMoss (Apache-2.0).
+
+            See `docs/RELEASE_AND_SIGNING.md` for SHA-256 verification and platform installation notes.
           releaseDraft: true
           prerelease: true
-          args: --target ${{ matrix.target }}
+          args: --target ${{ matrix.target }} ${{ env.TAURI_EXTRA_ARGS }}
+
+      - name: Generate SHA-256 checksums for built bundles
+        shell: bash
+        run: |
+          BUNDLE_DIR="apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
+          if [ -d "$BUNDLE_DIR" ]; then
+            find "$BUNDLE_DIR" -maxdepth 3 -type f \( -name "*.dmg" -o -name "*.tar.gz" -o -name "*.msi" -o -name "*.exe" -o -name "*.sig" \) | sort | while read -r f; do
+              if command -v shasum >/dev/null 2>&1; then
+                shasum -a 256 "$f"
+              else
+                sha256sum "$f"
+              fi
+            done > "SHA256SUMS-${{ matrix.label }}.txt"
+            cat "SHA256SUMS-${{ matrix.label }}.txt"
+          fi
+
+      - name: Upload checksum artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: checksums-${{ matrix.label }}
+          path: SHA256SUMS-${{ matrix.label }}.txt
+          if-no-files-found: ignore

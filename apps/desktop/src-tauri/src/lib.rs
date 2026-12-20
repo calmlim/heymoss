@@ -11,6 +11,7 @@ mod commands_pip_skills;
 mod commands_voice;
 mod perception;
 mod tray;
+pub mod updater;
 mod window_layout;
 
 use serde::{Deserialize, Serialize};
@@ -71,6 +72,7 @@ pub struct AppRuntimeState {
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeBootstrapInfo {
     pub app_name: &'static str,
+    pub app_version: &'static str,
     pub org: &'static str,
     pub platform_name: &'static str,
     pub permissions: PermissionStatus,
@@ -148,6 +150,7 @@ fn open_settings_tab(app: AppHandle, tab: String) -> Result<(), String> {
 fn get_runtime_bootstrap(state: State<'_, AppRuntimeState>) -> RuntimeBootstrapInfo {
     RuntimeBootstrapInfo {
         app_name: "HeyMoss",
+        app_version: env!("CARGO_PKG_VERSION"),
         org: "HeyMoss",
         platform_name: state.platform.platform_name(),
         permissions: state.platform.check_permissions(),
@@ -843,6 +846,8 @@ pub fn run() {
             commands_pip_skills::delete_skill,
             commands_pip_skills::replay_skill,
             commands_pip_skills::check_mcp_server_health,
+            updater::check_for_app_update,
+            updater::open_external_url,
             commands_chat::steer_autonomous_agent,
             commands_chat::submit_user_turn,
         ])

@@ -9,6 +9,11 @@ export const ZH_CN: UiMessages = {
     memory: "历史与记忆",
     security: "安全与隐私",
     onboardingBtn: "首次引导",
+    checkUpdates: "检查更新",
+    checkingUpdates: "检查中...",
+    upToDate: (version) => `已是最新版 (v${version})`,
+    updateAvailable: (version) => `发现新版 v${version}`,
+    updateCheckFailed: "检查更新失败",
   },
   overview: {
     language: "界面语言",

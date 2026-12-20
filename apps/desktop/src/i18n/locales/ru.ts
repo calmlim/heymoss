@@ -9,6 +9,11 @@ export const RU_RU: UiMessages = {
     memory: "История и память",
     security: "Безопасность",
     onboardingBtn: "Мастер настройки",
+    checkUpdates: "Проверить обновления",
+    checkingUpdates: "Проверка...",
+    upToDate: (version) => `Актуально (v${version})`,
+    updateAvailable: (version) => `Версия v${version}`,
+    updateCheckFailed: "Ошибка проверки обновлений",
   },
   overview: {
     language: "Язык интерфейса",

@@ -9,6 +9,11 @@ export const KO_KR: UiMessages = {
     memory: "기록 및 메모리",
     security: "보안 및 개인정보",
     onboardingBtn: "초기 설정",
+    checkUpdates: "업데이트 확인",
+    checkingUpdates: "확인 중...",
+    upToDate: (version) => `최신 버전 (v${version})`,
+    updateAvailable: (version) => `업데이트 v${version}`,
+    updateCheckFailed: "업데이트 확인 실패",
   },
   overview: {
     language: "언어",

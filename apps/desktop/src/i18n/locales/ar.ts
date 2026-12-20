@@ -9,6 +9,11 @@ export const AR_SA: UiMessages = {
     memory: "السجل والذاكرة",
     security: "الأمان والخصوصية",
     onboardingBtn: "معالج الإعداد",
+    checkUpdates: "التحقق من التحديثات",
+    checkingUpdates: "جارٍ التحقق...",
+    upToDate: (version) => `أحدث إصدار (v${version})`,
+    updateAvailable: (version) => `تحديث v${version}`,
+    updateCheckFailed: "فشل التحقق من التحديثات",
   },
   overview: {
     language: "اللغة",

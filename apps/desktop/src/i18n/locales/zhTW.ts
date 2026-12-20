@@ -9,6 +9,11 @@ export const ZH_TW: UiMessages = {
     memory: "歷史與記憶",
     security: "安全與隱私",
     onboardingBtn: "首次引導",
+    checkUpdates: "檢查更新",
+    checkingUpdates: "檢查中...",
+    upToDate: (version) => `已是最新版 (v${version})`,
+    updateAvailable: (version) => `發現新版 v${version}`,
+    updateCheckFailed: "檢查更新失敗",
   },
   overview: {
     language: "介面語言",

@@ -9,6 +9,11 @@ export const EN_US: UiMessages = {
     memory: "History & Memory",
     security: "Security & Privacy",
     onboardingBtn: "Setup Wizard",
+    checkUpdates: "Check for Updates",
+    checkingUpdates: "Checking...",
+    upToDate: (version) => `Up to date (v${version})`,
+    updateAvailable: (version) => `Update v${version}`,
+    updateCheckFailed: "Update check failed",
   },
   overview: {
     language: "Language",

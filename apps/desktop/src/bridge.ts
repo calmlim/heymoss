@@ -500,8 +500,39 @@ export async function checkMcpServerHealth(
   return invoke<McpHealthCheckResult>("check_mcp_server_health", { server });
 }
 
+export interface AppUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  notesSummary: string;
+  publishedAt?: string | null;
+}
+
+export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
+  if (!isTauriRuntime()) {
+    return {
+      currentVersion: "0.1.0",
+      latestVersion: "0.1.0",
+      updateAvailable: false,
+      releaseUrl: "https://github.com/calmlim/heymoss/releases",
+      notesSummary: "",
+    };
+  }
+  return invoke<AppUpdateInfo>("check_for_app_update");
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  await invoke("open_external_url", { url });
+}
+
 export interface RuntimeBootstrapInfo {
   appName: string;
+  appVersion?: string;
   org: string;
   platformName: string;
   permissions: {
@@ -517,6 +548,7 @@ export async function getRuntimeBootstrap(): Promise<RuntimeBootstrapInfo> {
   if (!isTauriRuntime()) {
     return {
       appName: "HeyMoss",
+      appVersion: "0.1.0",
       org: "HeyMoss",
       platformName: "browser-preview",
       permissions: {

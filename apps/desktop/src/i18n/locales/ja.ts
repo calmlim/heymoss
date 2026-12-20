@@ -9,6 +9,11 @@ export const JA_JP: UiMessages = {
     memory: "履歴とメモリ",
     security: "セキュリティ",
     onboardingBtn: "初期設定",
+    checkUpdates: "アップデート確認",
+    checkingUpdates: "確認中...",
+    upToDate: (version) => `最新バージョン (v${version})`,
+    updateAvailable: (version) => `新バージョン v${version}`,
+    updateCheckFailed: "更新確認に失敗しました",
   },
   overview: {
     language: "表示言語",

@@ -90,6 +90,11 @@ export interface UiMessages {
     memory: string;
     security: string;
     onboardingBtn: string;
+    checkUpdates: string;
+    checkingUpdates: string;
+    upToDate: (version: string) => string;
+    updateAvailable: (version: string) => string;
+    updateCheckFailed: string;
   };
   overview: {
     language: string;
