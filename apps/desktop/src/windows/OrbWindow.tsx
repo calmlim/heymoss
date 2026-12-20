@@ -951,8 +951,14 @@ export function OrbWindow(): React.ReactElement {
     const cleanups: Array<() => void> = [
       subscribeAsync(() =>
         listenConfigUpdated((cfg) => {
+          const prevCfg = configRef.current;
           const prevMode = prevStartupModeRef.current;
           const nextMode = cfg.voiceEngine.startupMode;
+          const audioPrefsChanged =
+            (prevCfg.voiceEngine.echoCancellation !== false) !==
+              (cfg.voiceEngine.echoCancellation !== false) ||
+            Boolean(prevCfg.voiceEngine.pauseListenOnSystemAudio) !==
+              Boolean(cfg.voiceEngine.pauseListenOnSystemAudio);
           configRef.current = cfg;
           prevStartupModeRef.current = nextMode;
           setConfig(cfg);
@@ -966,6 +972,15 @@ export function OrbWindow(): React.ReactElement {
             ) {
               cancelVoiceListening();
             }
+          } else if (
+            audioPrefsChanged &&
+            nextMode === "auto_listen" &&
+            micRef.current?.isActive() &&
+            !liveSpeechTextRef.current.trim()
+          ) {
+            // Hot-restart ambient capture so AEC / media-guard toggles take effect immediately
+            cancelVoiceListening();
+            void tryStartAutoListen(() => alive);
           }
         }),
       ),

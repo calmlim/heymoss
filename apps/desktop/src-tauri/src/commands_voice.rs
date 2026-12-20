@@ -64,7 +64,7 @@ pub(crate) async fn start_native_mic(
     gated: Option<bool>,
 ) -> Result<(), String> {
     let os_locale = state.platform.system_locale();
-    let (threshold, use_system_stt, stt_lang) = state
+    let (threshold, use_system_stt, stt_lang, echo_cancellation, pause_on_system_audio) = state
         .config
         .read()
         .map(|c| {
@@ -72,9 +72,11 @@ pub(crate) async fn start_native_mic(
                 c.voice_engine.vad_energy_threshold as f32,
                 c.voice_engine.stt_mode == "system_browser",
                 resolve_effective_stt_language(&c, &os_locale),
+                c.voice_engine.echo_cancellation,
+                c.voice_engine.pause_listen_on_system_audio,
             )
         })
-        .unwrap_or((0.035, true, "en-US".into()));
+        .unwrap_or((0.035, true, "en-US".into(), true, false));
 
     let use_gated = gated.unwrap_or(true);
     let platform = state.platform.clone();
@@ -83,8 +85,9 @@ pub(crate) async fn start_native_mic(
     tokio::task::spawn_blocking(move || {
         let live_stt_factory: Option<audio::LiveSttFactory> = if use_system_stt {
             let emit_app = app.clone();
+            let stt_platform = platform.clone();
             Some(Box::new(move || {
-                match platform.start_live_speech_stream(
+                match stt_platform.start_live_speech_stream(
                     &stt_lang,
                     Box::new(move |text, is_final| {
                         let _ = emit_app.emit(
@@ -104,7 +107,17 @@ pub(crate) async fn start_native_mic(
             None
         };
 
-        audio.start_recording(app, threshold, use_gated, live_stt_factory)
+        audio.start_recording(
+            app,
+            platform,
+            audio::MicCaptureOptions {
+                vad_threshold: threshold,
+                gated: use_gated,
+                echo_cancellation,
+                pause_on_system_audio,
+            },
+            live_stt_factory,
+        )
     })
     .await
     .map_err(|e| format!("Audio start worker panicked: {e}"))?

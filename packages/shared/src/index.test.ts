@@ -462,5 +462,7 @@ describe("@heymoss/shared schemas", () => {
     });
     expect(parsed.modelRouting.savedProfiles).toHaveLength(2);
     expect(parsed.modelRouting.activeProfileId).toBe(secondId);
+    expect(parsed.voiceEngine.echoCancellation).toBe(true);
+    expect(parsed.voiceEngine.pauseListenOnSystemAudio).toBe(false);
   });
 });

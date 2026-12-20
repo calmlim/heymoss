@@ -11,10 +11,13 @@ fn main() {
         let speech_obj = out_dir.join("heymoss_macos_speech.o");
         let vision_src = manifest_dir.join("src/platform/macos/vision_bridge.m");
         let vision_obj = out_dir.join("heymoss_macos_vision.o");
+        let audio_aec_src = manifest_dir.join("src/platform/macos/audio_aec_bridge.m");
+        let audio_aec_obj = out_dir.join("heymoss_macos_audio_aec.o");
         let speech_lib = out_dir.join("libheymoss_macos_speech.a");
 
         println!("cargo:rerun-if-changed={}", speech_src.display());
         println!("cargo:rerun-if-changed={}", vision_src.display());
+        println!("cargo:rerun-if-changed={}", audio_aec_src.display());
         println!(
             "cargo:rerun-if-changed={}",
             manifest_dir.join("Info.plist").display()
@@ -50,12 +53,14 @@ fn main() {
 
         compile_objc(&speech_src, &speech_obj);
         compile_objc(&vision_src, &vision_obj);
+        compile_objc(&audio_aec_src, &audio_aec_obj);
 
         let ar_status = Command::new("ar")
             .args(["rcs"])
             .arg(&speech_lib)
             .arg(&speech_obj)
             .arg(&vision_obj)
+            .arg(&audio_aec_obj)
             .status()
             .expect("Failed to archive libheymoss_macos_speech.a");
         assert!(
@@ -69,6 +74,8 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=CoreGraphics");
         println!("cargo:rustc-link-lib=framework=ApplicationServices");
         println!("cargo:rustc-link-lib=framework=AVFoundation");
+        println!("cargo:rustc-link-lib=framework=AudioToolbox");
+        println!("cargo:rustc-link-lib=framework=CoreAudio");
         println!("cargo:rustc-link-lib=framework=Foundation");
         println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rustc-link-lib=framework=Speech");
@@ -93,6 +100,7 @@ fn main() {
         println!("cargo:rustc-link-lib=crypt32");
         println!("cargo:rustc-link-lib=kernel32");
         println!("cargo:rustc-link-lib=shcore");
+        println!("cargo:rustc-link-lib=ole32");
     }
     tauri_build::build()
 }

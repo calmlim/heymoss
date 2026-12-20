@@ -384,11 +384,12 @@ export class RealtimeMicCapture {
     }
 
     try {
+      const enableAec = voiceConfig.echoCancellation !== false;
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
+          echoCancellation: enableAec,
+          noiseSuppression: enableAec,
+          autoGainControl: enableAec,
         },
       });
       this.audioCtx = new AudioContext();

@@ -36,6 +36,8 @@ export function VoiceTab({
   const startupMode: StartupListeningMode =
     config.voiceEngine.startupMode ?? "standby";
   const requireWakeWord = config.voiceEngine.requireWakeWord !== false;
+  const echoCancellation = config.voiceEngine.echoCancellation !== false;
+  const pauseOnMedia = config.voiceEngine.pauseListenOnSystemAudio === true;
   const wakeWordsValue = (
     config.voiceEngine.wakeWords?.length
       ? config.voiceEngine.wakeWords
@@ -168,6 +170,70 @@ export function VoiceTab({
                     </div>
                   </div>
                 )}
+
+                <div className="control-row">
+                  <div className="control-label-col">
+                    <span className="control-title">
+                      {msg.companion.echoCancellationTitle}
+                    </span>
+                    <span className="control-sub">
+                      {msg.companion.echoCancellationSub}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={echoCancellation}
+                    className={`obs-switch ${echoCancellation ? "on" : ""}`}
+                    onClick={() =>
+                      void persistConfig(
+                        {
+                          ...latestConfigRef.current,
+                          voiceEngine: {
+                            ...latestConfigRef.current.voiceEngine,
+                            echoCancellation:
+                              !(
+                                latestConfigRef.current.voiceEngine
+                                  .echoCancellation !== false
+                              ),
+                          },
+                        },
+                        msg.companion.echoCancellationTitle,
+                      )
+                    }
+                  />
+                </div>
+
+                <div className="control-row">
+                  <div className="control-label-col">
+                    <span className="control-title">
+                      {msg.companion.pauseOnMediaTitle}
+                    </span>
+                    <span className="control-sub">
+                      {msg.companion.pauseOnMediaSub}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={pauseOnMedia}
+                    className={`obs-switch ${pauseOnMedia ? "on" : ""}`}
+                    onClick={() =>
+                      void persistConfig(
+                        {
+                          ...latestConfigRef.current,
+                          voiceEngine: {
+                            ...latestConfigRef.current.voiceEngine,
+                            pauseListenOnSystemAudio:
+                              latestConfigRef.current.voiceEngine
+                                .pauseListenOnSystemAudio !== true,
+                          },
+                        },
+                        msg.companion.pauseOnMediaTitle,
+                      )
+                    }
+                  />
+                </div>
 
                 <div className="control-row">
                   <div className="control-label-col">

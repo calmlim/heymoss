@@ -660,6 +660,32 @@ pub trait LiveSpeechStream: Send {
     fn cancel(self: Box<Self>);
 }
 
+/// Callback invoked by OS-native audio input streams with mono float32 PCM and sample rate in Hz.
+pub type AudioSampleCallback = Box<dyn Fn(&[f32], u32) + Send + Sync>;
+
+/// Handle to an OS-native microphone capture stream (e.g. macOS `VoiceProcessingIO`
+/// acoustic echo cancellation unit). Dropping this handle stops and releases the
+/// underlying OS audio stream synchronously and cleanly.
+pub trait NativeAudioInputStream: Send {}
+
+pub trait AudioCaptureProvider: Send + Sync {
+    /// Opens an OS-native echo-cancelled mono float32 input stream that invokes
+    /// `on_samples(mono_f32, sample_rate_hz)` on the audio callback thread.
+    /// Returns `Ok(None)` when the platform delegates capture to generic `cpal`.
+    fn open_echo_cancelled_input_stream(
+        &self,
+        _on_samples: AudioSampleCallback,
+    ) -> PlatformResult<Option<Box<dyn NativeAudioInputStream>>> {
+        Ok(None)
+    }
+
+    /// Lightweight, zero-permission check of whether another application on the OS
+    /// is actively playing audio through the default output device (music/video/meetings).
+    fn is_system_audio_playing(&self) -> bool {
+        false
+    }
+}
+
 pub trait SpeechRecognizerProvider: Send + Sync {
     /// Transcribes a 16kHz mono PCM16 WAV buffer using the OS-native zero-config
     /// speech recognizer (macOS Speech.framework / Windows System.Speech), with zero
@@ -712,6 +738,7 @@ pub trait DesktopPlatform:
     + InputController
     + ApplicationLauncher
     + ScreenPerceptionProvider
+    + AudioCaptureProvider
     + SpeechRecognizerProvider
     + SecretProtectionProvider
     + Send

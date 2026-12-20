@@ -24,6 +24,10 @@ export const VoiceEngineConfigSchema = z.object({
   vadSilenceMs: z.number().int().min(300).max(4000),
   vadEnergyThreshold: z.number().min(0.005).max(0.5),
   enableBargeIn: z.boolean(),
+  /** Enable OS-native acoustic echo cancellation (macOS VoiceProcessingIO / Windows voice capture) to filter computer speaker playback. */
+  echoCancellation: z.boolean().default(true),
+  /** Optional media guard: suppress ambient wake-up while system speakers are actively playing music or video. */
+  pauseListenOnSystemAudio: z.boolean().default(false),
   startupMode: StartupListeningModeSchema.default("standby"),
   requireWakeWord: z.boolean().default(true),
   wakeWords: z
@@ -46,6 +50,8 @@ export function createDefaultVoiceEngineConfig(): VoiceEngineConfig {
     vadSilenceMs: 900,
     vadEnergyThreshold: 0.035,
     enableBargeIn: true,
+    echoCancellation: true,
+    pauseListenOnSystemAudio: false,
     startupMode: "standby",
     requireWakeWord: true,
     wakeWords: [...DEFAULT_WAKE_WORDS],

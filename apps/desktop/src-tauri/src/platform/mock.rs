@@ -3,11 +3,11 @@ use ring::rand::{SecureRandom, SystemRandom};
 use std::sync::RwLock;
 
 use super::traits::{
-    validate_http_url, AccessibilityProvider, ApplicationLauncher, CapturedScreenFrame,
-    DesktopPlatform, DesktopWindowInfo, DisplayBoundsInfo, DisplayNormalizedCoord,
-    ExternalWindowRef, FocusTracker, ForegroundAppInfo, InputController, InstalledAppInfo,
-    MediaAction, MouseButton, OcrScreenResult, OcrTextBlock, PermissionManager, PermissionStatus,
-    PlatformError, PlatformResult, PrivacyMonitor, ScreenPerceptionProvider,
+    validate_http_url, AccessibilityProvider, ApplicationLauncher, AudioCaptureProvider,
+    CapturedScreenFrame, DesktopPlatform, DesktopWindowInfo, DisplayBoundsInfo,
+    DisplayNormalizedCoord, ExternalWindowRef, FocusTracker, ForegroundAppInfo, InputController,
+    InstalledAppInfo, MediaAction, MouseButton, OcrScreenResult, OcrTextBlock, PermissionManager,
+    PermissionStatus, PlatformError, PlatformResult, PrivacyMonitor, ScreenPerceptionProvider,
     SecretProtectionProvider, SpeechRecognizerProvider, SpeechTranscriptionResult, UiTreeSnapshot,
 };
 
@@ -248,6 +248,8 @@ impl ScreenPerceptionProvider for MockPlatform {
         })
     }
 }
+
+impl AudioCaptureProvider for MockPlatform {}
 
 impl SpeechRecognizerProvider for MockPlatform {
     fn transcribe_wav_native(

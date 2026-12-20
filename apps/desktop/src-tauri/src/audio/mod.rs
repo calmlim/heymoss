@@ -1,11 +1,13 @@
-use crate::platform::traits::LiveSpeechStream;
+use crate::platform::traits::{DesktopPlatform, LiveSpeechStream, NativeAudioInputStream};
 use base64::Engine;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::Serialize;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
 const TARGET_SAMPLE_RATE: u32 = 16_000;
@@ -152,11 +154,19 @@ impl VadUtteranceGate {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct MicCaptureOptions {
+    pub vad_threshold: f32,
+    pub gated: bool,
+    pub echo_cancellation: bool,
+    pub pause_on_system_audio: bool,
+}
+
 enum AudioCommand {
     Start {
         app: AppHandle,
-        vad_threshold: f32,
-        gated: bool,
+        platform: Arc<dyn DesktopPlatform>,
+        options: MicCaptureOptions,
         live_stt_factory: Option<LiveSttFactory>,
         reply: Sender<Result<(), String>>,
     },
@@ -168,8 +178,8 @@ enum AudioCommand {
     },
 }
 
-/// Cross-platform native microphone capture engine (macOS CoreAudio / Windows WASAPI)
-/// powered by `cpal`, completely independent of WebView `navigator.mediaDevices` limits.
+/// Cross-platform native microphone capture engine (macOS VoiceProcessingIO AEC /
+/// CoreAudio / Windows WASAPI), completely independent of WebView `navigator.mediaDevices` limits.
 pub struct NativeAudioEngine {
     cmd_tx: Mutex<Sender<AudioCommand>>,
 }
@@ -186,8 +196,8 @@ impl NativeAudioEngine {
     pub fn start_recording(
         &self,
         app: AppHandle,
-        vad_threshold: f32,
-        gated: bool,
+        platform: Arc<dyn DesktopPlatform>,
+        options: MicCaptureOptions,
         live_stt_factory: Option<LiveSttFactory>,
     ) -> Result<(), String> {
         let (reply_tx, reply_rx) = mpsc::channel();
@@ -196,8 +206,8 @@ impl NativeAudioEngine {
             guard
                 .send(AudioCommand::Start {
                     app,
-                    vad_threshold,
-                    gated,
+                    platform,
+                    options,
                     live_stt_factory,
                     reply: reply_tx,
                 })
@@ -270,11 +280,26 @@ impl LiveSttFeeder {
     }
 }
 
+#[allow(dead_code)]
+enum MicBackendStream {
+    NativeAec(Box<dyn NativeAudioInputStream>),
+    Cpal(cpal::Stream),
+}
+
 struct ActiveCapture {
-    _stream: cpal::Stream,
+    _stream: MicBackendStream,
+    media_poll_stop: Option<Arc<AtomicBool>>,
     gate: Arc<Mutex<VadUtteranceGate>>,
     live_batch: Arc<Mutex<Vec<f32>>>,
     live_feeder: Option<LiveSttFeeder>,
+}
+
+impl ActiveCapture {
+    fn stop_media_poller(&mut self) {
+        if let Some(stop) = self.media_poll_stop.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
 }
 
 fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
@@ -284,19 +309,20 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
         match cmd {
             AudioCommand::Start {
                 app,
-                vad_threshold,
-                gated,
+                platform,
+                options,
                 live_stt_factory,
                 reply,
             } => {
                 // Clean up any existing capture & streaming STT before opening a fresh one
-                if let Some(prev) = active.take() {
+                if let Some(mut prev) = active.take() {
+                    prev.stop_media_poller();
                     drop(prev._stream);
                     if let Some(feeder) = prev.live_feeder {
                         feeder.cancel();
                     }
                 }
-                match open_default_mic_stream(app, vad_threshold, gated, live_stt_factory) {
+                match open_default_mic_stream(app, platform, options, live_stt_factory) {
                     Ok(capture) => {
                         active = Some(capture);
                         let _ = reply.send(Ok(()));
@@ -308,6 +334,7 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
             }
             AudioCommand::Stop { reply } => {
                 if let Some(mut capture) = active.take() {
+                    capture.stop_media_poller();
                     drop(capture._stream);
                     let (samples, voiced_ms, was_gated) = capture
                         .gate
@@ -363,7 +390,8 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
                 }
             }
             AudioCommand::Cancel { reply } => {
-                if let Some(capture) = active.take() {
+                if let Some(mut capture) = active.take() {
+                    capture.stop_media_poller();
                     drop(capture._stream);
                     if let Some(feeder) = capture.live_feeder {
                         feeder.cancel();
@@ -377,27 +405,18 @@ fn audio_worker_loop(rx: mpsc::Receiver<AudioCommand>) {
 
 fn open_default_mic_stream(
     app: AppHandle,
-    vad_threshold: f32,
-    gated: bool,
+    platform: Arc<dyn DesktopPlatform>,
+    options: MicCaptureOptions,
     live_stt_factory: Option<LiveSttFactory>,
 ) -> Result<ActiveCapture, String> {
-    let host = cpal::default_host();
-    let device = host
-        .default_input_device()
-        .ok_or_else(|| "未检测到默认麦克风设备，请在系统设置中检查音频输入设备。".to_string())?;
-
-    let supported_cfg = device
-        .default_input_config()
-        .map_err(|e| format!("读取麦克风配置失败（请检查系统麦克风权限）: {e}"))?;
-
-    let sample_rate = supported_cfg.sample_rate().0;
-    let channels = supported_cfg.channels() as usize;
-    let sample_format = supported_cfg.sample_format();
-    let config: cpal::StreamConfig = supported_cfg.into();
-
+    let MicCaptureOptions {
+        vad_threshold,
+        gated,
+        echo_cancellation,
+        pause_on_system_audio,
+    } = options;
     let gate = Arc::new(Mutex::new(VadUtteranceGate::new(gated)));
     let gate_ref = gate.clone();
-    let resampler_ratio = (sample_rate as f64) / (TARGET_SAMPLE_RATE as f64);
     let resample_cursor = Arc::new(Mutex::new(0.0f64));
     let cursor_ref = resample_cursor.clone();
     let prev_sample = Arc::new(Mutex::new(0.0f32));
@@ -407,6 +426,25 @@ fn open_default_mic_stream(
     let vad_state = Arc::new(Mutex::new((0.004f32, 0u32, false)));
     let vad_state_ref = vad_state.clone();
     let max_trigger_threshold = vad_threshold.clamp(0.011, 0.022);
+
+    // Optional zero-blocking background monitor for system media playback guard
+    // so the real-time audio callback only performs a single relaxed atomic load.
+    let (media_playing, media_poll_stop) = if gated && pause_on_system_audio {
+        let playing = Arc::new(AtomicBool::new(platform.is_system_audio_playing()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let playing_bg = playing.clone();
+        let stop_bg = stop.clone();
+        let plat_bg = platform.clone();
+        thread::spawn(move || {
+            while !stop_bg.load(Ordering::Relaxed) {
+                playing_bg.store(plat_bg.is_system_audio_playing(), Ordering::Relaxed);
+                thread::sleep(Duration::from_millis(300));
+            }
+        });
+        (Some(playing), Some(stop))
+    } else {
+        (None, None)
+    };
 
     // Spawn non-blocking background feeder thread for live streaming OS speech recognition.
     // When `gated = true`, the OS speech recognizer is lazily initialized ONLY when the first
@@ -453,10 +491,33 @@ fn open_default_mic_stream(
     )));
     let live_batch_ref = live_batch.clone();
 
-    let process_mono = move |mono: &[f32]| {
-        if mono.is_empty() {
+    let process_mono = Arc::new(move |mono: &[f32], input_sample_rate: u32| {
+        if mono.is_empty() || input_sample_rate == 0 {
             return;
         }
+
+        let media_suppressed = media_playing
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed));
+        if media_suppressed {
+            let already_capturing = gate_ref
+                .lock()
+                .map(|g| g.is_capturing())
+                .unwrap_or(false);
+            if !already_capturing {
+                // Suppress speaker media playback cleanly before wake-up while keeping UI calm
+                let _ = app.emit(
+                    "heymoss://audio-spectrum",
+                    AudioSpectrumPayload {
+                        amplitude: 0.0,
+                        bands: [0.0, 0.0, 0.0],
+                        speech_detected: false,
+                    },
+                );
+                return;
+            }
+        }
+
         // Compute live RMS amplitude and lightweight 3-band spectral split (low/mid/high)
         let mut sum_sq = 0.0f32;
         let mut diff_sq = 0.0f32;
@@ -517,17 +578,23 @@ fn open_default_mic_stream(
             },
         );
 
-        // Downsample to 16kHz mono and pass through local 500ms Ring-Buffer VAD gate
+        // Pass through 16kHz directly (e.g. macOS VoiceProcessingIO) or downsample from native rate
         if let (Ok(mut gate_guard), Ok(mut cursor)) = (gate_ref.lock(), cursor_ref.lock()) {
-            let mut frame_16k = Vec::with_capacity(((mono.len() as f64) / resampler_ratio) as usize + 2);
-            let mut pos = *cursor;
-            while (pos as usize) < mono.len() {
-                frame_16k.push(mono[pos as usize]);
-                pos += resampler_ratio;
-            }
-            *cursor = pos - mono.len() as f64;
+            let committed = if input_sample_rate == TARGET_SAMPLE_RATE {
+                gate_guard.push_16k_frame(mono, speech_detected)
+            } else {
+                let resampler_ratio = (input_sample_rate as f64) / (TARGET_SAMPLE_RATE as f64);
+                let mut frame_16k =
+                    Vec::with_capacity(((mono.len() as f64) / resampler_ratio) as usize + 2);
+                let mut pos = *cursor;
+                while (pos as usize) < mono.len() {
+                    frame_16k.push(mono[pos as usize]);
+                    pos += resampler_ratio;
+                }
+                *cursor = pos - mono.len() as f64;
+                gate_guard.push_16k_frame(&frame_16k, speech_detected)
+            };
 
-            let committed = gate_guard.push_16k_frame(&frame_16k, speech_detected);
             if !committed.is_empty() {
                 if let Some(ref tx) = live_tx_for_cb {
                     if let Ok(mut batch) = live_batch_ref.lock() {
@@ -540,18 +607,59 @@ fn open_default_mic_stream(
                 }
             }
         }
-    };
+    });
+
+    // Prefer OS-native system-wide echo cancellation (macOS VoiceProcessingIO) when enabled,
+    // gracefully falling back to raw `cpal` capture if the platform delegates or rejects VPIO.
+    if echo_cancellation {
+        let cb_aec = process_mono.clone();
+        match platform.open_echo_cancelled_input_stream(Box::new(move |mono, sr| {
+            cb_aec(mono, sr);
+        })) {
+            Ok(Some(native_stream)) => {
+                tracing::info!("Started OS-native echo-cancelled microphone stream (AEC enabled)");
+                return Ok(ActiveCapture {
+                    _stream: MicBackendStream::NativeAec(native_stream),
+                    media_poll_stop,
+                    gate,
+                    live_batch,
+                    live_feeder,
+                });
+            }
+            Ok(None) => {}
+            Err(err) => {
+                tracing::warn!(
+                    "OS-native echo-cancelled stream unavailable ({err}); falling back to cpal"
+                );
+            }
+        }
+    }
+
+    let host = cpal::default_host();
+    let device = host
+        .default_input_device()
+        .ok_or_else(|| "未检测到默认麦克风设备，请在系统设置中检查音频输入设备。".to_string())?;
+
+    let supported_cfg = device
+        .default_input_config()
+        .map_err(|e| format!("读取麦克风配置失败（请检查系统麦克风权限）: {e}"))?;
+
+    let sample_rate = supported_cfg.sample_rate().0;
+    let channels = supported_cfg.channels() as usize;
+    let sample_format = supported_cfg.sample_format();
+    let config: cpal::StreamConfig = supported_cfg.into();
 
     let err_fn = |err| {
         tracing::warn!("cpal input stream error: {err}");
     };
 
+    let cb_cpal = process_mono.clone();
     let stream = match sample_format {
         cpal::SampleFormat::F32 => device.build_input_stream(
             &config,
             move |data: &[f32], _| {
                 let mono = mix_to_mono_f32(data, channels);
-                process_mono(&mono);
+                cb_cpal(&mono, sample_rate);
             },
             err_fn,
             None,
@@ -561,7 +669,7 @@ fn open_default_mic_stream(
             move |data: &[i16], _| {
                 let f32_data: Vec<f32> = data.iter().map(|&s| s as f32 / 32768.0).collect();
                 let mono = mix_to_mono_f32(&f32_data, channels);
-                process_mono(&mono);
+                cb_cpal(&mono, sample_rate);
             },
             err_fn,
             None,
@@ -574,23 +682,35 @@ fn open_default_mic_stream(
                     .map(|&s| (s as f32 - 32768.0) / 32768.0)
                     .collect();
                 let mono = mix_to_mono_f32(&f32_data, channels);
-                process_mono(&mono);
+                cb_cpal(&mono, sample_rate);
             },
             err_fn,
             None,
         ),
         other => {
+            if let Some(stop) = media_poll_stop {
+                stop.store(true, Ordering::Relaxed);
+            }
             return Err(format!("Unsupported microphone sample format: {other:?}"));
         }
     }
-    .map_err(|e| format!("无法打开麦克风输入流（请在 macOS 系统设置 -> 隐私与安全性 -> 麦克风 中允许 HeyMoss）: {e}"))?;
+    .map_err(|e| {
+        if let Some(ref stop) = media_poll_stop {
+            stop.store(true, Ordering::Relaxed);
+        }
+        format!("无法打开麦克风输入流（请在 macOS 系统设置 -> 隐私与安全性 -> 麦克风 中允许 HeyMoss）: {e}")
+    })?;
 
-    stream
-        .play()
-        .map_err(|e| format!("启动麦克风录音流失败: {e}"))?;
+    if let Err(e) = stream.play() {
+        if let Some(stop) = media_poll_stop {
+            stop.store(true, Ordering::Relaxed);
+        }
+        return Err(format!("启动麦克风录音流失败: {e}"));
+    }
 
     Ok(ActiveCapture {
-        _stream: stream,
+        _stream: MicBackendStream::Cpal(stream),
+        media_poll_stop,
         gate,
         live_batch,
         live_feeder,

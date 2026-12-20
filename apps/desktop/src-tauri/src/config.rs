@@ -94,6 +94,10 @@ pub struct VoiceEngineConfig {
     pub vad_silence_ms: u32,
     pub vad_energy_threshold: f64,
     pub enable_barge_in: bool,
+    #[serde(default = "default_true")]
+    pub echo_cancellation: bool,
+    #[serde(default)]
+    pub pause_listen_on_system_audio: bool,
     #[serde(default = "default_startup_mode")]
     pub startup_mode: String,
     #[serde(default = "default_true")]
@@ -117,6 +121,8 @@ impl Default for VoiceEngineConfig {
             vad_silence_ms: 900,
             vad_energy_threshold: 0.035,
             enable_barge_in: true,
+            echo_cancellation: true,
+            pause_listen_on_system_audio: false,
             startup_mode: default_startup_mode(),
             require_wake_word: true,
             wake_words: default_wake_words(),

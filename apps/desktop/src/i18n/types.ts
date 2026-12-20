@@ -247,6 +247,10 @@ export interface UiMessages {
     wakeWordSub: string;
     wakeWordsLabel: string;
     wakeWordsPlaceholder: string;
+    echoCancellationTitle: string;
+    echoCancellationSub: string;
+    pauseOnMediaTitle: string;
+    pauseOnMediaSub: string;
     replyVerbosityTitle: string;
     replyVerbositySub: string;
     verbosityConcise: string;
