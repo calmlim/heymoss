@@ -280,8 +280,12 @@ async fn submit_user_turn_inner(
     state.takeover.reset();
     state.kill_switch.arm_for_acting();
 
-    let desktop_context =
-        collect_desktop_context_and_optional_screen(&*state.platform, &cfg, &mut turn);
+    let desktop_context = collect_desktop_context_and_optional_screen(
+        &*state.platform,
+        &cfg,
+        &mut turn,
+        Some(&*state.precaptured_screen),
+    );
 
     let decision_plane_api_key = if cfg.model_routing.decision_plane_mode == "disabled" {
         None

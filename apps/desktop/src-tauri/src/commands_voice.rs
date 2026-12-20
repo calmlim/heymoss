@@ -3,6 +3,7 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::audio::{self, NativeRecordingResult};
 use crate::config::resolve_effective_stt_language;
+use crate::perception::trigger_background_voice_precapture;
 use crate::platform::traits::DesktopPlatform;
 use crate::security;
 use crate::security::secret_store::SecretStorageMode;
@@ -127,6 +128,15 @@ pub(crate) async fn start_native_mic(
 pub(crate) async fn stop_native_mic(
     state: State<'_, AppRuntimeState>,
 ) -> Result<NativeRecordingResult, String> {
+    // Speculatively pre-capture a lightweight 960px screen frame in parallel with
+    // recording teardown / STT so visual voice commands pay 0ms capture overhead.
+    if let Ok(cfg) = state.config.read().map(|g| g.clone()) {
+        trigger_background_voice_precapture(
+            state.platform.clone(),
+            cfg,
+            state.precaptured_screen.clone(),
+        );
+    }
     let audio = state.audio.clone();
     tokio::task::spawn_blocking(move || audio.stop_recording())
         .await
@@ -135,6 +145,7 @@ pub(crate) async fn stop_native_mic(
 
 #[tauri::command]
 pub(crate) async fn cancel_native_mic(state: State<'_, AppRuntimeState>) -> Result<(), String> {
+    state.precaptured_screen.clear();
     let audio = state.audio.clone();
     tokio::task::spawn_blocking(move || audio.cancel_recording())
         .await
@@ -148,6 +159,12 @@ pub(crate) async fn transcribe_voice(
     mime_type: String,
 ) -> Result<VoiceTranscribeResponse, String> {
     let cfg = state.config.read().map_err(|e| e.to_string())?.clone();
+    // Idempotent parallel pre-capture while STT runs (skipped if stop_native_mic already captured)
+    trigger_background_voice_precapture(
+        state.platform.clone(),
+        cfg.clone(),
+        state.precaptured_screen.clone(),
+    );
 
     // Zero-config OS-native speech recognition (macOS Speech.framework / Windows System.Speech)
     let os_locale = state.platform.system_locale();

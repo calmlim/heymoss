@@ -1,10 +1,175 @@
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::config::HeyMossConfig;
 use crate::platform::traits::{
-    DesktopContextSnapshot, DesktopPlatform, DesktopWindowInfo, ExternalWindowRef, PlatformError,
+    CapturedScreenFrame, DesktopContextSnapshot, DesktopPlatform, DesktopWindowInfo,
+    ExternalWindowRef, PlatformError,
 };
 use crate::{AppRuntimeState, ImageAttachmentPayload, UserTurnPayload};
+
+/// Lightweight max edge (px) for automatic first-turn screen context attachments:
+/// ~45 KB JPEG / ~500 vision tokens — cuts upload & encoding latency by ~40% while
+/// keeping full-resolution `desktop_screenshot(region / annotate)` available on demand.
+pub(crate) const PRECAPTURE_MAX_DIMENSION_PX: u32 = 960;
+const PRECAPTURE_TTL: Duration = Duration::from_millis(4500);
+const PRECAPTURE_FRESH_SKIP_WINDOW: Duration = Duration::from_millis(1200);
+
+#[derive(Clone)]
+struct PreCapturedFrameEntry {
+    frame: CapturedScreenFrame,
+    captured_at: Instant,
+    display_id: String,
+    target_app_lower: String,
+}
+
+/// Ephemeral in-memory single-frame cache populated asynchronously during the
+/// voice speech-end / STT window (zero disk writes, zero upload unless visual
+/// intent actually matches, auto-expired after 4.5s).
+#[derive(Default)]
+pub struct PreCapturedScreenCache {
+    entry: Mutex<Option<PreCapturedFrameEntry>>,
+    in_flight: AtomicBool,
+}
+
+impl PreCapturedScreenCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn clear(&self) {
+        if let Ok(mut guard) = self.entry.lock() {
+            *guard = None;
+        }
+    }
+
+    pub fn store(&self, frame: CapturedScreenFrame, target_app: &str) {
+        let display_id = if frame.display_id.is_empty() {
+            "main".to_string()
+        } else {
+            frame.display_id.clone()
+        };
+        if let Ok(mut guard) = self.entry.lock() {
+            *guard = Some(PreCapturedFrameEntry {
+                frame,
+                captured_at: Instant::now(),
+                display_id,
+                target_app_lower: target_app.trim().to_lowercase(),
+            });
+        }
+    }
+
+    fn has_very_fresh_entry(&self) -> bool {
+        self.entry
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|e| e.captured_at.elapsed() <= PRECAPTURE_FRESH_SKIP_WINDOW))
+            .unwrap_or(false)
+    }
+
+    /// Consumes the cached frame ONLY if it is within TTL and still matches the
+    /// active target display & foreground app. Always clears the slot afterwards.
+    pub fn take_fresh(
+        &self,
+        expected_display_id: Option<&str>,
+        expected_app: Option<&str>,
+    ) -> Option<CapturedScreenFrame> {
+        let mut guard = self.entry.lock().ok()?;
+        let entry = guard.take()?;
+        if entry.captured_at.elapsed() > PRECAPTURE_TTL {
+            return None;
+        }
+        if let Some(exp_disp) = expected_display_id.map(str::trim).filter(|s| !s.is_empty()) {
+            if entry.display_id != exp_disp {
+                return None;
+            }
+        }
+        if let Some(exp_app) = expected_app.map(str::trim).filter(|s| !s.is_empty()) {
+            if !entry.target_app_lower.is_empty()
+                && entry.target_app_lower != exp_app.to_lowercase()
+            {
+                return None;
+            }
+        }
+        Some(entry.frame)
+    }
+}
+
+/// Spawns a non-blocking, zero-prompt background screen pre-capture during the
+/// voice end-of-speech / STT latency window. Strictly respects Screen Recording
+/// permission, virtual-stage isolation, and privacy blacklist red lines.
+pub(crate) fn trigger_background_voice_precapture(
+    platform: Arc<dyn DesktopPlatform>,
+    cfg: HeyMossConfig,
+    cache: Arc<PreCapturedScreenCache>,
+) {
+    if cfg.execution_mode == "virtual_stage" {
+        cache.clear();
+        return;
+    }
+    if cache.has_very_fresh_entry() {
+        return;
+    }
+    if cache
+        .in_flight
+        .compare_exchange(false, true, AtomicOrdering::AcqRel, AtomicOrdering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+
+    tokio::task::spawn_blocking(move || {
+        struct InFlightReset(Arc<PreCapturedScreenCache>);
+        impl Drop for InFlightReset {
+            fn drop(&mut self) {
+                self.0.in_flight.store(false, AtomicOrdering::Release);
+            }
+        }
+        let _guard = InFlightReset(cache.clone());
+
+        // Never trigger OS permission prompts passively; only pre-capture when already granted.
+        if !platform.check_permissions().screen_recording {
+            return;
+        }
+        if platform
+            .is_privacy_locked(&cfg.privacy_blacklist_apps)
+            .unwrap_or(true)
+        {
+            cache.clear();
+            return;
+        }
+
+        capture_external_focus_now(&*platform);
+        let target_ref = platform.get_last_external_target().ok();
+        if let Some(ref t) = target_ref {
+            let win = DesktopWindowInfo {
+                app_name: t.app_name.clone(),
+                app_id: t.app_id.clone(),
+                window_title: t.window_title.clone(),
+                pid: if t.pid > 0 { Some(t.pid) } else { None },
+            };
+            if is_window_blacklisted(&win, &cfg.privacy_blacklist_apps) {
+                cache.clear();
+                return;
+            }
+        }
+
+        let target_disp = platform.resolve_display_for_target(target_ref.as_ref());
+        let max_dim = cfg
+            .cost_policy
+            .max_image_dimension_px
+            .clamp(640, PRECAPTURE_MAX_DIMENSION_PX);
+        if let Ok(frame) = platform.capture_display_screen(max_dim, Some(&target_disp)) {
+            let app_name = target_ref
+                .as_ref()
+                .map(|t| t.app_name.as_str())
+                .unwrap_or("");
+            cache.store(frame, app_name);
+        }
+    });
+}
 
 pub(crate) fn capture_external_focus_now(platform: &dyn DesktopPlatform) {
     if let Ok(fg) = platform.get_foreground_app() {
@@ -24,7 +189,9 @@ pub(crate) fn intent_requests_screen_vision(text: &str) -> bool {
     if lower.is_empty() {
         return false;
     }
-    const VISUAL_CUES: &[&str] = &[
+
+    // Explicit visual inspection cues always request a lightweight first-turn frame.
+    const EXPLICIT_VISUAL_CUES: &[&str] = &[
         "屏幕",
         "画面",
         "截屏",
@@ -36,7 +203,6 @@ pub(crate) fn intent_requests_screen_vision(text: &str) -> bool {
         "能看到",
         "看得见",
         "界面",
-        "页面",
         "当前窗口",
         "操作的窗口",
         "正在看",
@@ -45,6 +211,11 @@ pub(crate) fn intent_requests_screen_vision(text: &str) -> bool {
         "桌面上",
         "报错",
         "错误弹窗",
+        "图里",
+        "图片里",
+        "这张图",
+        "这个图",
+        "视频里",
         "screen",
         "screenshot",
         "what's on my",
@@ -54,8 +225,123 @@ pub(crate) fn intent_requests_screen_vision(text: &str) -> bool {
         "active window",
         "look at",
         "on screen",
+        "in the picture",
+        "this image",
     ];
-    VISUAL_CUES.iter().any(|cue| lower.contains(cue))
+    if EXPLICIT_VISUAL_CUES.iter().any(|cue| lower.contains(cue)) {
+        return true;
+    }
+
+    // Spatial / on-screen UI element cues: attaching 1 lightweight frame upfront saves
+    // 1-2 extra LLM tool-call round-trips when clicking icons, popups, or positioned elements.
+    const SPATIAL_UI_CUES: &[&str] = &[
+        "右上角",
+        "左上角",
+        "右下角",
+        "左下角",
+        "弹窗",
+        "对话框",
+        "按钮",
+        "图标",
+        "输入框",
+        "这个链接",
+        "点一下",
+        "点击一下",
+        "帮我点",
+        "点这个",
+        "点那个",
+        "把它关",
+        "关掉这个",
+        "关掉弹窗",
+        "拖拽",
+        "拖到",
+        "拉到",
+        "悬停",
+        "滑块",
+        "进度条",
+        "网页里",
+        "页面里",
+        "页面",
+        "top right",
+        "top left",
+        "bottom right",
+        "bottom left",
+        "click the",
+        "click on",
+        "hover over",
+        "drag the",
+        "this button",
+        "this icon",
+        "this popup",
+        "this dialog",
+        "close this",
+    ];
+    if !SPATIAL_UI_CUES.iter().any(|cue| lower.contains(cue)) {
+        return false;
+    }
+
+    // Zero-waste guard: pure scroll / pure URL-navigation commands mentioning "页面"
+    // (e.g. "把页面往下翻页", "打开百度页面") do NOT need a screenshot.
+    const PURE_NON_VISUAL_ACTION_CUES: &[&str] = &[
+        "翻页",
+        "往下翻",
+        "往上翻",
+        "向下翻",
+        "向上翻",
+        "往下滚",
+        "往上滚",
+        "向下滚",
+        "向上滚",
+        "下滑",
+        "上滑",
+        "滚屏",
+        "滚动",
+        "打开",
+        "访问",
+        "前往",
+        "open ",
+        "go to ",
+        "scroll",
+        "page down",
+        "page up",
+    ];
+    let has_specific_ui_target = [
+        "右上角",
+        "左上角",
+        "右下角",
+        "左下角",
+        "弹窗",
+        "对话框",
+        "按钮",
+        "图标",
+        "输入框",
+        "点一下",
+        "点击",
+        "帮我点",
+        "拖拽",
+        "拖到",
+        "悬停",
+        "滑块",
+        "进度条",
+        "click",
+        "hover",
+        "drag",
+        "button",
+        "icon",
+        "popup",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue));
+
+    if !has_specific_ui_target
+        && PURE_NON_VISUAL_ACTION_CUES
+            .iter()
+            .any(|cue| lower.contains(cue))
+    {
+        return false;
+    }
+
+    true
 }
 
 pub(crate) fn is_window_blacklisted(win: &DesktopWindowInfo, blacklist: &[String]) -> bool {
@@ -73,6 +359,7 @@ pub(crate) fn collect_desktop_context_and_optional_screen(
     platform: &dyn DesktopPlatform,
     cfg: &HeyMossConfig,
     turn: &mut UserTurnPayload,
+    precache: Option<&PreCapturedScreenCache>,
 ) -> DesktopContextSnapshot {
     let captured_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -117,7 +404,7 @@ pub(crate) fn collect_desktop_context_and_optional_screen(
         }
     }
 
-    // Strict privacy blacklist protection: redact titles/windows and never capture screen
+    // Strict privacy blacklist protection: redact titles/windows, purge precache, never capture
     let fg_locked = platform
         .is_privacy_locked(&cfg.privacy_blacklist_apps)
         .unwrap_or(false);
@@ -126,6 +413,9 @@ pub(crate) fn collect_desktop_context_and_optional_screen(
         .map(|w| is_window_blacklisted(w, &cfg.privacy_blacklist_apps))
         .unwrap_or(false);
     if fg_locked || active_locked {
+        if let Some(cache) = precache {
+            cache.clear();
+        }
         return DesktopContextSnapshot {
             platform: platform.platform_name(),
             captured_at,
@@ -151,12 +441,38 @@ pub(crate) fn collect_desktop_context_and_optional_screen(
     let mut screen_capture_attached = false;
     let mut screen_capture_note: Option<String> = None;
 
-    if turn.attachments.is_empty()
+    let wants_vision = turn.attachments.is_empty()
         && effective_mode != "virtual_stage"
-        && intent_requests_screen_vision(&turn.text)
-    {
-        let max_dim = cfg.cost_policy.max_image_dimension_px.clamp(640, 1280);
-        match platform.capture_active_screen(max_dim) {
+        && intent_requests_screen_vision(&turn.text);
+
+    if !wants_vision {
+        // Immediately discard any pre-captured voice frame so 0 vision tokens are sent
+        if let Some(cache) = precache {
+            cache.clear();
+        }
+    } else {
+        let target_ext = active_window.as_ref().map(|w| ExternalWindowRef {
+            app_id: w.app_id.clone(),
+            app_name: w.app_name.clone(),
+            window_title: w.window_title.clone(),
+            pid: w.pid.unwrap_or(0),
+        });
+        let target_disp = platform.resolve_display_for_target(target_ext.as_ref());
+        let expected_app = active_window.as_ref().map(|w| w.app_name.as_str());
+
+        let cached_frame = precache.and_then(|c| c.take_fresh(Some(&target_disp), expected_app));
+        let frame_res = match cached_frame {
+            Some(frame) => Ok(frame),
+            None => {
+                let max_dim = cfg
+                    .cost_policy
+                    .max_image_dimension_px
+                    .clamp(640, PRECAPTURE_MAX_DIMENSION_PX);
+                platform.capture_display_screen(max_dim, Some(&target_disp))
+            }
+        };
+
+        match frame_res {
             Ok(frame) => {
                 turn.attachments.push(ImageAttachmentPayload {
                     id: format!("screen-{captured_at}"),

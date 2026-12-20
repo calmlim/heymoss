@@ -24,7 +24,10 @@ use config::{
     HeyMossConfig, ModelProfile,
 };
 use host_bridge::{spawn_host_bridge, HostBridgeContext, TakeoverGuard};
-use perception::{capture_external_focus_now, resolve_active_target_info, ActiveTargetAppInfo};
+use perception::{
+    capture_external_focus_now, resolve_active_target_info, ActiveTargetAppInfo,
+    PreCapturedScreenCache,
+};
 use platform::traits::{DesktopPlatform, PermissionStatus, SystemPermissionCheck};
 use security::kill_switch::KillSwitch;
 use security::secret_store::SecretStorageMode;
@@ -54,6 +57,7 @@ pub struct AppRuntimeState {
     pub host_bridge_url: RwLock<Option<String>>,
     pub overlay_hide_gen: Arc<AtomicU64>,
     pub active_turn_gen: Arc<AtomicU64>,
+    pub precaptured_screen: Arc<PreCapturedScreenCache>,
 }
 
 
@@ -501,6 +505,7 @@ pub fn run() {
         host_bridge_url: RwLock::new(None),
         overlay_hide_gen,
         active_turn_gen: Arc::new(AtomicU64::new(0)),
+        precaptured_screen: Arc::new(PreCapturedScreenCache::new()),
     };
 
     let cmd_bar_shortcut: Option<Shortcut> = "CommandOrControl+Shift+Space".parse().ok();
@@ -736,7 +741,96 @@ mod perception_tests {
         assert!(intent_requests_screen_vision(
             "What's on my current window?"
         ));
+        // Spatial & UI element cues should attach a lightweight first-turn frame
+        assert!(intent_requests_screen_vision("点一下右上角的登录图标"));
+        assert!(intent_requests_screen_vision("帮我把这个弹窗关掉"));
+        assert!(intent_requests_screen_vision("Click the submit button on the top right"));
+        assert!(intent_requests_screen_vision("把进度条滑块拖到右边"));
+
+        // Non-visual chat / pure scroll / pure commands must stay 0 vision tokens
         assert!(!intent_requests_screen_vision("写一个 Rust 快速排序"));
+        assert!(!intent_requests_screen_vision("把网页往下翻页"));
+        assert!(!intent_requests_screen_vision("把页面向上滚动一下"));
+        assert!(!intent_requests_screen_vision("用谷歌浏览器打开百度"));
+        assert!(!intent_requests_screen_vision("用谷歌浏览器打开百度页面"));
+        assert!(!intent_requests_screen_vision("查一下我电脑还剩多少电量"));
+        // Even with "打开", explicit UI target still requests a frame
+        assert!(intent_requests_screen_vision("点一下页面里的登录按钮"));
+    }
+
+    #[test]
+    fn precaptured_screen_cache_reuses_fresh_frame_and_purges_on_mismatch_or_non_visual() {
+        use crate::platform::mock::MockPlatform;
+        use crate::platform::traits::{CapturedScreenFrame, ForegroundAppInfo};
+
+        let cache = PreCapturedScreenCache::new();
+        let make_frame = |tag: &str, disp: &str| CapturedScreenFrame {
+            mime_type: "image/jpeg".into(),
+            base64_data: tag.into(),
+            width: 960,
+            height: 540,
+            display_id: disp.into(),
+        };
+
+        // Matching display + app returns cached frame and clears slot
+        cache.store(make_frame("cached-frame-1", "main"), "Google Chrome");
+        let hit = cache.take_fresh(Some("main"), Some("Google Chrome"));
+        assert_eq!(hit.as_ref().map(|f| f.base64_data.as_str()), Some("cached-frame-1"));
+        assert!(cache.take_fresh(Some("main"), Some("Google Chrome")).is_none());
+
+        // App or display mismatch invalidates cached frame
+        cache.store(make_frame("cached-frame-2", "display:2"), "Google Chrome");
+        assert!(cache.take_fresh(Some("main"), Some("Google Chrome")).is_none());
+        cache.store(make_frame("cached-frame-3", "main"), "Google Chrome");
+        assert!(cache.take_fresh(Some("main"), Some("Notes")).is_none());
+
+        // Non-visual turn purges cache and attaches zero images
+        let plat = MockPlatform::new(ForegroundAppInfo {
+            app_id: "com.google.Chrome".into(),
+            app_name: "Google Chrome".into(),
+            window_title: "News".into(),
+            is_heymoss_self: false,
+            pid: 777,
+        });
+        let cfg = HeyMossConfig::default();
+        cache.store(make_frame("cached-frame-4", "main"), "Google Chrome");
+        let mut non_visual_turn = UserTurnPayload {
+            turn_id: "t-nv".into(),
+            input_channel: "voice".into(),
+            text: "把页面往下翻页".into(),
+            attachments: Vec::new(),
+            override_execution_mode: None,
+            timestamp: now_unix_ms(),
+        };
+        let snap_nv = collect_desktop_context_and_optional_screen(
+            &plat,
+            &cfg,
+            &mut non_visual_turn,
+            Some(&cache),
+        );
+        assert!(!snap_nv.screen_capture_attached);
+        assert!(non_visual_turn.attachments.is_empty());
+        assert!(cache.take_fresh(Some("main"), Some("Google Chrome")).is_none());
+
+        // Visual turn reuses precaptured frame directly with zero re-capture
+        cache.store(make_frame("pre-captured-fast", "main"), "Google Chrome");
+        let mut visual_turn = UserTurnPayload {
+            turn_id: "t-vis".into(),
+            input_channel: "voice".into(),
+            text: "点一下右上角的登录按钮".into(),
+            attachments: Vec::new(),
+            override_execution_mode: None,
+            timestamp: now_unix_ms(),
+        };
+        let snap_vis = collect_desktop_context_and_optional_screen(
+            &plat,
+            &cfg,
+            &mut visual_turn,
+            Some(&cache),
+        );
+        assert!(snap_vis.screen_capture_attached);
+        assert_eq!(visual_turn.attachments.len(), 1);
+        assert_eq!(visual_turn.attachments[0].base64_data, "pre-captured-fast");
     }
 
     #[test]
@@ -880,7 +974,8 @@ mod perception_tests {
             timestamp: now_unix_ms(),
             override_execution_mode: None,
         };
-        let desktop_ctx = collect_desktop_context_and_optional_screen(&*platform, &cfg, &mut turn);
+        let desktop_ctx =
+            collect_desktop_context_and_optional_screen(&*platform, &cfg, &mut turn, None);
 
         let res = client
             .post(format!("{}/v1/chat/stream", endpoint.base_url()))
