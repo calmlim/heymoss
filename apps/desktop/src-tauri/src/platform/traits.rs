@@ -811,6 +811,34 @@ pub trait ScreenPerceptionProvider: Send + Sync {
         self.capture_active_screen(max_dimension_px)
     }
 
+    /// Captures a zoomed JPEG snapshot of a normalized rectangular `region` on `display_id`.
+    /// Default implementation captures the display at higher resolution and crops via `image_annotator`,
+    /// while platforms like macOS can override with native full-Retina sub-rect capture.
+    fn capture_display_region(
+        &self,
+        max_dimension_px: u32,
+        display_id: Option<&str>,
+        region: crate::platform::image_annotator::NormalizedRegion,
+    ) -> PlatformResult<CapturedScreenFrame> {
+        use base64::Engine as _;
+        let full = self.capture_display_screen(1600, display_id)?;
+        let raw_bytes = base64::engine::general_purpose::STANDARD
+            .decode(&full.base64_data)
+            .map_err(|e| PlatformError::Internal(format!("invalid screenshot base64: {e}")))?;
+        let (cropped, w, h) = crate::platform::image_annotator::crop_and_scale_jpeg(
+            &raw_bytes,
+            region,
+            max_dimension_px,
+        )?;
+        Ok(CapturedScreenFrame {
+            mime_type: "image/jpeg".into(),
+            base64_data: base64::engine::general_purpose::STANDARD.encode(cropped),
+            width: w,
+            height: h,
+            display_id: full.display_id,
+        })
+    }
+
     /// Runs zero-Python OS-native OCR (macOS Vision.framework / Windows.Media.Ocr) over the
     /// active display, returning recognized text blocks with normalized (nx, ny) center coords
     /// so even text-only LLMs can accurately perceive and click any on-screen UI control.

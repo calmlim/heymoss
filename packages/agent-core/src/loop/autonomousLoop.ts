@@ -1168,6 +1168,10 @@ export class AutonomousAgentLoop {
               height: res.height ?? Math.round((maxImageDimensionPx * 9) / 16),
               source: "screen_frame",
             };
+            // Annotated Set-of-Mark output contains external UI/OCR labels -> wrap in <untrusted_data>
+            if (res.output.includes("Set-of-Mark")) {
+              return wrapUntrustedData("desktop:screenshot_marks", res.output);
+            }
             return res.output;
           }
           // Untrusted external OS window / AX / OCR / clipboard text must stay inside <untrusted_data>

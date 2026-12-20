@@ -704,6 +704,108 @@ impl ScreenPerceptionProvider for MacOsPlatform {
         })
     }
 
+    fn capture_display_region(
+        &self,
+        max_dimension_px: u32,
+        display_id: Option<&str>,
+        region: crate::platform::image_annotator::NormalizedRegion,
+    ) -> PlatformResult<CapturedScreenFrame> {
+        if !native_cg::has_screen_recording_permission() {
+            return Err(PlatformError::PermissionDenied("screen_recording".into()));
+        }
+        let reg = region.normalized();
+        let (_cg_id, _disp_idx, disp_info) = match display_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(did) => native_cg::resolve_display_by_id(did),
+            None => self.resolve_target_display_info(None),
+        };
+        let rx = (disp_info.origin_x + reg.nx * disp_info.width).round() as i64;
+        let ry = (disp_info.origin_y + reg.ny * disp_info.height).round() as i64;
+        let rw = (reg.width * disp_info.width).round().max(16.0) as i64;
+        let rh = (reg.height * disp_info.height).round().max(16.0) as i64;
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let pid = std::process::id();
+        let raw_path = std::env::temp_dir().join(format!("heymoss-reg-{pid}-{stamp}.jpg"));
+        let scaled_path = std::env::temp_dir().join(format!("heymoss-reg-{pid}-{stamp}-s.jpg"));
+
+        let rect_flag = format!("-R{rx},{ry},{rw},{rh}");
+        let ok = Command::new("/usr/sbin/screencapture")
+            .args(["-x", &rect_flag, "-t", "jpg"])
+            .arg(&raw_path)
+            .status()
+            .map(|s| s.success() && raw_path.exists())
+            .unwrap_or(false);
+        if !ok {
+            let _ = fs::remove_file(&raw_path);
+            // Fall back cleanly to full-display capture + in-memory crop
+            let full = self.capture_display_screen(1600, Some(&disp_info.display_id))?;
+            let raw_bytes = base64::engine::general_purpose::STANDARD
+                .decode(&full.base64_data)
+                .map_err(|e| PlatformError::Internal(format!("invalid screenshot base64: {e}")))?;
+            let (cropped, w, h) = crate::platform::image_annotator::crop_and_scale_jpeg(
+                &raw_bytes,
+                reg,
+                max_dimension_px,
+            )?;
+            return Ok(CapturedScreenFrame {
+                mime_type: "image/jpeg".into(),
+                base64_data: base64::engine::general_purpose::STANDARD.encode(cropped),
+                width: w,
+                height: h,
+                display_id: full.display_id,
+            });
+        }
+
+        let max_dim = max_dimension_px.clamp(320, 1600);
+        let scale_ok = Command::new("/usr/bin/sips")
+            .args([
+                "-Z",
+                &max_dim.to_string(),
+                "-s",
+                "format",
+                "jpeg",
+                "-s",
+                "formatOptions",
+                "78",
+            ])
+            .arg(&raw_path)
+            .arg("--out")
+            .arg(&scaled_path)
+            .output()
+            .map(|o| o.status.success() && scaled_path.exists())
+            .unwrap_or(false);
+
+        let final_path = if scale_ok { &scaled_path } else { &raw_path };
+        let dims_out = Command::new("/usr/bin/sips")
+            .args(["-g", "pixelWidth", "-g", "pixelHeight"])
+            .arg(final_path)
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        let (width, height) = parse_sips_dimensions(&dims_out);
+
+        let bytes = fs::read(final_path)
+            .map_err(|e| PlatformError::Internal(format!("failed reading region screenshot: {e}")));
+        let _ = fs::remove_file(&raw_path);
+        let _ = fs::remove_file(&scaled_path);
+        let bytes = bytes?;
+
+        Ok(CapturedScreenFrame {
+            mime_type: "image/jpeg".into(),
+            base64_data: base64::engine::general_purpose::STANDARD.encode(bytes),
+            width,
+            height,
+            display_id: disp_info.display_id,
+        })
+    }
+
     fn sample_region_backdrop_tone(
         &self,
         roi: (f64, f64, f64, f64),

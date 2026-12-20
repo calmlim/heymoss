@@ -614,6 +614,7 @@ pub fn run() {
                     dispatch_action_overlay(&overlay_app_handle, &overlay_gen_cb, evt);
                 })),
                 last_perceived_display_id: RwLock::new("main".into()),
+                som_marks: RwLock::new(host_bridge::SomMarkCache::default()),
             });
             tauri::async_runtime::spawn(async move {
                 if let Ok(url) = spawn_host_bridge(bridge_ctx_clone).await {

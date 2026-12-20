@@ -148,10 +148,26 @@ const DESKTOP_TOOLS: LlmToolDefinition[] = [
   {
     name: "desktop_screenshot",
     description:
-      "Capture a single compressed screenshot of the active/target display when UI tree and OCR are insufficient to locate non-text visual controls. Supports multi-monitor setups.",
+      "Capture a compressed screenshot of the active/target display. Set `annotate: true` to overlay numbered Set-of-Mark badges [1..N] on clickable buttons/links/text so you can click them accurately by `markId`. Pass `region` ({ nx, ny, width, height }) to zoom into a small area in crisp detail on HiDPI/4K displays.",
     parameters: {
       type: "object",
       properties: {
+        annotate: {
+          type: "boolean",
+          description:
+            "When true, overlays numbered Set-of-Mark badges [1..N] onto the screenshot and returns a mark index usable with `markId` in desktop_click / desktop_hover / desktop_drag.",
+        },
+        region: {
+          type: "object",
+          description: "Optional normalized sub-region [0..1] to zoom into at high detail.",
+          properties: {
+            nx: { type: "number", description: "Left edge in [0, 0.95]." },
+            ny: { type: "number", description: "Top edge in [0, 0.95]." },
+            width: { type: "number", description: "Region width in [0.05, 1]." },
+            height: { type: "number", description: "Region height in [0.05, 1]." },
+          },
+          required: ["nx", "ny", "width", "height"],
+        },
         targetApp: {
           type: "string",
           description: "Optional app name to capture the monitor currently hosting that app.",
@@ -166,12 +182,16 @@ const DESKTOP_TOOLS: LlmToolDefinition[] = [
   {
     name: "desktop_click",
     description:
-      "Move cursor and click normalized screen coords nx, ny in [0, 1] on the target display (supports multi-monitor setups and modifier clicks like Cmd/Ctrl/Shift+Click).",
+      "Move cursor and click by Set-of-Mark `markId` (from desktop_screenshot annotate=true) OR normalized screen coords (nx, ny) in [0, 1]. Supports multi-monitor setups and modifier clicks like Cmd/Ctrl/Shift+Click.",
     parameters: {
       type: "object",
       properties: {
-        nx: { type: "number", description: "Normalized X coordinate in [0, 1]." },
-        ny: { type: "number", description: "Normalized Y coordinate in [0, 1]." },
+        markId: {
+          type: "integer",
+          description: "Preferred target badge ID from the latest annotated desktop_screenshot (exact center hit).",
+        },
+        nx: { type: "number", description: "Normalized X coordinate in [0, 1] (required when markId is omitted)." },
+        ny: { type: "number", description: "Normalized Y coordinate in [0, 1] (required when markId is omitted)." },
         button: { type: "string", enum: ["left", "right", "middle"] },
         count: { type: "integer", description: "Click count (1-3)." },
         modifiers: {
@@ -185,16 +205,19 @@ const DESKTOP_TOOLS: LlmToolDefinition[] = [
           description: "Optional display identifier returned by inspect_ui/ocr_screen (e.g. 'main' or 'display:2').",
         },
       },
-      required: ["nx", "ny"],
     },
   },
   {
     name: "desktop_hover",
     description:
-      "Smoothly move the cursor to normalized screen coords nx, ny in [0, 1] without clicking — use to reveal hover dropdown menus, tooltips, or hidden toolbar buttons.",
+      "Smoothly move the cursor to a Set-of-Mark `markId` OR normalized screen coords (nx, ny) in [0, 1] without clicking — use to reveal hover dropdown menus, tooltips, or hidden toolbar buttons.",
     parameters: {
       type: "object",
       properties: {
+        markId: {
+          type: "integer",
+          description: "Optional target badge ID from the latest annotated desktop_screenshot.",
+        },
         nx: { type: "number", description: "Normalized X coordinate in [0, 1]." },
         ny: { type: "number", description: "Normalized Y coordinate in [0, 1]." },
         targetApp: { type: "string", description: "Optional target app name." },
@@ -203,16 +226,17 @@ const DESKTOP_TOOLS: LlmToolDefinition[] = [
           description: "Optional display identifier (e.g. 'main' or 'display:2').",
         },
       },
-      required: ["nx", "ny"],
     },
   },
   {
     name: "desktop_drag",
     description:
-      "Smoothly press, drag from (fromNx, fromNy) to (toNx, toNy), and release the mouse button — use for sliders/scrubbers, text selection, moving windows, or drag-and-drop.",
+      "Smoothly press, drag from start (fromMarkId or fromNx/fromNy) to end (toMarkId or toNx/toNy), and release the mouse button — use for sliders/scrubbers, text selection, moving windows, or drag-and-drop.",
     parameters: {
       type: "object",
       properties: {
+        fromMarkId: { type: "integer", description: "Optional start badge ID from annotated screenshot." },
+        toMarkId: { type: "integer", description: "Optional end badge ID from annotated screenshot." },
         fromNx: { type: "number", description: "Start normalized X in [0, 1]." },
         fromNy: { type: "number", description: "Start normalized Y in [0, 1]." },
         toNx: { type: "number", description: "End normalized X in [0, 1]." },
@@ -233,7 +257,6 @@ const DESKTOP_TOOLS: LlmToolDefinition[] = [
           description: "Optional display identifier (e.g. 'main' or 'display:2').",
         },
       },
-      required: ["fromNx", "fromNy", "toNx", "toNy"],
     },
   },
   {

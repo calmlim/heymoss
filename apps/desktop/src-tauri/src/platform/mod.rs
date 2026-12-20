@@ -1,3 +1,4 @@
+pub mod image_annotator;
 pub mod macos;
 pub mod mock;
 pub mod traits;

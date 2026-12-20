@@ -146,6 +146,12 @@ export function normalizeActionParams(
       p["targetApp"] = p["appName"];
     }
   } else if (canonicalTool === "desktop.click") {
+    if (typeof p["markId"] !== "number") {
+      const m = p["mark_id"] ?? p["id"];
+      if (typeof m === "number" && Number.isFinite(m) && m >= 1) {
+        p["markId"] = Math.round(m);
+      }
+    }
     if (typeof p["nx"] !== "number" && typeof p["x"] === "number") {
       p["nx"] = p["x"];
     }
@@ -165,6 +171,12 @@ export function normalizeActionParams(
       p["displayId"] = p["display_id"];
     }
   } else if (canonicalTool === "desktop.hover") {
+    if (typeof p["markId"] !== "number") {
+      const m = p["mark_id"] ?? p["id"];
+      if (typeof m === "number" && Number.isFinite(m) && m >= 1) {
+        p["markId"] = Math.round(m);
+      }
+    }
     if (typeof p["nx"] !== "number" && typeof p["x"] === "number") {
       p["nx"] = p["x"];
     }
@@ -178,6 +190,12 @@ export function normalizeActionParams(
       p["displayId"] = p["display_id"];
     }
   } else if (canonicalTool === "desktop.drag") {
+    if (typeof p["fromMarkId"] !== "number" && typeof p["from_mark_id"] === "number") {
+      p["fromMarkId"] = Math.round(p["from_mark_id"]);
+    }
+    if (typeof p["toMarkId"] !== "number" && typeof p["to_mark_id"] === "number") {
+      p["toMarkId"] = Math.round(p["to_mark_id"]);
+    }
     if (typeof p["fromNx"] !== "number") {
       const v = p["fromX"] ?? p["startX"] ?? p["startNx"] ?? p["nx"] ?? p["x"];
       if (typeof v === "number") p["fromNx"] = v;
@@ -309,6 +327,27 @@ export function normalizeActionParams(
     }
     if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {
       p["targetApp"] = p["appName"];
+    }
+    if (typeof p["annotate"] !== "boolean" && typeof p["som"] === "boolean") {
+      p["annotate"] = p["som"];
+    }
+    const rawReg = p["region"];
+    if (rawReg && typeof rawReg === "object" && !Array.isArray(rawReg)) {
+      const r = rawReg as Record<string, unknown>;
+      const nx = typeof r["nx"] === "number" ? r["nx"] : typeof r["x"] === "number" ? r["x"] : undefined;
+      const ny = typeof r["ny"] === "number" ? r["ny"] : typeof r["y"] === "number" ? r["y"] : undefined;
+      const width = typeof r["width"] === "number" ? r["width"] : typeof r["w"] === "number" ? r["w"] : undefined;
+      const height = typeof r["height"] === "number" ? r["height"] : typeof r["h"] === "number" ? r["h"] : undefined;
+      if (
+        typeof nx === "number" &&
+        typeof ny === "number" &&
+        typeof width === "number" &&
+        typeof height === "number"
+      ) {
+        p["region"] = { nx, ny, width, height };
+      } else {
+        delete p["region"];
+      }
     }
   } else if (canonicalTool === "desktop.media_control") {
     if (typeof p["mediaAction"] !== "string" || !p["mediaAction"].trim()) {

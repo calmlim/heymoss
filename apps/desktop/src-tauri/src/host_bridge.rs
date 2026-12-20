@@ -1,3 +1,4 @@
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -6,6 +7,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::config::HeyMossConfig;
+use crate::platform::image_annotator::{
+    annotate_som_jpeg, build_som_marks, NormalizedRegion, SomMarkItem,
+};
 use crate::platform::traits::{
     validate_http_url, DesktopPlatform, DisplayNormalizedCoord, ExternalWindowRef, MediaAction,
     MouseButton, PlatformError, TypeTextMode,
@@ -15,6 +19,28 @@ use crate::security::kill_switch::KillSwitch;
 const MAX_BODY_BYTES: usize = 256 * 1024;
 const USER_TAKEOVER_DISTANCE_PX: f64 = 28.0;
 const USER_TAKEOVER_WINDOW_SECS: u64 = 12;
+const SOM_CACHE_TTL_SECS: u64 = 120;
+
+#[derive(Default)]
+pub struct SomMarkCache {
+    updated_at: Option<Instant>,
+    marks: Vec<SomMarkItem>,
+}
+
+impl SomMarkCache {
+    pub fn store(&mut self, marks: Vec<SomMarkItem>) {
+        self.marks = marks;
+        self.updated_at = Some(Instant::now());
+    }
+
+    pub fn lookup(&self, id: u32) -> Option<SomMarkItem> {
+        let updated = self.updated_at?;
+        if updated.elapsed() > Duration::from_secs(SOM_CACHE_TTL_SECS) {
+            return None;
+        }
+        self.marks.iter().find(|m| m.id == id).cloned()
+    }
+}
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,6 +98,16 @@ pub struct HostDesktopActionRequest {
     pub url: Option<String>,
     #[serde(default)]
     pub display_id: Option<String>,
+    #[serde(default)]
+    pub region: Option<NormalizedRegion>,
+    #[serde(default)]
+    pub annotate: Option<bool>,
+    #[serde(default)]
+    pub mark_id: Option<u32>,
+    #[serde(default)]
+    pub from_mark_id: Option<u32>,
+    #[serde(default)]
+    pub to_mark_id: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -247,6 +283,11 @@ pub struct HostBridgeContext {
     pub takeover: Arc<TakeoverGuard>,
     pub on_overlay_event: Option<OverlayEmitter>,
     pub last_perceived_display_id: RwLock<String>,
+    pub som_marks: RwLock<SomMarkCache>,
+}
+
+fn lookup_som_mark(ctx: &HostBridgeContext, mark_id: u32) -> Option<SomMarkItem> {
+    ctx.som_marks.read().ok().and_then(|g| g.lookup(mark_id))
 }
 
 fn remember_display_id(ctx: &HostBridgeContext, display_id: &str) {
@@ -577,17 +618,80 @@ pub fn execute_host_action(
                             .map(|t| ctx.platform.resolve_display_for_target(Some(&t)))
                     })
                 });
-            match ctx
-                .platform
-                .capture_display_screen(max_dim, target_disp_opt.as_deref())
-            {
-                Ok(frame) => {
+            let region_norm = req.region.map(NormalizedRegion::normalized);
+            let capture_res = match region_norm {
+                Some(reg) => ctx.platform.capture_display_region(
+                    max_dim,
+                    target_disp_opt.as_deref(),
+                    reg,
+                ),
+                None => ctx
+                    .platform
+                    .capture_display_screen(max_dim, target_disp_opt.as_deref()),
+            };
+            match capture_res {
+                Ok(mut frame) => {
                     let disp = if frame.display_id.is_empty() {
                         "main".to_string()
                     } else {
                         frame.display_id.clone()
                     };
                     remember_display_id(ctx, &disp);
+
+                    let mut som_index_lines: Vec<String> = Vec::new();
+                    if req.annotate.unwrap_or(false) {
+                        let ui_nodes = resolve_target_window(
+                            &*ctx.platform,
+                            req.app_name.as_deref().or(req.target_app.as_deref()),
+                            req.app_id.as_deref(),
+                        )
+                        .and_then(|t| ctx.platform.get_window_ui_tree(&t, 4).ok())
+                        .map(|tree| tree.nodes)
+                        .unwrap_or_default();
+
+                        let ocr_blocks = if ui_nodes.len() < 8 {
+                            ctx.platform
+                                .ocr_display_screen(
+                                    req.language.as_deref().unwrap_or("zh-Hans"),
+                                    Some(&disp),
+                                )
+                                .map(|r| r.blocks)
+                                .unwrap_or_default()
+                        } else {
+                            Vec::new()
+                        };
+
+                        let marks =
+                            build_som_marks(&disp, &ui_nodes, &ocr_blocks, region_norm, 48);
+                        if !marks.is_empty() {
+                            if let Ok(raw_bytes) =
+                                base64::engine::general_purpose::STANDARD.decode(&frame.base64_data)
+                            {
+                                if let Ok((annotated_bytes, aw, ah)) =
+                                    annotate_som_jpeg(&raw_bytes, &marks, region_norm)
+                                {
+                                    frame.base64_data = base64::engine::general_purpose::STANDARD
+                                        .encode(annotated_bytes);
+                                    frame.mime_type = "image/jpeg".into();
+                                    frame.width = aw;
+                                    frame.height = ah;
+                                }
+                            }
+                            if let Ok(mut cache) = ctx.som_marks.write() {
+                                cache.store(marks.clone());
+                            }
+                            som_index_lines = marks
+                                .iter()
+                                .map(|m| {
+                                    format!(
+                                        "[{}] {} \"{}\" ({:.3}, {:.3})",
+                                        m.id, m.role, m.label, m.nx, m.ny
+                                    )
+                                })
+                                .collect();
+                        }
+                    }
+
                     emit_overlay(
                         ctx,
                         ActionOverlayEvent {
@@ -608,12 +712,31 @@ pub fn execute_host_action(
                             timestamp: now_unix_ms(),
                         },
                     );
+                    let region_note = match region_norm {
+                        Some(r) => format!(
+                            " zoomed region nx=[{:.3}..{:.3}] ny=[{:.3}..{:.3}] (use full-screen coords: full_nx = {:.3} + crop_x * {:.3}, full_ny = {:.3} + crop_y * {:.3})",
+                            r.nx,
+                            r.nx + r.width,
+                            r.ny,
+                            r.ny + r.height,
+                            r.nx,
+                            r.width,
+                            r.ny,
+                            r.height,
+                        ),
+                        None => String::new(),
+                    };
+                    let mut output = format!(
+                        "Captured compressed screen on display \"{disp}\" ({}x{}, {}).{region_note}",
+                        frame.width, frame.height, frame.mime_type
+                    );
+                    if !som_index_lines.is_empty() {
+                        output.push_str("\nSet-of-Mark targets (pass `markId` to desktop_click / desktop_hover / desktop_drag):\n");
+                        output.push_str(&som_index_lines.join("\n"));
+                    }
                     HostDesktopActionResponse {
                         ok: true,
-                        output: format!(
-                            "Captured compressed screen on display \"{disp}\" ({}x{}, {}).",
-                            frame.width, frame.height, frame.mime_type
-                        ),
+                        output,
                         error_code: None,
                         image_base64: Some(frame.base64_data),
                         image_mime_type: Some(frame.mime_type),
@@ -1189,20 +1312,33 @@ pub fn execute_host_action(
             }
         }
         "click" => {
-            let (Some(nx), Some(ny)) = (req.nx, req.ny) else {
-                return HostDesktopActionResponse::err_text(
-                    "invalid_params",
-                    "click requires normalized coordinates nx and ny in [0, 1].",
+            let (target_disp, nx, ny) = if let Some(mid) = req.mark_id {
+                let Some(mark) = lookup_som_mark(ctx, mid) else {
+                    return HostDesktopActionResponse::err_text(
+                        "mark_not_found",
+                        format!(
+                            "Set-of-Mark id [{mid}] not found or expired. Call desktop_screenshot with annotate=true first."
+                        ),
+                    );
+                };
+                (mark.display_id, mark.nx, mark.ny)
+            } else {
+                let (Some(nx), Some(ny)) = (req.nx, req.ny) else {
+                    return HostDesktopActionResponse::err_text(
+                        "invalid_params",
+                        "click requires normalized coordinates (nx, ny) in [0, 1] or a valid markId.",
+                    );
+                };
+                let disp = resolve_action_display_id(
+                    ctx,
+                    req.display_id.as_deref(),
+                    req.target_app.as_deref(),
                 );
+                (disp, nx, ny)
             };
             if let Err((code, msg)) = ensure_safe_for_injection(ctx, req.target_app.as_deref()) {
                 return HostDesktopActionResponse::err_text(code, msg);
             }
-            let target_disp = resolve_action_display_id(
-                ctx,
-                req.display_id.as_deref(),
-                req.target_app.as_deref(),
-            );
             remember_display_id(ctx, &target_disp);
             let coord = DisplayNormalizedCoord {
                 display_id: target_disp.clone(),
@@ -1270,20 +1406,33 @@ pub fn execute_host_action(
             }
         }
         "hover" => {
-            let (Some(nx), Some(ny)) = (req.nx, req.ny) else {
-                return HostDesktopActionResponse::err_text(
-                    "invalid_params",
-                    "hover requires normalized coordinates nx and ny in [0, 1].",
+            let (target_disp, nx, ny) = if let Some(mid) = req.mark_id {
+                let Some(mark) = lookup_som_mark(ctx, mid) else {
+                    return HostDesktopActionResponse::err_text(
+                        "mark_not_found",
+                        format!(
+                            "Set-of-Mark id [{mid}] not found or expired. Call desktop_screenshot with annotate=true first."
+                        ),
+                    );
+                };
+                (mark.display_id, mark.nx, mark.ny)
+            } else {
+                let (Some(nx), Some(ny)) = (req.nx, req.ny) else {
+                    return HostDesktopActionResponse::err_text(
+                        "invalid_params",
+                        "hover requires normalized coordinates (nx, ny) in [0, 1] or a valid markId.",
+                    );
+                };
+                let disp = resolve_action_display_id(
+                    ctx,
+                    req.display_id.as_deref(),
+                    req.target_app.as_deref(),
                 );
+                (disp, nx, ny)
             };
             if let Err((code, msg)) = ensure_safe_for_injection(ctx, req.target_app.as_deref()) {
                 return HostDesktopActionResponse::err_text(code, msg);
             }
-            let target_disp = resolve_action_display_id(
-                ctx,
-                req.display_id.as_deref(),
-                req.target_app.as_deref(),
-            );
             remember_display_id(ctx, &target_disp);
             let coord = DisplayNormalizedCoord {
                 display_id: target_disp.clone(),
@@ -1326,31 +1475,67 @@ pub fn execute_host_action(
             }
         }
         "drag" => {
-            let from_nx = req.from_nx.or(req.nx);
-            let from_ny = req.from_ny.or(req.ny);
-            let (Some(fx), Some(fy), Some(tx), Some(ty)) = (from_nx, from_ny, req.to_nx, req.to_ny)
-            else {
-                return HostDesktopActionResponse::err_text(
-                    "invalid_params",
-                    "drag requires normalized coordinates fromNx, fromNy, toNx, toNy in [0, 1].",
-                );
+            let mut from_disp_opt: Option<String> = None;
+            let (fx, fy) = if let Some(mid) = req.from_mark_id {
+                let Some(mark) = lookup_som_mark(ctx, mid) else {
+                    return HostDesktopActionResponse::err_text(
+                        "mark_not_found",
+                        format!(
+                            "Set-of-Mark fromMarkId [{mid}] not found or expired. Call desktop_screenshot with annotate=true first."
+                        ),
+                    );
+                };
+                from_disp_opt = Some(mark.display_id);
+                (mark.nx, mark.ny)
+            } else {
+                let (Some(fx), Some(fy)) = (req.from_nx.or(req.nx), req.from_ny.or(req.ny)) else {
+                    return HostDesktopActionResponse::err_text(
+                        "invalid_params",
+                        "drag requires start coordinates (fromNx, fromNy) or fromMarkId.",
+                    );
+                };
+                (fx, fy)
+            };
+            let mut to_disp_opt: Option<String> = None;
+            let (tx, ty) = if let Some(mid) = req.to_mark_id {
+                let Some(mark) = lookup_som_mark(ctx, mid) else {
+                    return HostDesktopActionResponse::err_text(
+                        "mark_not_found",
+                        format!(
+                            "Set-of-Mark toMarkId [{mid}] not found or expired. Call desktop_screenshot with annotate=true first."
+                        ),
+                    );
+                };
+                to_disp_opt = Some(mark.display_id);
+                (mark.nx, mark.ny)
+            } else {
+                let (Some(tx), Some(ty)) = (req.to_nx, req.to_ny) else {
+                    return HostDesktopActionResponse::err_text(
+                        "invalid_params",
+                        "drag requires end coordinates (toNx, toNy) or toMarkId.",
+                    );
+                };
+                (tx, ty)
             };
             if let Err((code, msg)) = ensure_safe_for_injection(ctx, req.target_app.as_deref()) {
                 return HostDesktopActionResponse::err_text(code, msg);
             }
-            let target_disp = resolve_action_display_id(
-                ctx,
-                req.display_id.as_deref(),
-                req.target_app.as_deref(),
-            );
-            remember_display_id(ctx, &target_disp);
+            let target_disp = from_disp_opt.clone().unwrap_or_else(|| {
+                resolve_action_display_id(
+                    ctx,
+                    req.display_id.as_deref(),
+                    req.target_app.as_deref(),
+                )
+            });
+            let end_disp = to_disp_opt.unwrap_or_else(|| target_disp.clone());
+            remember_display_id(ctx, &end_disp);
             let from_coord = DisplayNormalizedCoord {
                 display_id: target_disp.clone(),
                 nx: fx,
                 ny: fy,
             };
             let to_coord = DisplayNormalizedCoord {
-                display_id: target_disp.clone(),
+                display_id: end_disp,
                 nx: tx,
                 ny: ty,
             };
@@ -1759,6 +1944,7 @@ mod tests {
             takeover: Arc::new(TakeoverGuard::new()),
             on_overlay_event: None,
             last_perceived_display_id: RwLock::new("main".into()),
+            som_marks: RwLock::new(SomMarkCache::default()),
         })
     }
 
@@ -1923,6 +2109,7 @@ mod tests {
                 }
             })),
             last_perceived_display_id: RwLock::new("main".into()),
+            som_marks: RwLock::new(SomMarkCache::default()),
         });
 
         let click_res = execute_host_action(
@@ -2064,6 +2251,7 @@ mod tests {
                 }
             })),
             last_perceived_display_id: RwLock::new("display:2".into()),
+            som_marks: RwLock::new(SomMarkCache::default()),
         });
 
         // Legal https URL succeeds
@@ -2129,5 +2317,87 @@ mod tests {
             "com.apple.Notes",
             "Google Chrome"
         ));
+    }
+
+    #[test]
+    fn som_mark_cache_resolves_click_hover_drag_and_blocks_missing_marks() {
+        let ctx = make_ctx(ForegroundAppInfo {
+            app_id: "com.google.Chrome".into(),
+            app_name: "Google Chrome".into(),
+            window_title: "Inbox".into(),
+            is_heymoss_self: false,
+            pid: 901,
+        });
+
+        // Missing mark returns crisp mark_not_found error
+        let missing = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "click".into(),
+                mark_id: Some(7),
+                ..Default::default()
+            },
+        );
+        assert!(!missing.ok);
+        assert_eq!(missing.error_code.as_deref(), Some("mark_not_found"));
+
+        // Populate SoM cache with two targets on secondary display
+        ctx.som_marks.write().unwrap().store(vec![
+            SomMarkItem {
+                id: 1,
+                role: "AXButton".into(),
+                label: "Compose".into(),
+                display_id: "display:2".into(),
+                nx: 0.15,
+                ny: 0.22,
+            },
+            SomMarkItem {
+                id: 2,
+                role: "AXButton".into(),
+                label: "Trash".into(),
+                display_id: "display:2".into(),
+                nx: 0.85,
+                ny: 0.78,
+            },
+        ]);
+
+        let click_ok = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "click".into(),
+                mark_id: Some(1),
+                modifiers: vec!["cmd".into()],
+                ..Default::default()
+            },
+        );
+        assert!(click_ok.ok, "click by markId failed: {}", click_ok.output);
+        assert!(click_ok.output.contains("0.150, 0.220"));
+        assert!(click_ok.output.contains("display:2"));
+        assert!(click_ok.output.contains("cmd"));
+
+        let hover_ok = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "hover".into(),
+                mark_id: Some(2),
+                ..Default::default()
+            },
+        );
+        assert!(hover_ok.ok);
+        assert!(hover_ok.output.contains("0.850, 0.780"));
+
+        let drag_ok = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "drag".into(),
+                from_mark_id: Some(1),
+                to_mark_id: Some(2),
+                duration_ms: Some(300),
+                ..Default::default()
+            },
+        );
+        assert!(drag_ok.ok);
+        assert!(drag_ok.output.contains("0.150, 0.220"));
+        assert!(drag_ok.output.contains("0.850, 0.780"));
     }
 }
