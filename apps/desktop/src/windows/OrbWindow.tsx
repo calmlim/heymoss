@@ -22,7 +22,6 @@ import {
   getRuntimeBootstrap,
   hideDesktopWindow,
   isTauriRuntime,
-  launchLocalApp,
   listenCancelVoice,
   listenChatStream,
   listenConfigUpdated,
@@ -33,7 +32,6 @@ import {
   listenTurnChannel,
   listenVoiceHotkey,
   loadAppConfig,
-  openDesktopWindow,
   openSettingsTab,
   quitDesktopApp,
   saveAppConfig,
@@ -43,7 +41,6 @@ import {
   syncOrbWindowLayout,
   toggleCommandBar,
   triggerEmergencyStop,
-  type OrbOverlayKind,
 } from "../bridge";
 import {
   RealtimeMicCapture,
@@ -56,10 +53,15 @@ import { OrbQuickDock } from "./orb/OrbQuickDock";
 import {
   STATE_LABELS,
   resolveOrbPreviewDemo,
-  shouldAutoSpeakReply,
-  splitThinkingAndAnswer,
   type CompactSystemNotice,
 } from "./orb/orbHelpers";
+import {
+  computeOrbCanvasMetrics,
+  resolveOrbOverlayState,
+  shouldGateAmbientWakeWord,
+} from "./orb/orbStateMachine";
+import { useOrbCanvas } from "./orb/useOrbCanvas";
+import { handleOrbChatStreamEvent } from "./orb/handleOrbChatStreamEvent";
 
 export function OrbWindow(): React.ReactElement {
   const previewDemo = useMemo(
@@ -156,10 +158,18 @@ export function OrbWindow(): React.ReactElement {
   }>({ active: false, startedDrag: false, startX: 0, startY: 0 });
   const lastInteractionAtRef = useRef<number>(Date.now());
 
-  const orbSizePx = Math.max(28, Math.min(180, config.orbSizePx || 76));
-  const canvasSize = Math.round(
-    Math.max(64, Math.min(368, orbSizePx * 2.05)),
-  );
+  const quickDockPlacement =
+    config.companionBehavior?.quickDockPlacement ?? "hidden";
+  const voiceCapsulePlacement =
+    config.companionBehavior?.voiceCapsulePlacement ?? "auto";
+  const hasQuickDock = quickDockPlacement !== "hidden";
+
+  const { orbSizePx, canvasSize, pillPullPx, idlePillWidthPx } =
+    computeOrbCanvasMetrics(
+      config.orbSizePx,
+      quickDockPlacement,
+      popoverPlacement,
+    );
   const canvasSizeRef = useRef<number>(canvasSize);
   canvasSizeRef.current = canvasSize;
 
@@ -212,27 +222,23 @@ export function OrbWindow(): React.ReactElement {
         : [0.16, 0.14, 0.12],
   });
 
-  const quickDockPlacement =
-    config.companionBehavior?.quickDockPlacement ?? "hidden";
-  const voiceCapsulePlacement =
-    config.companionBehavior?.voiceCapsulePlacement ?? "auto";
-  const hasQuickDock = quickDockPlacement !== "hidden";
-
-  const isListeningNow = orbState === "listening";
-  const showListeningCapsule =
-    isListeningNow && (!ambientQuietArmed || Boolean(liveSpeechText.trim()));
-  const hasActionableNotice = Boolean(systemNotice && !systemNotice.transient);
-  const hasTransientNotice = Boolean(systemNotice && systemNotice.transient);
-
-  const overlayKind: OrbOverlayKind = contextMenu
-    ? "menu"
-    : traceExpanded || hasActionableNotice
-      ? "hud"
-      : showListeningCapsule || processLine || hasTransientNotice
-        ? "capsule"
-        : "none";
-
-  const hasExpandedOverlay = overlayKind !== "none";
+  const {
+    showListeningCapsule,
+    overlayKind,
+    hasExpandedOverlay,
+    showingVoiceOrTickerPill,
+    showStateChip,
+  } = resolveOrbOverlayState({
+    orbState,
+    orbSizePx,
+    ambientQuietArmed,
+    liveSpeechText,
+    systemNotice,
+    processLine,
+    traceExpanded,
+    hasContextMenu: Boolean(contextMenu),
+    idleAsleep,
+  });
 
   // Dynamically grow/shrink the native frameless orb window so dragging up is
   // never blocked by an invisible empty area hitting the OS top menu bar,
@@ -570,13 +576,13 @@ export function OrbWindow(): React.ReactElement {
         },
         {
           onSpeechStart: () => {
-            const curCfg = configRef.current;
-            const awaitingWakeWord =
-              curCfg.voiceEngine.startupMode === "auto_listen" &&
-              !userPausedAutoListenRef.current &&
-              curCfg.voiceEngine.requireWakeWord &&
-              !isTaskBusyRef.current &&
-              Date.now() > wakeWordActiveUntilRef.current;
+            const awaitingWakeWord = shouldGateAmbientWakeWord({
+              config: configRef.current,
+              userPausedAutoListen: userPausedAutoListenRef.current,
+              isTaskBusy: isTaskBusyRef.current,
+              nowMs: Date.now(),
+              wakeWordActiveUntilMs: wakeWordActiveUntilRef.current,
+            });
             // Stay visually invisible while guarding for a wake word so ambient chatter never flashes the pill
             if (!awaitingWakeWord) {
               setAmbientQuietArmed(false);
@@ -593,12 +599,13 @@ export function OrbWindow(): React.ReactElement {
           },
           onInterimTranscript: (interim) => {
             const curCfg = configRef.current;
-            const awaitingWakeWord =
-              curCfg.voiceEngine.startupMode === "auto_listen" &&
-              !userPausedAutoListenRef.current &&
-              curCfg.voiceEngine.requireWakeWord &&
-              !isTaskBusyRef.current &&
-              Date.now() > wakeWordActiveUntilRef.current;
+            const awaitingWakeWord = shouldGateAmbientWakeWord({
+              config: curCfg,
+              userPausedAutoListen: userPausedAutoListenRef.current,
+              isTaskBusy: isTaskBusyRef.current,
+              nowMs: Date.now(),
+              wakeWordActiveUntilMs: wakeWordActiveUntilRef.current,
+            });
             if (awaitingWakeWord) {
               const hit = matchWakeWordCommand(
                 interim,
@@ -633,11 +640,14 @@ export function OrbWindow(): React.ReactElement {
             const ambientActive =
               curCfg.voiceEngine.startupMode === "auto_listen" &&
               !userPausedAutoListenRef.current;
-            const needsWakeWordGate =
-              ambientActive &&
-              curCfg.voiceEngine.requireWakeWord &&
-              !wasSteering &&
-              Date.now() > wakeWordActiveUntilRef.current;
+            const needsWakeWordGate = shouldGateAmbientWakeWord({
+              config: curCfg,
+              userPausedAutoListen: userPausedAutoListenRef.current,
+              isTaskBusy: false,
+              wasSteering,
+              nowMs: Date.now(),
+              wakeWordActiveUntilMs: wakeWordActiveUntilRef.current,
+            });
 
             let finalText = rawFinalText;
             if (needsWakeWordGate) {
@@ -1112,234 +1122,28 @@ export function OrbWindow(): React.ReactElement {
       ),
       subscribeAsync(() =>
         listenChatStream((evt: ChatStreamEvent) => {
-          wakeCompanion();
-          const cfg = configRef.current;
-          const shouldSpeak =
-            oneShotSpeakThisTurnRef.current ||
-            shouldAutoSpeakReply(cfg, lastTurnChannelRef.current);
-
-          if (evt.type === "tier0_hit") {
-            activeTurnIdRef.current = evt.turnId;
-            rawAnswerStreamRef.current = "";
-            spokenAnswerLenRef.current = 0;
-            lastToolOutcomeRef.current = "";
-            oneShotSpeakThisTurnRef.current = false;
-            setProcessLine("");
-            setTraceLines([`⚡ ${evt.actionLabel} (${evt.latencyMs}ms)`]);
-            setTraceExpanded(false);
-            if (evt.ruleId === "tier0.output.silent") {
-              ttsRef.current?.stop();
-              configRef.current = { ...cfg, outputMode: "silent_hud" };
-              void saveAppConfig({ ...cfg, outputMode: "silent_hud" });
-            } else if (evt.ruleId === "tier0.output.voice_first") {
-              // Immediately speak confirmation so the user hears voice playback is now active
-              oneShotSpeakThisTurnRef.current = true;
-              configRef.current = { ...cfg, outputMode: "voice_first" };
-              void saveAppConfig({ ...cfg, outputMode: "voice_first" });
-            } else if (evt.ruleId === "tier0.output.smart_follow") {
-              configRef.current = { ...cfg, outputMode: "smart_follow" };
-              void saveAppConfig({ ...cfg, outputMode: "smart_follow" });
-            } else if (evt.ruleId === "tier0.verbosity.action_silent") {
-              configRef.current = { ...cfg, replyVerbosity: "action_silent" };
-              void saveAppConfig({ ...cfg, replyVerbosity: "action_silent" });
-            } else if (evt.ruleId === "tier0.verbosity.concise") {
-              configRef.current = { ...cfg, replyVerbosity: "concise" };
-              void saveAppConfig({ ...cfg, replyVerbosity: "concise" });
-            } else if (evt.ruleId === "tier0.verbosity.detailed") {
-              configRef.current = { ...cfg, replyVerbosity: "detailed" };
-              void saveAppConfig({ ...cfg, replyVerbosity: "detailed" });
-            } else if (evt.ruleId === "tier0.exec.virtual") {
-              void saveAppConfig({ ...cfg, executionMode: "virtual_stage" });
-            } else if (evt.ruleId === "tier0.exec.host") {
-              void saveAppConfig({ ...cfg, executionMode: "host_native" });
-            } else if (evt.ruleId === "tier0.exec.auto") {
-              void saveAppConfig({ ...cfg, executionMode: "auto" });
-            } else if (evt.ruleId === "tier0.app.open") {
-              const appName = (
-                evt.appName ||
-                evt.actionLabel.replace(/^(?:open_app:|启动本地应用\s*)/, "")
-              ).trim();
-              if (appName) void launchLocalApp(appName);
-            } else if (evt.ruleId === "tier0.voice.end_session") {
-              endLiveVoiceSession();
-            }
-          } else if (evt.type === "stage_stream_reset") {
-            rawAnswerStreamRef.current = "";
-            spokenAnswerLenRef.current = 0;
-            ttsRef.current?.stop();
-          } else if (evt.type === "approval_required") {
-            setOrbState("waiting_approval");
-          } else if (evt.type === "stage_narration") {
-            // Keep voice capsule clean (only user's recognized speech); store narration in trace.
-            if (
-              evt.text.includes("正在整理结果") ||
-              evt.text.includes("Synthesizing")
-            ) {
-              setOrbState("thinking");
-            }
-            const keepVoiceTranscriptOnly =
-              lastTurnChannelRef.current === "voice" &&
-              Boolean(lastSpokenPromptRef.current);
-            if (!keepVoiceTranscriptOnly) {
-              setProcessLine(evt.text);
-            }
-            setTraceLines((prev) => [...prev.slice(-14), `⋯ ${evt.text}`]);
-          } else if (evt.type === "stage_present") {
-            setProcessLine("");
-          } else if (evt.type === "tool_call") {
-            setOrbState("acting");
-            // Reset any stray draft text/speech if a tool step begins so only
-            // the final concise summary is spoken via TTS.
-            rawAnswerStreamRef.current = "";
-            spokenAnswerLenRef.current = 0;
-            ttsRef.current?.stop();
-            const paramPreview = Object.entries(evt.rawMechanicalParams)
-              .slice(0, 2)
-              .map(([k, v]) => `${k}=${v}`)
-              .join(" ");
-            const entry = `⚡ ${evt.toolName}${paramPreview ? ` (${paramPreview})` : ""}`;
-            // Keep voice capsule showing only recognized user speech; show tool activity only for text turns
-            const keepVoiceTranscriptOnly =
-              lastTurnChannelRef.current === "voice" &&
-              Boolean(lastSpokenPromptRef.current);
-            if (!keepVoiceTranscriptOnly) {
-              setProcessLine(entry);
-            }
-            setTraceLines((prev) => [...prev.slice(-14), entry]);
-            if (evt.toolName.startsWith("browser.")) {
-              void openDesktopWindow("pip-stage");
-            }
-          } else if (evt.type === "steered") {
-            const curT = msgRef.current.orb;
-            if (evt.disposition === "abort") {
-              setProcessLine(curT.abortedLabel);
-              setTraceLines((prev) => [
-                ...prev.slice(-14),
-                `⏹ ${evt.instruction}`,
-              ]);
-            } else {
-              setProcessLine(curT.steeredLabel(evt.instruction.slice(0, 48)));
-              setTraceLines((prev) => [
-                ...prev.slice(-14),
-                `↪ ${evt.instruction}`,
-              ]);
-            }
-          } else if (evt.type === "tool_result") {
-            const prefix = evt.ok ? "✓" : "✕";
-            const oneLine = evt.summary.replace(/\s+/g, " ").trim().slice(0, 96);
-            lastToolOutcomeRef.current = `${prefix} ${evt.toolName}: ${evt.summary.slice(0, 220)}`;
-            const keepVoiceTranscriptOnly =
-              lastTurnChannelRef.current === "voice" &&
-              Boolean(lastSpokenPromptRef.current);
-            if (!keepVoiceTranscriptOnly) {
-              setProcessLine(`${prefix} ${evt.toolName} · ${oneLine}`);
-            }
-            setTraceLines((prev) => [
-              ...prev.slice(-14),
-              `${prefix} ${evt.toolName}: ${evt.summary.slice(0, 200)}`,
-            ]);
-          } else if (evt.type === "route") {
-            activeTurnIdRef.current = evt.turnId;
-            rawAnswerStreamRef.current = "";
-            spokenAnswerLenRef.current = 0;
-            lastToolOutcomeRef.current = "";
-            oneShotSpeakThisTurnRef.current = Boolean(evt.forceSpeak);
-            ttsRef.current?.stop();
-            setTraceExpanded(false);
-            const spoken =
-              lastTurnChannelRef.current === "voice"
-                ? lastSpokenPromptRef.current
-                : "";
-            if (spoken) {
-              setTraceLines([
-                `🎤 ${spoken}`,
-                `→ ${evt.modelUsed} (${evt.target})`,
-              ]);
-              setProcessLine(`🎤 ${spoken}`);
-            } else {
-              setTraceLines([`→ ${evt.modelUsed} (${evt.target})`]);
-              setProcessLine(msgRef.current.orb.thinkingLabel);
-            }
-            if (evt.target === "virtual_browser") {
-              void openDesktopWindow("pip-stage");
-            }
-          } else if (evt.type === "delta") {
-            if (
-              activeTurnIdRef.current &&
-              evt.turnId &&
-              evt.turnId !== activeTurnIdRef.current
-            ) {
-              activeTurnIdRef.current = evt.turnId;
-              rawAnswerStreamRef.current = evt.text;
-              spokenAnswerLenRef.current = 0;
-              lastToolOutcomeRef.current = "";
-            } else {
-              if (!activeTurnIdRef.current && evt.turnId) {
-                activeTurnIdRef.current = evt.turnId;
-              }
-              rawAnswerStreamRef.current += evt.text;
-            }
-
-            const { thinking, answer } = splitThinkingAndAnswer(
-              rawAnswerStreamRef.current,
-            );
-            if (thinking) {
-              // Keep internal LLM reasoning exclusively inside the expandable trace drawer,
-              // never leaking into the voice/status capsule.
-              setTraceLines((prev) => {
-                const withoutOldThink = prev.filter((l) => !l.startsWith("💭 "));
-                return [...withoutOldThink.slice(-12), `💭 ${thinking.slice(0, 600)}`];
-              });
-            }
-
-            if (answer.length > 0) {
-              setProcessLine("");
-              if (shouldSpeak && answer.length > spokenAnswerLenRef.current) {
-                const freshSpeech = answer.slice(spokenAnswerLenRef.current);
-                spokenAnswerLenRef.current = answer.length;
-                ttsRef.current?.pushDelta(freshSpeech, cfg.voiceEngine);
-              }
-            }
-          } else if (evt.type === "done") {
-            isTaskBusyRef.current = false;
-            setProcessLine("");
-            const wasOneShot = oneShotSpeakThisTurnRef.current;
-            oneShotSpeakThisTurnRef.current = false;
-            if (evt.silentAck) {
-              // Action-Silent completion: skip popup & TTS, give a subtle companion shimmer
-              silentAckPulseUntilRef.current = performance.now() + 650;
-              playMicStopCue(cfg.outputMode === "silent_hud");
-              setOrbState("idle");
-              if (liveVoiceSessionRef.current && !ttsRef.current?.isSpeaking()) {
-                scheduleLiveVoiceResume(420);
-              }
-              return;
-            }
-            const speakDone =
-              wasOneShot ||
-              shouldAutoSpeakReply(cfg, lastTurnChannelRef.current);
-            const finalClean = splitThinkingAndAnswer(
-              rawAnswerStreamRef.current,
-            ).answer;
-            if (!finalClean && lastToolOutcomeRef.current && speakDone) {
-              ttsRef.current?.pushDelta(
-                lastToolOutcomeRef.current,
-                cfg.voiceEngine,
-              );
-            }
-            if (speakDone) {
-              ttsRef.current?.flush(cfg.voiceEngine);
-            }
-            // In Live Voice Session, seamlessly reopen listening after reply settles
-            if (liveVoiceSessionRef.current && !ttsRef.current?.isSpeaking()) {
-              scheduleLiveVoiceResume(420);
-            }
-          } else if (evt.type === "error") {
-            isTaskBusyRef.current = false;
-            oneShotSpeakThisTurnRef.current = false;
-            setOrbState("idle");
-            setProcessLine("");
-          }
+          handleOrbChatStreamEvent(evt, {
+            configRef,
+            msgRef,
+            ttsRef,
+            activeTurnIdRef,
+            rawAnswerStreamRef,
+            spokenAnswerLenRef,
+            lastToolOutcomeRef,
+            lastTurnChannelRef,
+            lastSpokenPromptRef,
+            oneShotSpeakThisTurnRef,
+            isTaskBusyRef,
+            liveVoiceSessionRef,
+            silentAckPulseUntilRef,
+            wakeCompanion,
+            endLiveVoiceSession,
+            scheduleLiveVoiceResume,
+            setOrbState,
+            setProcessLine,
+            setTraceLines,
+            setTraceExpanded,
+          });
         }),
       ),
     ];
@@ -1371,159 +1175,27 @@ export function OrbWindow(): React.ReactElement {
     wakeCompanion,
   ]);
 
-  useEffect(() => {
-    const host = orbHostRef.current;
-    if (!host) return;
-
-    const theme = registry.create(config.orbThemeId);
-    themeInstanceRef.current = theme;
-    theme.mount(host, {
-      eyeTracking: config.companionBehavior?.eyeTracking ?? true,
-      audioResonance: config.companionBehavior?.audioResonance ?? true,
-    });
-    const dpr = window.devicePixelRatio || 1;
-    theme.resize(canvasSize, canvasSize, dpr);
-
-    let rafId = 0;
-    let lastRenderTs = 0;
-    const render = (ts: number) => {
-      const dt =
-        lastRenderTs === 0
-          ? 0.016
-          : Math.max(0.004, Math.min(0.05, (ts - lastRenderTs) / 1000));
-      lastRenderTs = ts;
-
-      // Exponentially decay native window move inertia back to rest so the
-      // engine's under-damped spring naturally wobbles & settles on stop.
-      const decay = Math.exp(-dt * 8.5);
-      moveInertiaRef.current = [
-        Math.abs(moveInertiaRef.current[0]) < 0.004
-          ? 0
-          : moveInertiaRef.current[0] * decay,
-        Math.abs(moveInertiaRef.current[1]) < 0.004
-          ? 0
-          : moveInertiaRef.current[1] * decay,
-      ];
-
-      const combinedDrag: [number, number] = [
-        Math.max(
-          -1,
-          Math.min(1, dragOffsetRef.current[0] + moveInertiaRef.current[0]),
-        ),
-        Math.max(
-          -1,
-          Math.min(1, dragOffsetRef.current[1] + moveInertiaRef.current[1]),
-        ),
-      ];
-
-      const state = orbStateRef.current;
-      const cfg = configRef.current;
-      const mic = micRef.current;
-      const tts = ttsRef.current;
-
-      let amp = 0.06;
-      let bands: [number, number, number] = [0.06, 0.04, 0.03];
-
-      if (mic?.isActive()) {
-        const sample = mic.sampleFrame(
-          ts,
-          cfg.voiceEngine,
-          Boolean(tts?.isSpeaking()),
-          { autoStopOnSilence: activeAutoStopRef.current },
-          { onBargeIn: () => tts?.stop() },
-        );
-        if (ambientQuietArmedRef.current) {
-          amp = Math.max(0.06, Math.min(0.16, sample.amplitude * 0.45));
-          bands = [amp, amp * 0.72, amp * 0.5];
-        } else {
-          amp = Math.max(0.14, sample.amplitude);
-          bands = sample.bands;
-        }
-        liveAudioSampleRef.current.amplitude = Math.max(
-          0.12,
-          Math.min(1, sample.amplitude * 1.45),
-        );
-        liveAudioSampleRef.current.bands[0] = Math.max(
-          0.1,
-          Math.min(1, sample.bands[0] * 1.45),
-        );
-        liveAudioSampleRef.current.bands[1] = Math.max(
-          0.1,
-          Math.min(1, sample.bands[1] * 1.6),
-        );
-        liveAudioSampleRef.current.bands[2] = Math.max(
-          0.1,
-          Math.min(1, sample.bands[2] * 1.45),
-        );
-      } else if (previewDemo === "voice_idle" || previewDemo === "voice_live") {
-        const base = previewDemo === "voice_live" ? 0.42 : 0.22;
-        const swing = previewDemo === "voice_live" ? 0.34 : 0.14;
-        amp = base + swing * Math.abs(Math.sin(ts * 0.0042));
-        bands = [
-          Math.min(1, amp * 1.15),
-          Math.min(1, amp * 0.92 + 0.08 * Math.abs(Math.cos(ts * 0.0065))),
-          Math.min(1, amp * 0.72 + 0.1 * Math.abs(Math.sin(ts * 0.009))),
-        ];
-        liveAudioSampleRef.current.amplitude = amp;
-        liveAudioSampleRef.current.bands[0] = bands[0];
-        liveAudioSampleRef.current.bands[1] = bands[1];
-        liveAudioSampleRef.current.bands[2] = bands[2];
-      } else if (tts?.isSpeaking()) {
-        amp = 0.34 + 0.24 * Math.abs(Math.sin(ts * 0.011));
-        bands = [amp, amp * 0.85, amp * 0.6];
-      } else if (state === "thinking" || state === "acting") {
-        amp = 0.2 + 0.1 * Math.abs(Math.sin(ts * 0.005));
-        bands = [amp, amp * 0.72, amp * 0.52];
-      } else if (ts < silentAckPulseUntilRef.current) {
-        const remain = Math.max(0, (silentAckPulseUntilRef.current - ts) / 650);
-        amp = 0.12 + 0.26 * Math.sin(remain * Math.PI);
-        bands = [amp * 0.7, amp, amp * 0.85];
-      }
-
-      // Self-heal if host container ever loses its mounted canvas
-      if (host.childElementCount === 0) {
-        const curSize = canvasSizeRef.current;
-        theme.mount(host, {
-          eyeTracking: cfg.companionBehavior?.eyeTracking ?? true,
-          audioResonance: cfg.companionBehavior?.audioResonance ?? true,
-        });
-        theme.resize(curSize, curSize, window.devicePixelRatio || 1);
-      }
-
-      const visualState: OrbState =
-        state === "listening" && ambientQuietArmedRef.current ? "idle" : state;
-
-      theme.update({
-        timestamp: ts,
-        state: visualState,
-        audioAmplitude: amp,
-        bands,
-        progress: state === "acting" ? (ts * 0.00028) % 1 : undefined,
-        pointerOffset: pointerOffsetRef.current,
-        dragOffset: combinedDrag,
-        idleAsleep: idleAsleepRef.current,
-        eyeTrackingEnabled: cfg.companionBehavior?.eyeTracking ?? true,
-        audioResonanceEnabled: cfg.companionBehavior?.audioResonance ?? true,
-        colorScheme: "dark",
-      });
-      rafId = requestAnimationFrame(render);
-    };
-    rafId = requestAnimationFrame(render);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      theme.unmount();
-      themeInstanceRef.current = null;
-    };
-  }, [config.orbThemeId, registry]);
-
-  // Smoothly resize the active canvas buffer whenever Floating Size changes
-  useEffect(() => {
-    const theme = themeInstanceRef.current;
-    if (!theme) return;
-    const dpr = window.devicePixelRatio || 1;
-    theme.resize(canvasSize, canvasSize, dpr);
-  }, [canvasSize]);
+  useOrbCanvas({
+    registry,
+    orbThemeId: config.orbThemeId,
+    canvasSize,
+    previewDemo,
+    orbHostRef,
+    themeInstanceRef,
+    canvasSizeRef,
+    orbStateRef,
+    configRef,
+    idleAsleepRef,
+    ambientQuietArmedRef,
+    activeAutoStopRef,
+    silentAckPulseUntilRef,
+    pointerOffsetRef,
+    dragOffsetRef,
+    moveInertiaRef,
+    liveAudioSampleRef,
+    micRef,
+    ttsRef,
+  });
 
   const toggleVoiceClick = () => {
     if (micRef.current?.isActive()) {
@@ -1806,20 +1478,8 @@ export function OrbWindow(): React.ReactElement {
     setContextMenu({ x: 76, y: 12 });
   };
 
-  const isListening = orbState === "listening";
   const displayLiveSpeech = liveSpeechText.trim();
-  const showListeningUi =
-    isListening && (!ambientQuietArmed || Boolean(displayLiveSpeech));
-  const showingVoiceOrTickerPill =
-    !systemNotice &&
-    !traceExpanded &&
-    (showListeningUi || Boolean(processLine));
-  const showStateChip =
-    orbSizePx >= 50 &&
-    !showingVoiceOrTickerPill &&
-    !systemNotice &&
-    !ambientQuietArmed &&
-    (orbState !== "idle" || idleAsleep);
+  const showListeningUi = showListeningCapsule;
 
 
   const isActiveWork =
@@ -1920,18 +1580,6 @@ export function OrbWindow(): React.ReactElement {
   const windowClass = hasExpandedOverlay
     ? `orb-window expanded-${popoverPlacement}`
     : "orb-window";
-  const sameSideQuickDock =
-    (popoverPlacement === "above" && quickDockPlacement === "top") ||
-    (popoverPlacement === "below" && quickDockPlacement === "bottom");
-  const pillPullPx = sameSideQuickDock
-    ? 0
-    : Math.round(
-        Math.max(
-          10,
-          (canvasSize - orbSizePx) * (popoverPlacement === "above" ? 0.42 : 0.34),
-        ),
-      );
-  const idlePillWidthPx = Math.round(Math.max(60, Math.min(84, orbSizePx * 0.96)));
   const orbWindowStyle = {
     "--orb-pill-pull": `${pillPullPx}px`,
     "--orb-idle-pill-w": `${idlePillWidthPx}px`,

@@ -2,24 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   createDefaultConfig,
   type AmbientHudPosition,
-  type AmbientHudStyle,
-  type AmbientHudTone,
   type AmbientStageDirective,
   type ChatStreamEvent,
   type HeyMossConfig,
 } from "@heymoss/shared";
-import {
-  CheckIcon,
-  CloseIcon,
-  CommandIcon,
-  CopyIcon,
-  HistoryClockIcon,
-  MicIcon,
-  PinIcon,
-  VolumeOffIcon,
-  VolumeOnIcon,
-} from "../components/Icons";
-import { MarkdownRenderer } from "../components/MarkdownRenderer";
 import { useImeSafeEnter } from "../hooks/useImeSafeEnter";
 import { StreamingSpeechPlayer } from "../voice/voiceEngine";
 import {
@@ -41,67 +27,17 @@ import {
 } from "../bridge";
 import { applyDocumentLocale, getMessages } from "../i18n";
 import { computeAmbientStageTargetBounds } from "./ambientStageBounds";
-
-interface PendingStageApproval {
-  actionId: string;
-  toolName: string;
-  rawMechanicalParams: Record<string, string>;
-  summary: string;
-  hardConfirm: boolean;
-}
-
-const TONE_ACCENT_MAP: Record<AmbientHudTone, string> = {
-  neutral: "#e2e8f0",
-  aurora: "#38bdf8",
-  emerald: "#34d399",
-  amber: "#f59e0b",
-  rose: "#fb7185",
-};
-
-function stripThinkingTags(raw: string): string {
-  return raw
-    .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "")
-    .replace(/<\/?think(?:ing)?>/gi, "")
-    .trim();
-}
-
-function normalizeVisualStyle(
-  style: AmbientHudStyle,
-  content?: string,
-  _explicitSurfaceOpacity?: number,
-): "pill" | "canvas_text" | "editorial" | "toast" {
-  const txt = (content ?? "").trim();
-  const lineCount = txt ? txt.split("\n").length : 0;
-  const isRichOrLong =
-    lineCount >= 3 ||
-    txt.includes("\n") ||
-    /^#{1,4}\s/m.test(txt) ||
-    /^\s*[-*•\d]+[.)]?\s/m.test(txt) ||
-    txt.includes("```") ||
-    txt.length > 100;
-  // Always promote rich or long content into the scrollable, interactive editorial sheet
-  // (while still honoring any custom `surfaceOpacity` for frameless transparent feel) so
-  // long replies are NEVER clipped inside a click-through canvas overlay.
-  if (
-    isRichOrLong &&
-    (style === "canvas_text" ||
-      style === "subtitle" ||
-      style === "pill" ||
-      style === "toast")
-  ) {
-    return "editorial";
-  }
-  if (style === "subtitle") return "canvas_text";
-  if (style === "spotlight") return "editorial";
-  return style;
-}
-
-function resolvePreviewDemoScene(): string | null {
-  if (!import.meta.env.DEV || isTauriRuntime() || typeof window === "undefined") {
-    return null;
-  }
-  return new URLSearchParams(window.location.search).get("demo") ?? "pill";
-}
+import {
+  TONE_ACCENT_MAP,
+  deriveStageViewState,
+  normalizeVisualStyle,
+  resolvePreviewDemoScene,
+  stripThinkingTags,
+  type PendingStageApproval,
+} from "./stage/stageLogic";
+import { StageApprovalCard } from "./stage/StageApprovalCard";
+import { StageHoverToolbar } from "./stage/StageHoverToolbar";
+import { StageOutputContent } from "./stage/StageOutputContent";
 
 export function AmbientStageWindow(): React.ReactElement {
   const [config, setConfig] = useState<HeyMossConfig>(() => createDefaultConfig());
@@ -688,22 +624,33 @@ export function AmbientStageWindow(): React.ReactElement {
     };
   }, [clearFadeTimer, dismissStage, ensureTypewriterRunning, stopTypewriter]);
 
-  // Smooth auto-dismiss countdown (pauses whenever streaming, reading aloud, hovered, pinned, typing, or inspecting)
   const freezePreviewTimer = Boolean(previewDemo);
-  const pauseTimer =
-    freezePreviewTimer ||
-    isStreaming ||
-    isReadingAloud ||
-    pinned ||
-    hovered ||
-    replyOpen ||
-    inputFocused ||
-    traceOpen ||
-    followUpText.trim().length > 0 ||
-    Boolean(pendingApproval) ||
-    !presentation ||
-    !presentation.autoDismiss ||
-    presentation.durationMs <= 0;
+  const {
+    effectivePosition,
+    visualStyle,
+    effectiveSurfaceOpacity,
+    isFramelessSurface,
+    effectiveAlwaysOnTop,
+    isClickThroughMode,
+    pauseTimer,
+    progressRatio,
+    revealChrome,
+  } = deriveStageViewState({
+    presentation,
+    pendingApproval,
+    freezePreviewTimer,
+    isStreaming,
+    isReadingAloud,
+    pinned,
+    manualTopOverride,
+    hovered,
+    replyOpen,
+    inputFocused,
+    traceOpen,
+    isErrorStage,
+    followUpText,
+    remainingMs,
+  });
 
   useEffect(() => {
     if (pauseTimer || remainingMsRef.current <= 0) return;
@@ -743,39 +690,6 @@ export function AmbientStageWindow(): React.ReactElement {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleApprovalDecision, dismissStage]);
-
-  const effectivePosition: AmbientHudPosition = pendingApproval
-    ? "center"
-    : (presentation?.backdropDim ?? 0) > 0.01
-      ? "full_canvas"
-      : (presentation?.position ?? "center");
-
-  const visualStyle = presentation
-    ? normalizeVisualStyle(
-        presentation.style,
-        presentation.content,
-        presentation.surfaceOpacity,
-      )
-    : "editorial";
-
-  const rawSurfaceOpacity =
-    presentation?.surfaceOpacity !== undefined
-      ? Math.max(0, Math.min(0.94, presentation.surfaceOpacity))
-      : visualStyle === "canvas_text"
-        ? 0
-        : visualStyle === "editorial"
-          ? 0.88
-          : 0.86;
-
-  // Keep non-frameless cards/pills in the cohesive deep obsidian range so they never wash out to flat gray on light webpages
-  const effectiveSurfaceOpacity =
-    rawSurfaceOpacity <= 0.02
-      ? 0
-      : visualStyle === "canvas_text"
-        ? rawSurfaceOpacity
-        : Math.max(0.84, rawSurfaceOpacity);
-
-  const isFramelessSurface = effectiveSurfaceOpacity <= 0.02;
 
   // One-shot 0-LLM local screen backdrop luminance sampling for frameless canvas typography.
   // Runs while the native stage window is still hidden so the stage never screenshots itself
@@ -830,21 +744,6 @@ export function AmbientStageWindow(): React.ReactElement {
     presentation?.ny,
     presentation?.backdropDim,
   ]);
-
-  const effectiveAlwaysOnTop = pendingApproval
-    ? true
-    : manualTopOverride !== null
-      ? manualTopOverride
-      : pinned
-        ? true
-        : (presentation?.alwaysOnTop ?? true);
-
-  const isClickThroughMode =
-    !pendingApproval &&
-    (effectivePosition === "full_canvas" ||
-      visualStyle === "pill" ||
-      visualStyle === "canvas_text" ||
-      visualStyle === "toast");
 
   const stageLayoutSig = presentation
     ? `${presentation.id ?? ""}:${visualStyle}:${presentation.fontScale}:${presentation.position}:${presentation.nx ?? ""}:${presentation.ny ?? ""}:${presentation.maxWidthPx ?? ""}:${presentation.backdropDim ?? 0}`
@@ -1112,16 +1011,10 @@ export function AmbientStageWindow(): React.ReactElement {
   const backdropDim =
     !pendingApproval && presentation ? (presentation.backdropDim ?? 0) : 0;
 
-  const progressRatio =
-    presentation && presentation.autoDismiss && presentation.durationMs > 0
-      ? Math.max(0, Math.min(1, remainingMs / presentation.durationMs))
-      : 0;
-
   if (!pendingApproval && !presentation) {
     return <div className="spatial-stage-root empty" />;
   }
 
-  const revealChrome = hovered || replyOpen || inputFocused || traceOpen || isErrorStage;
   const compactTauriHost = isTauriRuntime() && effectivePosition !== "full_canvas";
 
   const customAnchorStyle: React.CSSProperties =
@@ -1182,57 +1075,14 @@ export function AmbientStageWindow(): React.ReactElement {
           if (!inputFocused) setHovered(false);
         }}
       >
-        {/* 1. High-Priority Unforgeable Hard Confirmation Card */}
         {pendingApproval && (
-          <div
-            className={`ambient-approval-card ${pendingApproval.hardConfirm ? "hard-confirm" : ""}`}
-          >
-            <div className="ambient-approval-head">
-              <div className="ambient-approval-title-group">
-                <span className="ambient-approval-dot" />
-                <span className="ambient-approval-badge">
-                  {pendingApproval.hardConfirm
-                    ? msg.stage.hardConfirmTitle
-                    : msg.orb.approvalBadge}
-                </span>
-              </div>
-              <code className="ambient-approval-tool">
-                {pendingApproval.toolName}
-              </code>
-            </div>
-            <p className="ambient-approval-summary">{pendingApproval.summary}</p>
-            <div className="ambient-approval-params">
-              <div className="ambient-params-caption">VERIFIED RAW PARAMETERS</div>
-              {Object.entries(pendingApproval.rawMechanicalParams).map(([k, v]) => (
-                <div key={k} className="ambient-approval-param-row">
-                  <span className="ambient-param-key">{k}</span>
-                  <span className="ambient-param-val">{v}</span>
-                </div>
-              ))}
-            </div>
-            <div className="ambient-approval-actions">
-              <button
-                type="button"
-                className="ambient-btn-deny"
-                onClick={() => void handleApprovalDecision(false)}
-              >
-                <span>{msg.orb.deny}</span>
-                <kbd className="ambient-kbd">Esc</kbd>
-              </button>
-              <button
-                type="button"
-                className="ambient-btn-allow"
-                onClick={() => void handleApprovalDecision(true)}
-              >
-                <CheckIcon size={13} />
-                <span>{msg.orb.approve}</span>
-                <kbd className="ambient-kbd allow">↵</kbd>
-              </button>
-            </div>
-          </div>
+          <StageApprovalCard
+            approval={pendingApproval}
+            msg={msg}
+            onDecision={(ok) => void handleApprovalDecision(ok)}
+          />
         )}
 
-        {/* 2. Pure Frameless Spatial Output (Zero Chrome by Default; Hover Reveals Edge Bar) */}
         {!pendingApproval && presentation && (
           <div
             className={[
@@ -1245,257 +1095,61 @@ export function AmbientStageWindow(): React.ReactElement {
               .filter(Boolean)
               .join(" ")}
           >
-            {/* Hover-Only Edge Floating Micro Toolbar */}
-            <div
-              className={`spatial-hover-bar ${revealChrome ? "visible" : ""}`}
-              role="toolbar"
-            >
-              {traceLines.length > 0 && (
-                <button
-                  type="button"
-                  className={`spatial-micro-pill ${traceOpen ? "active" : ""}`}
-                  onClick={() => setTraceOpen((v) => !v)}
-                >
-                  {msg.orb.stepsCompleted(traceLines.length)}
-                </button>
-              )}
-              <button
-                type="button"
-                className={`spatial-micro-btn ${replyOpen ? "active" : ""}`}
-                onClick={() => setReplyOpen((v) => !v)}
-                title={msg.stage.followUpPlaceholder}
-              >
-                <CommandIcon size={12} />
-              </button>
-              <button
-                type="button"
-                className="spatial-micro-btn"
-                onClick={() => void triggerVoiceFromUi()}
-                title={msg.orb.dockMicStart}
-              >
-                <MicIcon size={12} />
-              </button>
-              <button
-                type="button"
-                className={`spatial-micro-btn ${isReadingAloud ? "active" : ""}`}
-                onClick={toggleReadAloud}
-                title={isReadingAloud ? msg.stage.stopReading : msg.stage.readAloud}
-              >
-                {isReadingAloud ? (
-                  <VolumeOffIcon size={12} />
-                ) : (
-                  <VolumeOnIcon size={12} />
-                )}
-              </button>
-              <button
-                type="button"
-                className={`spatial-micro-btn ${pinned ? "active" : ""}`}
-                onClick={() => {
-                  setPinned((wasPinned) => {
-                    const nextPinned = !wasPinned;
-                    setManualTopOverride(nextPinned);
-                    return nextPinned;
-                  });
-                }}
-                title={msg.stage.pinHint}
-              >
-                <PinIcon size={12} />
-              </button>
-              <button
-                type="button"
-                className="spatial-micro-btn"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(presentation.content);
-                  setCopied(true);
-                  window.setTimeout(() => setCopied(false), 1400);
-                }}
-                title={msg.orb.copy}
-              >
-                {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-              </button>
-              <button
-                type="button"
-                className="spatial-micro-btn"
-                onClick={() => void openSettingsTab("memory")}
-                title={msg.stage.openHistory}
-              >
-                <HistoryClockIcon size={12} />
-              </button>
-              <button
-                type="button"
-                className="spatial-micro-btn"
-                onClick={dismissStage}
-                title="Esc"
-              >
-                <CloseIcon size={12} />
-              </button>
-            </div>
-
-            {/* Mode A: Unified Deep Obsidian Pill with Internal Breathing Accent Dot */}
-            {visualStyle === "pill" && (
-              <div className="skydive-pill-row">
-                <div className="skydive-pill-bubble">
-                  <span
-                    className={`skydive-pill-dot tone-${presentation.tone}`}
-                    aria-hidden="true"
-                  />
-                  <div className="skydive-pill-content">
-                    <MarkdownRenderer
-                      content={renderedText}
-                      className="skydive-pill-md"
-                    />
-                    {isStreaming && (
-                      <span className="spatial-stream-caret" aria-hidden="true" />
-                    )}
-                  </div>
-                  {presentation.autoDismiss &&
-                    presentation.durationMs > 0 &&
-                    !isStreaming &&
-                    !pinned && (
-                      <div className="spatial-hairline-track pill-track">
-                        <div
-                          className={`spatial-hairline-fill ${pauseTimer ? "paused" : ""}`}
-                          style={{ width: `${Math.round(progressRatio * 100)}%` }}
-                        />
-                      </div>
-                    )}
-                </div>
-              </div>
-            )}
-
-            {/* Mode B: Adaptive Frameless Spatial Typography (0-LLM screen-tone aware) */}
-            {visualStyle === "canvas_text" && (
-              <div
-                ref={canvasScrollRef}
-                className={[
-                  "spatial-canvas-text",
-                  isFramelessSurface ? "surface-frameless" : "",
-                  customTextColor ? "has-custom-text-color" : `backdrop-${backdropTone}`,
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-              >
-                {presentation.title && (
-                  <div className="spatial-canvas-kicker">{presentation.title}</div>
-                )}
-                <MarkdownRenderer
-                  content={renderedText}
-                  className="spatial-canvas-md"
-                />
-                {isStreaming && (
-                  <span className="spatial-stream-caret" aria-hidden="true" />
-                )}
-                {presentation.autoDismiss &&
-                  presentation.durationMs > 0 &&
-                  !isStreaming &&
-                  !pinned && (
-                    <div
-                      className={`spatial-hairline-track canvas-track backdrop-${backdropTone}`}
-                    >
-                      <div
-                        className={`spatial-hairline-fill ${pauseTimer ? "paused" : ""}`}
-                        style={{ width: `${Math.round(progressRatio * 100)}%` }}
-                      />
-                    </div>
-                  )}
-              </div>
-            )}
-
-            {/* Mode C: Airy Translucent Reading Projection (Zero Header/Footer Chrome) */}
-            {visualStyle === "editorial" && (
-              <div className="spatial-editorial-frame">
-                <div
-                  ref={editorialScrollRef}
-                  onScroll={syncScrollHint}
-                  className={`spatial-editorial-sheet ${isFramelessSurface ? "surface-frameless" : ""}`}
-                >
-                  {presentation.title && (
-                    <div className="spatial-editorial-title">{presentation.title}</div>
-                  )}
-                  <MarkdownRenderer content={renderedText} />
-                  {isStreaming && (
-                    <span className="spatial-stream-caret" aria-hidden="true" />
-                  )}
-                  {isErrorStage && (
-                    <div className="ambient-error-cta" style={{ padding: "10px 0 0" }}>
-                      <button
-                        type="button"
-                        className="ambient-cta-btn"
-                        onClick={() => void openSettingsTab("models")}
-                      >
-                        {msg.orb.fixOpenModels}
-                      </button>
-                    </div>
-                  )}
-                  {presentation.autoDismiss &&
-                    presentation.durationMs > 0 &&
-                    !isStreaming &&
-                    !pinned && (
-                      <div className="spatial-hairline-track editorial-track">
-                        <div
-                          className={`spatial-hairline-fill ${pauseTimer ? "paused" : ""}`}
-                          style={{ width: `${Math.round(progressRatio * 100)}%` }}
-                        />
-                      </div>
-                    )}
-                </div>
-                {hasMoreScroll && (
-                  <div className="spatial-scroll-fade" aria-hidden="true">
-                    <span>{msg.stage.scrollMoreHint}</span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Mode D: Ultra-Light Toast */}
-            {visualStyle === "toast" && (
-              <div className="spatial-toast-strip">
-                <span className="spatial-toast-dot" />
-                <MarkdownRenderer content={renderedText} />
-                {isStreaming && (
-                  <span className="spatial-stream-caret" aria-hidden="true" />
-                )}
-              </div>
-            )}
-
-            {/* Optional Expandable Execution Trace (Only when toggled via hover bar) */}
-            {traceOpen && traceLines.length > 0 && (
-              <div className="spatial-hover-drawer">
-                {traceLines.map((line, idx) => (
-                  <div
-                    key={`${idx}-${line.slice(0, 12)}`}
-                    className="ambient-trace-line"
-                  >
-                    {line}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Optional Inline Follow-up Input (Revealed on demand from hover bar) */}
-            {replyOpen && (
-              <div className="spatial-hover-reply">
-                <input
-                  type="text"
-                  autoFocus
-                  className="spatial-reply-input"
-                  value={followUpText}
-                  placeholder={msg.stage.followUpPlaceholder}
-                  onFocus={() => setInputFocused(true)}
-                  onBlur={() => setInputFocused(false)}
-                  onChange={(e) => setFollowUpText(e.target.value)}
-                  {...followUpImeHandlers}
-                />
-                <button
-                  type="button"
-                  className="spatial-micro-btn"
-                  onClick={() => void triggerVoiceFromUi()}
-                  title={msg.orb.dockMicStart}
-                >
-                  <MicIcon size={12} />
-                </button>
-              </div>
-            )}
+            <StageHoverToolbar
+              revealChrome={revealChrome}
+              msg={msg}
+              traceLinesCount={traceLines.length}
+              traceOpen={traceOpen}
+              replyOpen={replyOpen}
+              isReadingAloud={isReadingAloud}
+              pinned={pinned}
+              copied={copied}
+              onToggleTrace={() => setTraceOpen((v) => !v)}
+              onToggleReply={() => setReplyOpen((v) => !v)}
+              onTriggerVoice={() => void triggerVoiceFromUi()}
+              onToggleReadAloud={toggleReadAloud}
+              onTogglePin={() => {
+                setPinned((wasPinned) => {
+                  const nextPinned = !wasPinned;
+                  setManualTopOverride(nextPinned);
+                  return nextPinned;
+                });
+              }}
+              onCopy={() => {
+                void navigator.clipboard?.writeText(presentation.content);
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 1400);
+              }}
+              onOpenHistory={() => void openSettingsTab("memory")}
+              onDismiss={dismissStage}
+            />
+            <StageOutputContent
+              presentation={presentation}
+              visualStyle={visualStyle}
+              renderedText={renderedText}
+              isStreaming={isStreaming}
+              isErrorStage={isErrorStage}
+              pinned={pinned}
+              pauseTimer={pauseTimer}
+              progressRatio={progressRatio}
+              isFramelessSurface={isFramelessSurface}
+              customTextColor={customTextColor}
+              backdropTone={backdropTone}
+              hasMoreScroll={hasMoreScroll}
+              canvasScrollRef={canvasScrollRef}
+              editorialScrollRef={editorialScrollRef}
+              onEditorialScroll={syncScrollHint}
+              onOpenModels={() => void openSettingsTab("models")}
+              traceOpen={traceOpen}
+              traceLines={traceLines}
+              replyOpen={replyOpen}
+              followUpText={followUpText}
+              onFollowUpChange={setFollowUpText}
+              onInputFocusChange={setInputFocused}
+              followUpImeHandlers={followUpImeHandlers}
+              onTriggerVoice={() => void triggerVoiceFromUi()}
+              msg={msg}
+            />
           </div>
         )}
       </div>
