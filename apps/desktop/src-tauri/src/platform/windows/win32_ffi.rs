@@ -3,6 +3,8 @@ use std::ffi::c_void;
 pub type Hwnd = *mut c_void;
 pub type Hmonitor = *mut c_void;
 pub type Hdc = *mut c_void;
+pub type Hbitmap = *mut c_void;
+pub type Hgdiobj = *mut c_void;
 pub type Bool = i32;
 pub type Lparam = isize;
 pub type EnumWindowsProc = unsafe extern "system" fn(Hwnd, Lparam) -> Bool;
@@ -30,6 +32,44 @@ pub const KEYEVENTF_UNICODE: u32 = 0x0004;
 pub const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x01;
 pub const SW_SHOWNORMAL: i32 = 1;
 pub const SW_RESTORE: i32 = 9;
+pub const SRCCOPY: u32 = 0x00CC_0020;
+pub const CAPTUREBLT: u32 = 0x4000_0000;
+pub const BI_RGB: u32 = 0;
+pub const DIB_RGB_COLORS: u32 = 0;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct BitmapInfoHeader {
+    pub bi_size: u32,
+    pub bi_width: i32,
+    pub bi_height: i32,
+    pub bi_planes: u16,
+    pub bi_bit_count: u16,
+    pub bi_compression: u32,
+    pub bi_size_image: u32,
+    pub bi_x_pels_per_meter: i32,
+    pub bi_y_pels_per_meter: i32,
+    pub bi_clr_used: u32,
+    pub bi_clr_important: u32,
+}
+
+const _: () = assert!(std::mem::size_of::<BitmapInfoHeader>() == 40);
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct RgbQuad {
+    pub rgb_blue: u8,
+    pub rgb_green: u8,
+    pub rgb_red: u8,
+    pub rgb_reserved: u8,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct BitmapInfo {
+    pub bmi_header: BitmapInfoHeader,
+    pub bmi_colors: [RgbQuad; 1],
+}
 
 #[repr(C)]
 pub struct DataBlob {
@@ -124,6 +164,37 @@ extern "system" {
     pub fn SetCursorPos(x: i32, y: i32) -> Bool;
     pub fn GetCursorPos(lp_point: *mut Point) -> Bool;
     pub fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
+    pub fn GetDC(hwnd: Hwnd) -> Hdc;
+    pub fn ReleaseDC(hwnd: Hwnd, hdc: Hdc) -> i32;
+}
+
+#[link(name = "gdi32")]
+extern "system" {
+    pub fn CreateCompatibleDC(hdc: Hdc) -> Hdc;
+    pub fn DeleteDC(hdc: Hdc) -> Bool;
+    pub fn CreateCompatibleBitmap(hdc: Hdc, cx: i32, cy: i32) -> Hbitmap;
+    pub fn SelectObject(hdc: Hdc, h: Hgdiobj) -> Hgdiobj;
+    pub fn DeleteObject(ho: Hgdiobj) -> Bool;
+    pub fn BitBlt(
+        hdc: Hdc,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        hdc_src: Hdc,
+        x1: i32,
+        y1: i32,
+        rop: u32,
+    ) -> Bool;
+    pub fn GetDIBits(
+        hdc: Hdc,
+        hbm: Hbitmap,
+        start: u32,
+        c_lines: u32,
+        lpv_bits: *mut c_void,
+        lpbmi: *mut BitmapInfo,
+        usage: u32,
+    ) -> i32;
 }
 
 #[link(name = "shcore")]

@@ -1,5 +1,7 @@
 use base64::Engine as _;
 
+use super::gdi_capture;
+use super::helpers::compute_win32_patch_physical_rect;
 use super::perception_worker::{
     WorkerBackdropResponse, WorkerCaptureResponse, WorkerOcrResponse, WorkerRequest,
 };
@@ -264,8 +266,28 @@ impl ScreenPerceptionProvider for WindowsPlatform {
         let disp = win32_resolve_display_geom(&target_did);
         let src_w = disp.phys_w.max(1) as u32;
         let src_h = disp.phys_h.max(1) as u32;
-        let (dst_w, dst_h) = compute_scaled_capture_dimensions(src_w, src_h, max_dimension_px);
 
+        // Primary path: pure-Rust Win32 GDI32 in-memory capture (zero PowerShell / C# overhead).
+        if let Ok((jpeg_bytes, out_w, out_h)) = gdi_capture::capture_display_jpeg_native(
+            disp.phys_x,
+            disp.phys_y,
+            src_w as i32,
+            src_h as i32,
+            max_dimension_px,
+        ) {
+            if !jpeg_bytes.is_empty() {
+                return Ok(CapturedScreenFrame {
+                    mime_type: "image/jpeg".into(),
+                    base64_data: base64::engine::general_purpose::STANDARD.encode(jpeg_bytes),
+                    width: out_w.max(1),
+                    height: out_h.max(1),
+                    display_id: disp.display_id,
+                });
+            }
+        }
+
+        // Fallback path: persistent worker when GDI fails on restricted desktops.
+        let (dst_w, dst_h) = compute_scaled_capture_dimensions(src_w, src_h, max_dimension_px);
         let raw = self
             .perception_worker
             .request_json(&WorkerRequest::Capture {
@@ -301,6 +323,31 @@ impl ScreenPerceptionProvider for WindowsPlatform {
         })
     }
 
+    fn capture_local_patch(
+        &self,
+        coord: &DisplayNormalizedCoord,
+        radius_px: u32,
+    ) -> PlatformResult<Option<Vec<u8>>> {
+        coord.validate()?;
+        let disp = win32_resolve_display_geom(&coord.display_id);
+        let radius_phys = ((f64::from(radius_px.clamp(16, 160)))
+            * (f64::from(disp.dpi_x.max(96)) / 96.0))
+            .round() as i32;
+        let (px, py, pw, ph) = compute_win32_patch_physical_rect(
+            disp.phys_x,
+            disp.phys_y,
+            disp.phys_w,
+            disp.phys_h,
+            coord.nx,
+            coord.ny,
+            radius_phys,
+        );
+        match gdi_capture::capture_patch_rgb_native(px, py, pw, ph, 32, 32) {
+            Ok(rgb) if rgb.len() == 32 * 32 * 3 => Ok(Some(rgb)),
+            _ => Ok(None),
+        }
+    }
+
     fn sample_region_backdrop_tone(
         &self,
         roi: (f64, f64, f64, f64),
@@ -310,6 +357,18 @@ impl ScreenPerceptionProvider for WindowsPlatform {
         let disp = win32_resolve_display_geom(&target_did);
         let src_w = disp.phys_w.max(1) as u32;
         let src_h = disp.phys_h.max(1) as u32;
+
+        // Primary path: pure-Rust Win32 GDI32 in-memory ROI sampling (<15ms, zero PowerShell).
+        if let Ok(tone) = gdi_capture::sample_backdrop_tone_native(
+            disp.phys_x,
+            disp.phys_y,
+            src_w as i32,
+            src_h as i32,
+            roi,
+        ) {
+            return tone;
+        }
+
         let (dst_w, dst_h) = compute_scaled_thumbnail_dimensions(src_w, src_h, 96);
 
         let Ok(raw) = self

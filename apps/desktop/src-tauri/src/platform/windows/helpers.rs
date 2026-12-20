@@ -277,6 +277,119 @@ pub fn parse_win_uia_payload(
     })
 }
 
+/// Converts a top-down 32bpp BGRA pixel buffer (as returned by Win32 `GetDIBits`
+/// with negative `biHeight`) into a compact RGB24 buffer resized to `(dst_w, dst_h)`.
+/// Uses fast center-sampled nearest/bilinear-safe indexing with zero external processes.
+pub fn bgra_top_down_to_rgb_resized(
+    bgra: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+) -> Result<Vec<u8>, String> {
+    if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+        return Err("invalid zero capture dimension".into());
+    }
+    let expected = (src_w as usize)
+        .checked_mul(src_h as usize)
+        .and_then(|n| n.checked_mul(4))
+        .ok_or_else(|| "BGRA buffer size overflow".to_string())?;
+    if bgra.len() < expected {
+        return Err(format!(
+            "truncated BGRA buffer: got {} bytes, expected >= {expected}",
+            bgra.len()
+        ));
+    }
+
+    let out_len = (dst_w as usize)
+        .checked_mul(dst_h as usize)
+        .and_then(|n| n.checked_mul(3))
+        .ok_or_else(|| "RGB output size overflow".to_string())?;
+    let mut rgb = vec![0u8; out_len];
+
+    if src_w == dst_w && src_h == dst_h {
+        for (src_px, dst_px) in bgra[..expected]
+            .chunks_exact(4)
+            .zip(rgb.chunks_exact_mut(3))
+        {
+            dst_px[0] = src_px[2]; // R
+            dst_px[1] = src_px[1]; // G
+            dst_px[2] = src_px[0]; // B
+        }
+        return Ok(rgb);
+    }
+
+    let src_w_usize = src_w as usize;
+    let dst_w_usize = dst_w as usize;
+    let scale_x = f64::from(src_w) / f64::from(dst_w);
+    let scale_y = f64::from(src_h) / f64::from(dst_h);
+
+    for dy in 0..(dst_h as usize) {
+        let sy = (((dy as f64) + 0.5) * scale_y)
+            .floor()
+            .clamp(0.0, f64::from(src_h - 1)) as usize;
+        let row_base = sy * src_w_usize * 4;
+        let dst_row_base = dy * dst_w_usize * 3;
+        for dx in 0..dst_w_usize {
+            let sx = (((dx as f64) + 0.5) * scale_x)
+                .floor()
+                .clamp(0.0, f64::from(src_w - 1)) as usize;
+            let s_idx = row_base + sx * 4;
+            let d_idx = dst_row_base + dx * 3;
+            rgb[d_idx] = bgra[s_idx + 2]; // R
+            rgb[d_idx + 1] = bgra[s_idx + 1]; // G
+            rgb[d_idx + 2] = bgra[s_idx]; // B
+        }
+    }
+    Ok(rgb)
+}
+
+/// Resizes a top-down 32bpp BGRA capture to `max_dimension_px` and encodes it
+/// in-memory as JPEG (`(jpeg_bytes, dst_w, dst_h)`).
+pub fn encode_bgra_top_down_to_jpeg(
+    bgra: &[u8],
+    src_w: u32,
+    src_h: u32,
+    max_dimension_px: u32,
+    quality: u8,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    let (dst_w, dst_h) = compute_scaled_capture_dimensions(src_w, src_h, max_dimension_px);
+    let rgb = bgra_top_down_to_rgb_resized(bgra, src_w, src_h, dst_w, dst_h)?;
+    let img = image::RgbImage::from_raw(dst_w, dst_h, rgb)
+        .ok_or_else(|| "failed building RgbImage from resized Win32 buffer".to_string())?;
+    let mut out = Vec::with_capacity((dst_w as usize * dst_h as usize) / 4);
+    let mut enc =
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(35, 95));
+    enc.encode_image(&img)
+        .map_err(|e| format!("JPEG encode failed for Win32 GDI frame: {e}"))?;
+    Ok((out, dst_w, dst_h))
+}
+
+/// Computes the clamped physical pixel rectangle `(x, y, w, h)` for a post-action
+/// verification patch around `(nx, ny)` on a display with physical bounds
+/// `(disp_phys_x, disp_phys_y, disp_phys_w, disp_phys_h)`. Supports negative-origin monitors.
+pub fn compute_win32_patch_physical_rect(
+    disp_phys_x: i32,
+    disp_phys_y: i32,
+    disp_phys_w: i32,
+    disp_phys_h: i32,
+    nx: f64,
+    ny: f64,
+    radius_phys_px: i32,
+) -> (i32, i32, i32, i32) {
+    let safe_w = disp_phys_w.max(1);
+    let safe_h = disp_phys_h.max(1);
+    let rad = radius_phys_px.clamp(12, 240);
+    let cx = disp_phys_x + (nx.clamp(0.0, 1.0) * f64::from(safe_w)).round() as i32;
+    let cy = disp_phys_y + (ny.clamp(0.0, 1.0) * f64::from(safe_h)).round() as i32;
+
+    let left = (cx - rad).clamp(disp_phys_x, disp_phys_x + safe_w - 1);
+    let top = (cy - rad).clamp(disp_phys_y, disp_phys_y + safe_h - 1);
+    let right = (cx + rad).clamp(left + 1, disp_phys_x + safe_w);
+    let bottom = (cy + rad).clamp(top + 1, disp_phys_y + safe_h);
+    (left, top, (right - left).max(1), (bottom - top).max(1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -435,5 +548,44 @@ mod tests {
 
         let empty = parse_win_uia_payload("", "Edge".into(), "main".into()).expect("empty ok");
         assert!(empty.nodes.is_empty());
+    }
+
+    #[test]
+    fn converts_bgra_top_down_to_rgb_and_valid_jpeg_in_memory() {
+        // 4x2 BGRA image: top row pure red (B=0, G=0, R=240, A=255), bottom row pure blue (B=220, G=10, R=0, A=255)
+        let mut bgra = Vec::with_capacity(4 * 2 * 4);
+        for _ in 0..4 {
+            bgra.extend_from_slice(&[0, 0, 240, 255]);
+        }
+        for _ in 0..4 {
+            bgra.extend_from_slice(&[220, 10, 0, 255]);
+        }
+
+        let rgb_same = bgra_top_down_to_rgb_resized(&bgra, 4, 2, 4, 2).expect("1:1 bgra->rgb");
+        assert_eq!(&rgb_same[0..3], &[240, 0, 0]);
+        assert_eq!(&rgb_same[12..15], &[0, 10, 220]);
+
+        let rgb_small = bgra_top_down_to_rgb_resized(&bgra, 4, 2, 2, 2).expect("scaled bgra->rgb");
+        assert_eq!(rgb_small.len(), 2 * 2 * 3);
+        assert_eq!(&rgb_small[0..3], &[240, 0, 0]);
+        assert_eq!(&rgb_small[6..9], &[0, 10, 220]);
+
+        let (jpeg, w, h) = encode_bgra_top_down_to_jpeg(&bgra, 4, 2, 640, 82).expect("jpeg encode");
+        assert_eq!((w, h), (4, 2));
+        assert!(jpeg.len() > 16);
+        assert_eq!(&jpeg[0..2], &[0xFF, 0xD8]);
+        let decoded = image::load_from_memory(&jpeg).expect("valid JPEG decodes cleanly");
+        assert_eq!((decoded.width(), decoded.height()), (4, 2));
+    }
+
+    #[test]
+    fn computes_clamped_win32_patch_rect_on_negative_origin_monitors() {
+        // Left secondary 1080p display at x=-1920..0
+        let center = compute_win32_patch_physical_rect(-1920, 0, 1920, 1080, 0.5, 0.5, 48);
+        assert_eq!(center, (-1008, 492, 96, 96));
+
+        // Top-left corner clamps cleanly inside display bounds
+        let corner = compute_win32_patch_physical_rect(-1920, 0, 1920, 1080, 0.0, 0.0, 48);
+        assert_eq!(corner, (-1920, 0, 48, 48));
     }
 }

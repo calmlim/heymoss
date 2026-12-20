@@ -4,6 +4,8 @@ mod accessibility;
 mod audio;
 #[cfg(target_os = "windows")]
 mod capture;
+#[cfg(target_os = "windows")]
+mod gdi_capture;
 #[allow(dead_code)]
 mod helpers;
 #[cfg(target_os = "windows")]
