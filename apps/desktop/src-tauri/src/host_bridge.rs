@@ -14,8 +14,8 @@ use crate::platform::image_annotator::{
     annotate_som_jpeg, build_som_marks, NormalizedRegion, SomMarkItem,
 };
 use crate::platform::traits::{
-    validate_http_url, DesktopPlatform, DisplayNormalizedCoord, ExternalWindowRef, MediaAction,
-    MouseButton, PlatformError, TypeTextMode,
+    compute_patch_change_ratio, validate_http_url, DesktopPlatform, DisplayNormalizedCoord,
+    ExternalWindowRef, MediaAction, MouseButton, PlatformError, TypeTextMode,
 };
 use crate::security::kill_switch::KillSwitch;
 
@@ -23,6 +23,42 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 const USER_TAKEOVER_DISTANCE_PX: f64 = 28.0;
 const USER_TAKEOVER_WINDOW_SECS: u64 = 12;
 const SOM_CACHE_TTL_SECS: u64 = 120;
+const POST_ACTION_VERIFY_MIN_RATIO: f32 = 0.004;
+
+/// Compares pre- and post-action local RGB patches around the target coordinate and
+/// returns an optional self-healing hint when the UI barely changed visually.
+/// Never turns a completed click/drag into a hard error so legitimate focus clicks still succeed.
+fn verify_post_action_visual_change(
+    ctx: &HostBridgeContext,
+    coord: &DisplayNormalizedCoord,
+    radius_px: u32,
+    before_patch: Option<Vec<u8>>,
+    action_noun: &str,
+) -> String {
+    let Some(before) = before_patch else {
+        return String::new();
+    };
+    if ctx.platform.platform_name() != "mock" {
+        std::thread::sleep(Duration::from_millis(70));
+    }
+    let Some(after) = ctx
+        .platform
+        .capture_local_patch(coord, radius_px)
+        .ok()
+        .flatten()
+    else {
+        return String::new();
+    };
+    let ratio = compute_patch_change_ratio(&before, &after);
+    if ratio < POST_ACTION_VERIFY_MIN_RATIO {
+        format!(
+            " [verify: minimal visual change near {action_noun} ({:.1}%) — if the UI did not respond, try desktop_screenshot(annotate=true) or adjust target]",
+            ratio * 100.0
+        )
+    } else {
+        String::new()
+    }
+}
 
 #[derive(Default)]
 pub struct SomMarkCache {
@@ -502,8 +538,7 @@ fn ensure_safe_for_injection(
     };
     if should_refocus {
         if let Some(target) = resolve_target_window(&*ctx.platform, target_app, None) {
-            if ctx.platform.restore_focus(&target).is_ok()
-                && ctx.platform.platform_name() != "mock"
+            if ctx.platform.restore_focus(&target).is_ok() && ctx.platform.platform_name() != "mock"
             {
                 // Brief settle pause so the OS compositor raises the target window above
                 // overlapping windows before cursor glide / scroll / keystrokes arrive.
@@ -632,11 +667,10 @@ pub fn execute_host_action(
                 });
             let region_norm = req.region.map(NormalizedRegion::normalized);
             let capture_res = match region_norm {
-                Some(reg) => ctx.platform.capture_display_region(
-                    max_dim,
-                    target_disp_opt.as_deref(),
-                    reg,
-                ),
+                Some(reg) => {
+                    ctx.platform
+                        .capture_display_region(max_dim, target_disp_opt.as_deref(), reg)
+                }
                 None => ctx
                     .platform
                     .capture_display_screen(max_dim, target_disp_opt.as_deref()),
@@ -665,9 +699,8 @@ pub fn execute_host_action(
                             .iter()
                             .filter(|n| {
                                 (n.bounds.display_id.is_empty() || n.bounds.display_id == disp)
-                                    && region_norm.is_none_or(|r| {
-                                        r.contains_point(n.bounds.nx, n.bounds.ny)
-                                    })
+                                    && region_norm
+                                        .is_none_or(|r| r.contains_point(n.bounds.nx, n.bounds.ny))
                             })
                             .count();
 
@@ -683,8 +716,7 @@ pub fn execute_host_action(
                             Vec::new()
                         };
 
-                        let marks =
-                            build_som_marks(&disp, &ui_nodes, &ocr_blocks, region_norm, 48);
+                        let marks = build_som_marks(&disp, &ui_nodes, &ocr_blocks, region_norm, 48);
                         if !marks.is_empty() {
                             if let Ok(raw_bytes) =
                                 base64::engine::general_purpose::STANDARD.decode(&frame.base64_data)
@@ -1385,6 +1417,7 @@ pub fn execute_host_action(
                 (_, 3) => "Triple Click",
                 _ => "Click",
             };
+            let before_patch = ctx.platform.capture_local_patch(&coord, 48).ok().flatten();
             ctx.kill_switch.arm_for_acting();
             let res = ctx
                 .platform
@@ -1395,6 +1428,13 @@ pub fn execute_host_action(
                     if let Ok(pos) = ctx.platform.get_cursor_position() {
                         ctx.takeover.record_ai_cursor(pos);
                     }
+                    let verify_note = verify_post_action_visual_change(
+                        ctx,
+                        &coord,
+                        48,
+                        before_patch,
+                        "click target",
+                    );
                     emit_overlay(
                         ctx,
                         ActionOverlayEvent {
@@ -1421,7 +1461,7 @@ pub fn execute_host_action(
                         format!(" modifiers=[{}]", req.modifiers.join("+"))
                     };
                     HostDesktopActionResponse::ok_text(format!(
-                        "Clicked ({nx:.3}, {ny:.3}) on display \"{target_disp}\" count={count}{mod_suffix}"
+                        "Clicked ({nx:.3}, {ny:.3}) on display \"{target_disp}\" count={count}{mod_suffix}{verify_note}"
                     ))
                 }
                 Err(e) => format_platform_err(e),
@@ -1543,11 +1583,7 @@ pub fn execute_host_action(
                 return HostDesktopActionResponse::err_text(code, msg);
             }
             let target_disp = from_disp_opt.clone().unwrap_or_else(|| {
-                resolve_action_display_id(
-                    ctx,
-                    req.display_id.as_deref(),
-                    req.target_app.as_deref(),
-                )
+                resolve_action_display_id(ctx, req.display_id.as_deref(), req.target_app.as_deref())
             });
             let end_disp = to_disp_opt.unwrap_or_else(|| target_disp.clone());
             remember_display_id(ctx, &end_disp);
@@ -1572,16 +1608,28 @@ pub fn execute_host_action(
                 _ => MouseButton::Left,
             };
             let duration_ms = req.duration_ms.unwrap_or(360).clamp(120, 2000);
+            let before_patch = ctx
+                .platform
+                .capture_local_patch(&to_coord, 56)
+                .ok()
+                .flatten();
             ctx.kill_switch.arm_for_acting();
-            let res =
-                ctx.platform
-                    .drag(&from_coord, &to_coord, btn, &req.modifiers, duration_ms);
+            let res = ctx
+                .platform
+                .drag(&from_coord, &to_coord, btn, &req.modifiers, duration_ms);
             ctx.kill_switch.disarm_when_idle();
             match res {
                 Ok(()) => {
                     if let Ok(pos) = ctx.platform.get_cursor_position() {
                         ctx.takeover.record_ai_cursor(pos);
                     }
+                    let verify_note = verify_post_action_visual_change(
+                        ctx,
+                        &to_coord,
+                        56,
+                        before_patch,
+                        "drag destination",
+                    );
                     let same_display = from_coord.display_id == to_coord.display_id;
                     emit_overlay(
                         ctx,
@@ -1604,7 +1652,7 @@ pub fn execute_host_action(
                         },
                     );
                     HostDesktopActionResponse::ok_text(format!(
-                        "Dragged ({fx:.3}, {fy:.3}) -> ({tx:.3}, {ty:.3}) on display \"{target_disp}\""
+                        "Dragged ({fx:.3}, {fy:.3}) -> ({tx:.3}, {ty:.3}) on display \"{target_disp}\"{verify_note}"
                     ))
                 }
                 Err(e) => format_platform_err(e),
@@ -1821,8 +1869,12 @@ pub fn execute_host_action(
             let category = req.category.as_deref().unwrap_or("preference");
             let saved = match ctx.user_memories.write() {
                 Ok(mut guard) => {
-                    match upsert_memory_item(&mut guard, req.memory_id.as_deref(), category, content)
-                    {
+                    match upsert_memory_item(
+                        &mut guard,
+                        req.memory_id.as_deref(),
+                        category,
+                        content,
+                    ) {
                         Ok(item) => {
                             if let Some(path) = ctx.memory_file_path.as_deref() {
                                 if let Err(err) = save_user_memories_to_path(path, &guard) {
@@ -1885,7 +1937,9 @@ pub fn execute_host_action(
                 if let Some(cb) = &ctx.on_memories_updated {
                     cb();
                 }
-                HostDesktopActionResponse::ok_text(format!("Deleted {removed} user memory item(s)."))
+                HostDesktopActionResponse::ok_text(format!(
+                    "Deleted {removed} user memory item(s)."
+                ))
             } else {
                 HostDesktopActionResponse::ok_text("No matching user memory item found.")
             }
@@ -2581,5 +2635,93 @@ mod tests {
         assert!(deleted.output.contains("Deleted 1"));
         assert_eq!(notified.load(AtomicOrdering::Relaxed), 2);
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn click_and_drag_emit_visual_verify_hint_only_when_patch_barely_changes() {
+        let mock = Arc::new(MockPlatform::new(ForegroundAppInfo {
+            app_id: "com.google.Chrome".into(),
+            app_name: "Google Chrome".into(),
+            window_title: "Dashboard".into(),
+            is_heymoss_self: false,
+            pid: 920,
+        }));
+        let uniform = vec![200_u8; 32 * 32 * 3];
+        let changed = vec![40_u8; 32 * 32 * 3];
+        // Pair 1 (click unchanged) -> triggers verify hint
+        // Pair 2 (click changed)   -> stays concise with no warning
+        // Pair 3 (drag unchanged)  -> triggers verify hint
+        mock.enqueue_local_patches(vec![
+            uniform.clone(),
+            uniform.clone(),
+            uniform.clone(),
+            changed,
+            uniform.clone(),
+            uniform,
+        ]);
+
+        let ctx = Arc::new(HostBridgeContext {
+            platform: mock,
+            kill_switch: Arc::new(KillSwitch::new()),
+            config: Arc::new(RwLock::new(HeyMossConfig::default())),
+            session_token: "e".repeat(64),
+            takeover: Arc::new(TakeoverGuard::new()),
+            on_overlay_event: None,
+            last_perceived_display_id: RwLock::new("main".into()),
+            som_marks: RwLock::new(SomMarkCache::default()),
+            user_memories: Arc::new(RwLock::new(Vec::new())),
+            memory_file_path: None,
+            on_memories_updated: None,
+        });
+
+        let click_stuck = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "click".into(),
+                nx: Some(0.4),
+                ny: Some(0.5),
+                ..Default::default()
+            },
+        );
+        assert!(click_stuck.ok);
+        assert!(
+            click_stuck
+                .output
+                .contains("[verify: minimal visual change near click target"),
+            "expected self-heal verify hint, got: {}",
+            click_stuck.output
+        );
+
+        let click_changed = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "click".into(),
+                nx: Some(0.4),
+                ny: Some(0.5),
+                ..Default::default()
+            },
+        );
+        assert!(click_changed.ok);
+        assert!(
+            !click_changed.output.contains("minimal visual change"),
+            "unexpected verify warning on changed click: {}",
+            click_changed.output
+        );
+
+        let drag_stuck = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "drag".into(),
+                from_nx: Some(0.2),
+                from_ny: Some(0.5),
+                to_nx: Some(0.6),
+                to_ny: Some(0.5),
+                ..Default::default()
+            },
+        );
+        assert!(drag_stuck.ok);
+        assert!(drag_stuck
+            .output
+            .contains("[verify: minimal visual change near drag destination"));
     }
 }

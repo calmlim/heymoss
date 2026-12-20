@@ -1,6 +1,7 @@
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM, NONCE_LEN};
 use ring::rand::{SecureRandom, SystemRandom};
-use std::sync::RwLock;
+use std::collections::VecDeque;
+use std::sync::{Mutex, RwLock};
 
 use super::traits::{
     validate_http_url, AccessibilityProvider, ApplicationLauncher, AudioCaptureProvider,
@@ -16,6 +17,7 @@ pub struct MockPlatform {
     foreground: RwLock<ForegroundAppInfo>,
     last_external: RwLock<Option<ExternalWindowRef>>,
     clipboard: RwLock<String>,
+    local_patches: Mutex<VecDeque<Vec<u8>>>,
 }
 
 impl MockPlatform {
@@ -24,6 +26,13 @@ impl MockPlatform {
             foreground: RwLock::new(foreground),
             last_external: RwLock::new(None),
             clipboard: RwLock::new(String::new()),
+            local_patches: Mutex::new(VecDeque::new()),
+        }
+    }
+
+    pub fn enqueue_local_patches(&self, patches: Vec<Vec<u8>>) {
+        if let Ok(mut q) = self.local_patches.lock() {
+            q.extend(patches);
         }
     }
 
@@ -263,6 +272,19 @@ impl ScreenPerceptionProvider for MockPlatform {
 
     fn capture_active_screen(&self, _max_dimension_px: u32) -> PlatformResult<CapturedScreenFrame> {
         Err(PlatformError::PermissionDenied("mock_headless".into()))
+    }
+
+    fn capture_local_patch(
+        &self,
+        coord: &DisplayNormalizedCoord,
+        _radius_px: u32,
+    ) -> PlatformResult<Option<Vec<u8>>> {
+        coord.validate()?;
+        Ok(self
+            .local_patches
+            .lock()
+            .ok()
+            .and_then(|mut q| q.pop_front()))
     }
 
     fn ocr_active_screen(&self, _language: &str) -> PlatformResult<OcrScreenResult> {

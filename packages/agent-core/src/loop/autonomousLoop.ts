@@ -821,6 +821,7 @@ export class AutonomousAgentLoop {
       let abortForUserTakeover: string | null = null;
       let interruptedBySteer = false;
       let batchHadError = false;
+      let batchNeedsVisualVerify = false;
 
       for (const act of plannedActions) {
         if (signal?.aborted || this.steeringQueue.hasAbortSignal()) {
@@ -915,6 +916,8 @@ export class AutonomousAgentLoop {
         if (!outcome.ok) {
           hadToolError = true;
           batchHadError = true;
+        } else if (outcome.output.includes("[verify: minimal visual change")) {
+          batchNeedsVisualVerify = true;
         }
 
         if (execResult.screenshot) {
@@ -1054,6 +1057,7 @@ export class AutonomousAgentLoop {
         !interruptedBySteer &&
         !abortForUserTakeover &&
         !batchHadError &&
+        !batchNeedsVisualVerify &&
         lastExecutedAction?.doneAfter === true &&
         FAST_FINISH_CANONICAL_TOOLS.has(lastExecutedAction.tool)
       ) {

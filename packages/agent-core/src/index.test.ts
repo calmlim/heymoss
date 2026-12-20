@@ -3498,4 +3498,118 @@ describe("@heymoss/agent-core", () => {
     expect(bridgeCalls[0]?.action).toBe("memory_save");
     expect(bridgeCalls[0]?.params["content"]).toBe("代码仓库默认放在 ~/codes 目录");
   });
+
+  it("cancels doneAfter fast-finish when post-click visual verification reports minimal change", async () => {
+    const token = "f".repeat(64);
+    const sidecar = await startAuthenticatedSidecar({ sessionToken: token });
+    cleanups.push(sidecar.close);
+
+    let clickCalls = 0;
+    const mockBridge = await startMockServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      const payload = JSON.parse(Buffer.concat(chunks).toString("utf-8")) as { action: string };
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (payload.action === "click") {
+        clickCalls += 1;
+        res.end(
+          JSON.stringify({
+            ok: true,
+            output:
+              clickCalls === 1
+                ? 'Clicked (0.400, 0.500) on display "main" count=1 [verify: minimal visual change near click target (0.0%) — if the UI did not respond, try desktop_screenshot(annotate=true) or adjust target]'
+                : 'Clicked (0.420, 0.510) on display "main" count=1',
+          }),
+        );
+        return;
+      }
+      res.end(JSON.stringify({ ok: true, output: "ok" }));
+    });
+
+    let llmCalls = 0;
+    const mockLlm = await startMockServer(async (_req, res) => {
+      llmCalls += 1;
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      if (llmCalls === 1) {
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "call_click_1",
+                      function: {
+                        name: "desktop_click",
+                        arguments: JSON.stringify({ nx: 0.4, ny: 0.5, doneAfter: true }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          })}\n\n`,
+        );
+      } else {
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "call_click_2",
+                      function: {
+                        name: "desktop_click",
+                        arguments: JSON.stringify({
+                          nx: 0.42,
+                          ny: 0.51,
+                          doneAfter: true,
+                          doneSummary: "✓ 已重试并成功点击",
+                        }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          })}\n\n`,
+        );
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const cfg = createDefaultConfig();
+    cfg.language = "zh-CN";
+    cfg.actionApprovalPolicy = "auto_allow";
+    cfg.modelRouting.defaultProfile.baseUrl = mockLlm.url;
+
+    const resp = await fetch(`http://${sidecar.host}:${sidecar.port}/v1/chat/stream`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        turn: {
+          turnId: "t-verify-self-heal",
+          inputChannel: "text",
+          text: "点一下确认按钮",
+          attachments: [],
+          timestamp: Date.now(),
+        },
+        config: cfg,
+        apiKey: "sk-verify-test",
+        hostBridgeUrl: mockBridge.url,
+      }),
+    });
+    expect(resp.status).toBe(200);
+    const sse = await resp.text();
+    expect(llmCalls).toBe(2);
+    expect(clickCalls).toBe(2);
+    expect(sse).toContain("✓ 已重试并成功点击");
+  });
 });
