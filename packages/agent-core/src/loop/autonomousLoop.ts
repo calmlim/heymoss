@@ -38,10 +38,10 @@ import {
 import { SteerableTaskQueue } from "../steeringAndAuth.js";
 import { StreamingAnswerGate } from "./streamingGate.js";
 import {
-  FALLBACK_TEXT_AGENT_SYSTEM_PROMPT,
-  NATIVE_AGENT_SYSTEM_PROMPT,
   buildReplyStylePrompt,
+  classifyToolRoutingProfile,
   modelLikelySupportsVision,
+  selectAgentSystemPrompt,
   selectNativeAgentTools,
   type RuntimeMcpTool,
 } from "./toolSpecs.js";
@@ -64,9 +64,11 @@ import {
 
 export { StreamingAnswerGate } from "./streamingGate.js";
 export {
+  classifyToolRoutingProfile,
   modelLikelySupportsVision,
   selectNativeAgentTools,
   type RuntimeMcpTool,
+  type ToolRoutingProfile,
 } from "./toolSpecs.js";
 export {
   canonicalizeToolName,
@@ -237,6 +239,22 @@ function formatUserAbortMessage(
   }
 }
 
+const RECORDABLE_DESKTOP_SKILL_ACTIONS = new Set([
+  "open_url",
+  "launch_app",
+  "focus_app",
+  "hotkey",
+  "scroll",
+  "media_control",
+  "window_manage",
+  "wait",
+]);
+
+function isRecordableDesktopSkillAction(
+  action: string,
+): action is Extract<SkillStep, { kind: "desktop_action" }>["action"] {
+  return RECORDABLE_DESKTOP_SKILL_ACTIONS.has(action);
+}
 const FAST_FINISH_CANONICAL_TOOLS = new Set<string>([
   "desktop.open_url",
   "desktop.launch_app",
@@ -359,6 +377,12 @@ export class AutonomousAgentLoop {
       mcpByApiOrCanonical.set(mt.canonicalName, mt);
     }
 
+    const toolRoutingProfile = classifyToolRoutingProfile(
+      config,
+      turn,
+      options.routeTarget,
+      mcpTools,
+    );
     const nativeTools = selectNativeAgentTools(
       config,
       turn,
@@ -450,9 +474,7 @@ export class AutonomousAgentLoop {
             : options.desktopContext;
         const memoryBlock = buildUserMemoryPromptBlock(options.userMemories);
         const sysBase = [
-          nativeMode
-            ? NATIVE_AGENT_SYSTEM_PROMPT
-            : FALLBACK_TEXT_AGENT_SYSTEM_PROMPT,
+          selectAgentSystemPrompt(nativeMode, toolRoutingProfile),
           buildReplyStylePrompt(verbosity),
           memoryBlock,
         ]
@@ -1244,6 +1266,13 @@ export class AutonomousAgentLoop {
             }
             return res.output;
           }
+          if (isRecordableDesktopSkillAction(desktopAction)) {
+            recordedSkillSteps.push({
+              kind: "desktop_action",
+              action: desktopAction,
+              params: { ...p },
+            });
+          }
           // Untrusted external OS window / AX / OCR / clipboard text must stay inside <untrusted_data>
           if (
             desktopAction === "inspect_ui" ||
@@ -1405,6 +1434,18 @@ export class AutonomousAgentLoop {
       act.params,
       execCtx,
     );
+    if (
+      outcome.ok &&
+      (act.tool === "shell.exec" ||
+        act.tool === "fs.list_dir" ||
+        act.tool === "fs.read_file")
+    ) {
+      recordedSkillSteps.push({
+        kind: "builtin_tool",
+        toolName: act.tool,
+        params: { ...act.params },
+      });
+    }
     return { outcome };
   }
 }

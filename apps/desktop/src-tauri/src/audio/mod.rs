@@ -155,6 +155,45 @@ impl VadUtteranceGate {
     }
 }
 
+/// Lightweight zero-dependency acoustic speech discriminator for continuous ambient listening.
+/// Rejects sharp mechanical clicks/keystrokes (high crest factor), low-frequency HVAC/mains hum
+/// (low spectral slope / ZCR), and broadband hiss (excessive ZCR) before waking STT.
+pub fn is_speech_like_acoustic_frame(
+    mono: &[f32],
+    sample_rate: u32,
+    rms: f32,
+    high_rms: f32,
+) -> bool {
+    if mono.len() < 16 || sample_rate == 0 || rms <= 1e-5 {
+        return false;
+    }
+    let mut peak = 0.0f32;
+    let mut zero_crossings = 0usize;
+    let mut prev = mono[0];
+    for &s in mono.iter().skip(1) {
+        let abs_s = s.abs();
+        if abs_s > peak {
+            peak = abs_s;
+        }
+        if (s >= 0.0 && prev < 0.0) || (s < 0.0 && prev >= 0.0) {
+            zero_crossings += 1;
+        }
+        prev = s;
+    }
+    let crest_factor = peak / rms;
+    // Sharp percussive spikes (keyboards, mouse clicks, desk taps) have extreme crest factors
+    if crest_factor > 6.8 {
+        return false;
+    }
+    // Convert zero-crossing rate into approximate dominant frequency in Hz
+    let approx_hz = (zero_crossings as f32) * (sample_rate as f32) / (2.0 * (mono.len() as f32));
+    if !(60.0..=4200.0).contains(&approx_hz) {
+        return false;
+    }
+    let spectral_slope = high_rms / rms;
+    (0.045..=1.55).contains(&spectral_slope)
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct MicCaptureOptions {
     pub vad_threshold: f32,
@@ -551,10 +590,17 @@ fn open_default_mic_stream(
             } else {
                 let enter_thresh = (*noise_floor * 2.35).clamp(0.0075, max_trigger_threshold);
                 let hold_thresh = enter_thresh * 0.72;
-                let detected = if *in_speech {
+                let energy_hit = if *in_speech {
                     rms >= hold_thresh
                 } else {
                     rms >= enter_thresh
+                };
+                // In ambient gated mode before speech is locked in, apply acoustic vocal
+                // discrimination so keyboard clicks, hum, and hiss don't false-wake STT.
+                let detected = if energy_hit && gated && !*in_speech {
+                    is_speech_like_acoustic_frame(mono, input_sample_rate, rms, high_rms)
+                } else {
+                    energy_hit
                 };
                 *in_speech = detected;
                 if !detected {
@@ -760,7 +806,10 @@ pub fn encode_wav_16khz_mono_i16(samples: &[f32]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{encode_wav_16khz_mono_i16, NativeAudioEngine, VadUtteranceGate, PRE_ROLL_SAMPLES};
+    use super::{
+        encode_wav_16khz_mono_i16, is_speech_like_acoustic_frame, NativeAudioEngine,
+        VadUtteranceGate, PRE_ROLL_SAMPLES,
+    };
 
     #[test]
     fn encodes_valid_16khz_pcm16_wav_header_and_payload() {
@@ -810,5 +859,62 @@ mod tests {
         assert_eq!(first_commit.len(), PRE_ROLL_SAMPLES);
         assert_eq!(gate.samples().len(), PRE_ROLL_SAMPLES);
         assert!(gate.voiced_ms() >= 100);
+    }
+
+    #[test]
+    fn acoustic_speech_discriminator_accepts_voice_and_rejects_clicks_hum_and_hiss() {
+        let sr = 16_000u32;
+        let n = 480usize; // 30ms frame
+
+        let measure = |buf: &[f32]| -> (f32, f32) {
+            let mut sum_sq = 0.0f32;
+            let mut diff_sq = 0.0f32;
+            let mut prev = buf[0];
+            for &s in buf {
+                sum_sq += s * s;
+                let d = s - prev;
+                diff_sq += d * d;
+                prev = s;
+            }
+            ((sum_sq / buf.len() as f32).sqrt(), (diff_sq / buf.len() as f32).sqrt())
+        };
+
+        // 1. Human vocal formants (220Hz fundamental + 880Hz harmonic) -> accepted
+        let voice: Vec<f32> = (0..n)
+            .map(|i| {
+                let t = i as f32 / sr as f32;
+                0.22 * (2.0 * std::f32::consts::PI * 220.0 * t).sin()
+                    + 0.12 * (2.0 * std::f32::consts::PI * 880.0 * t).sin()
+            })
+            .collect();
+        let (v_rms, v_high) = measure(&voice);
+        assert!(is_speech_like_acoustic_frame(&voice, sr, v_rms, v_high));
+
+        // 2. Sharp mechanical keyboard spike (extreme crest factor) -> rejected
+        let mut click = vec![0.002f32; n];
+        click[100] = 0.95;
+        click[101] = -0.85;
+        let (c_rms, c_high) = measure(&click);
+        assert!(!is_speech_like_acoustic_frame(&click, sr, c_rms, c_high));
+
+        // 3. Low-frequency 35Hz HVAC rumble -> rejected
+        let rumble: Vec<f32> = (0..n)
+            .map(|i| {
+                let t = i as f32 / sr as f32;
+                0.25 * (2.0 * std::f32::consts::PI * 35.0 * t).sin()
+            })
+            .collect();
+        let (r_rms, r_high) = measure(&rumble);
+        assert!(!is_speech_like_acoustic_frame(&rumble, sr, r_rms, r_high));
+
+        // 4. High-frequency 6.5kHz hiss -> rejected
+        let hiss: Vec<f32> = (0..n)
+            .map(|i| {
+                let t = i as f32 / sr as f32;
+                0.2 * (2.0 * std::f32::consts::PI * 6500.0 * t).sin()
+            })
+            .collect();
+        let (h_rms, h_high) = measure(&hiss);
+        assert!(!is_speech_like_acoustic_frame(&hiss, sr, h_rms, h_high));
     }
 }

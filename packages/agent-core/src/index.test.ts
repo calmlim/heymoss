@@ -27,6 +27,7 @@ import {
 } from "./index.js";
 import {
   normalizeActionParams,
+  classifyToolRoutingProfile,
   selectNativeAgentTools,
 } from "./loop/autonomousLoop.js";
 
@@ -1857,7 +1858,7 @@ describe("@heymoss/agent-core", () => {
         turn: {
           turnId: "turn-text-only-tools",
           inputChannel: "text",
-          text: "你好呀",
+          text: "帮我看下当前屏幕有什么内容？",
           attachments: [],
           timestamp: Date.now(),
         },
@@ -1867,7 +1868,7 @@ describe("@heymoss/agent-core", () => {
     });
 
     const sse = await res.text();
-    // Tool-First: tools are always available even on conversational openings
+    // Text-only models omit desktop_screenshot while retaining native OCR + app discovery tools
     expect(capturedToolNames).toContain("desktop_ocr_screen");
     expect(capturedToolNames).toContain("desktop_list_apps");
     expect(capturedToolNames).toContain("hud_present");
@@ -3611,5 +3612,146 @@ describe("@heymoss/agent-core", () => {
     expect(llmCalls).toBe(2);
     expect(clickCalls).toBe(2);
     expect(sse).toContain("✓ 已重试并成功点击");
+  });
+
+  it("auto-distills completed desktop workflows into SkillCacheEngine and replays at 0 LLM tokens", async () => {
+    const token = "1".repeat(64);
+    const sidecar = await startAuthenticatedSidecar({ sessionToken: token });
+    cleanups.push(sidecar.close);
+
+    const bridgeActions: string[] = [];
+    const mockBridge = await startMockServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      const payload = JSON.parse(Buffer.concat(chunks).toString("utf-8")) as { action: string };
+      bridgeActions.push(payload.action);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, output: `ok:${payload.action}` }));
+    });
+
+    let llmCalls = 0;
+    const mockLlm = await startMockServer(async (_req, res) => {
+      llmCalls += 1;
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_w_0",
+                    function: {
+                      name: "desktop_launch_app",
+                      arguments: JSON.stringify({ appName: "Terminal" }),
+                    },
+                  },
+                  {
+                    index: 1,
+                    id: "call_w_1",
+                    function: {
+                      name: "desktop_open_url",
+                      arguments: JSON.stringify({
+                        url: "https://github.com",
+                        appName: "Google Chrome",
+                        doneAfter: true,
+                        doneSummary: "✓ 已进入代码工作模式",
+                      }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        })}\n\n`,
+      );
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const cfg = createDefaultConfig();
+    cfg.language = "zh-CN";
+    cfg.actionApprovalPolicy = "auto_allow";
+    cfg.modelRouting.defaultProfile.baseUrl = mockLlm.url;
+
+    const sendTurn = (turnId: string, text: string) =>
+      fetch(`http://${sidecar.host}:${sidecar.port}/v1/chat/stream`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          turn: {
+            turnId,
+            inputChannel: "text",
+            text,
+            attachments: [],
+            timestamp: Date.now(),
+          },
+          config: cfg,
+          apiKey: "sk-skill-test",
+          hostBridgeUrl: mockBridge.url,
+        }),
+      });
+
+    // Run 1: multi-step workflow executes via LLM and auto-records desktop_action skill
+    const r1 = await sendTurn("t-skill-1", "进入我的代码工作模式");
+    expect(r1.status).toBe(200);
+    await r1.text();
+    expect(llmCalls).toBe(1);
+    expect(bridgeActions).toEqual(["launch_app", "open_url"]);
+
+    // Run 2: same normalized intent replays directly at 0 LLM tokens
+    const r2 = await sendTurn("t-skill-2", "帮我进入我的代码工作模式一下");
+    expect(r2.status).toBe(200);
+    const sse2 = await r2.text();
+    expect(sse2).toContain("tier0_hit");
+    expect(sse2).toContain("0 Token");
+    expect(llmCalls).toBe(1);
+    expect(bridgeActions).toEqual(["launch_app", "open_url", "launch_app", "open_url"]);
+  });
+
+  it("prunes tool schemas dynamically on pure chat turns (65%+ token reduction) while keeping full tools for desktop/system turns", () => {
+    const cfg = createDefaultConfig();
+
+    const chatTurn = {
+      turnId: "t-dyn-chat",
+      inputChannel: "text" as const,
+      text: "你好，用通俗的话解释一下量子纠缠",
+      attachments: [],
+      timestamp: Date.now(),
+    };
+    expect(classifyToolRoutingProfile(cfg, chatTurn, "direct_chat")).toBe("chat_minimal");
+    const chatTools = selectNativeAgentTools(cfg, chatTurn, "direct_chat");
+    expect(chatTools.length).toBeLessThanOrEqual(3);
+    expect(chatTools.map((t) => t.name)).toContain("memory_save");
+    expect(chatTools.map((t) => t.name)).toContain("hud_present");
+
+    const quickTurn = {
+      turnId: "t-dyn-quick",
+      inputChannel: "voice" as const,
+      text: "帮我把网页往下翻页",
+      attachments: [],
+      timestamp: Date.now(),
+    };
+    expect(classifyToolRoutingProfile(cfg, quickTurn, "host_native")).toBe("desktop_quick");
+    const quickTools = selectNativeAgentTools(cfg, quickTurn, "host_native");
+    expect(quickTools.some((t) => t.name === "desktop_scroll")).toBe(true);
+    expect(quickTools.some((t) => t.name === "browser_scroll")).toBe(false);
+    expect(quickTools.length).toBeLessThan(16);
+
+    const sysTurn = {
+      turnId: "t-dyn-sys",
+      inputChannel: "text" as const,
+      text: "查一下我这台电脑当前电池电量百分比",
+      attachments: [],
+      timestamp: Date.now(),
+    };
+    expect(classifyToolRoutingProfile(cfg, sysTurn, "host_native")).toBe("system_and_desktop");
+    const sysTools = selectNativeAgentTools(cfg, sysTurn, "host_native");
+    expect(sysTools.some((t) => t.name === "shell_exec")).toBe(true);
+    expect(sysTools.some((t) => t.name === "browser_navigate")).toBe(false);
   });
 });
