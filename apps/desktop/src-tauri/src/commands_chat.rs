@@ -202,7 +202,7 @@ pub(crate) async fn submit_user_turn(
 async fn submit_user_turn_inner(
     app: &AppHandle,
     state: &AppRuntimeState,
-    mut turn: UserTurnPayload,
+    turn: UserTurnPayload,
     history: Vec<HistoryItem>,
     skip_fast_shortcuts: bool,
     my_turn_gen: u64,
@@ -280,12 +280,24 @@ async fn submit_user_turn_inner(
     state.takeover.reset();
     state.kill_switch.arm_for_acting();
 
-    let desktop_context = collect_desktop_context_and_optional_screen(
-        &*state.platform,
-        &cfg,
-        &mut turn,
-        Some(&*state.precaptured_screen),
-    );
+    let (desktop_context, updated_turn) = {
+        let platform_for_ctx = state.platform.clone();
+        let cfg_for_ctx = cfg.clone();
+        let precache_for_ctx = state.precaptured_screen.clone();
+        let mut turn_for_ctx = turn;
+        tokio::task::spawn_blocking(move || {
+            let ctx = collect_desktop_context_and_optional_screen(
+                &*platform_for_ctx,
+                &cfg_for_ctx,
+                &mut turn_for_ctx,
+                Some(&*precache_for_ctx),
+            );
+            (ctx, turn_for_ctx)
+        })
+        .await
+        .map_err(|e| format!("Desktop perception worker panicked: {e}"))?
+    };
+    let turn = updated_turn;
 
     let decision_plane_api_key = if cfg.model_routing.decision_plane_mode == "disabled" {
         None

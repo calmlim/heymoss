@@ -754,6 +754,8 @@ mod perception_tests {
         assert!(!intent_requests_screen_vision("用谷歌浏览器打开百度"));
         assert!(!intent_requests_screen_vision("用谷歌浏览器打开百度页面"));
         assert!(!intent_requests_screen_vision("查一下我电脑还剩多少电量"));
+        assert!(!intent_requests_screen_vision("帮我把音量拉到最大"));
+        assert!(!intent_requests_screen_vision("把亮度拉到最低"));
         // Even with "打开", explicit UI target still requests a frame
         assert!(intent_requests_screen_vision("点一下页面里的登录按钮"));
     }
@@ -831,6 +833,37 @@ mod perception_tests {
         assert!(snap_vis.screen_capture_attached);
         assert_eq!(visual_turn.attachments.len(), 1);
         assert_eq!(visual_turn.attachments[0].base64_data, "pre-captured-fast");
+
+        // Cancelling / clearing mid-capture invalidates stale in-flight completion (generation guard)
+        let stale_gen = cache.begin_capture().expect("begin capture");
+        cache.clear();
+        cache.finish_capture(
+            stale_gen,
+            Some((make_frame("stale-after-cancel", "main"), "Google Chrome")),
+        );
+        assert!(cache.take_fresh(Some("main"), Some("Google Chrome")).is_none());
+
+        // Fast streaming STT consumer waits briefly for an in-flight background capture instead of double-capturing
+        let cache_arc = Arc::new(PreCapturedScreenCache::new());
+        let bg_gen = cache_arc.begin_capture().expect("begin arc capture");
+        let producer_cache = cache_arc.clone();
+        let producer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(35));
+            producer_cache.finish_capture(
+                bg_gen,
+                Some((make_frame("awaited-inflight-frame", "main"), "Google Chrome")),
+            );
+        });
+        let waited = cache_arc.take_fresh_or_wait(
+            Some("main"),
+            Some("Google Chrome"),
+            std::time::Duration::from_millis(300),
+        );
+        producer.join().unwrap();
+        assert_eq!(
+            waited.as_ref().map(|f| f.base64_data.as_str()),
+            Some("awaited-inflight-frame")
+        );
     }
 
     #[test]
@@ -1044,5 +1077,210 @@ mod perception_tests {
             "Expected non-empty stage_present or delta event, got {events:?}"
         );
         assert!(has_done, "Expected done event, got {events:?}");
+    }
+
+    #[tokio::test]
+    #[ignore = "live local E2E benchmark testing real 960px voice precapture, HostBridge, and real configured LLM"]
+    async fn live_e2e_vision_precapture_and_llm_benchmark() {
+        use crate::perception::trigger_background_voice_precapture;
+        use std::time::Instant;
+
+        let mut cfg = config_file_path()
+            .map(|p| load_config_from_path(&p))
+            .unwrap_or_default();
+        cfg.action_approval_policy = "auto_allow".into();
+
+        let platform = platform::create_desktop_platform();
+        let provider_id = cfg.model_routing.default_profile.provider_id.clone();
+        let secret_key = cfg.model_routing.default_profile.secret_key.clone();
+        let secret_mode = SecretStorageMode::from_config_str(&cfg.secret_storage_mode);
+        let api_key = security::secret_store::load_api_key_for_profile(
+            &*platform,
+            secret_mode,
+            &provider_id,
+            secret_key.as_deref(),
+        )
+        .expect("vault read should succeed");
+        eprintln!(
+            "[LIVE-BENCH] provider={}, model={}, protocol={:?}, key_present={}, perms={:?}",
+            provider_id,
+            cfg.model_routing.default_profile.model,
+            cfg.model_routing.default_profile.protocol,
+            api_key.as_ref().is_some_and(|k| !k.is_empty()),
+            platform.check_permissions()
+        );
+
+        // 1. Benchmark background 960px voice precapture + Condvar wait reuse
+        let precache = Arc::new(PreCapturedScreenCache::new());
+        let t_pre = Instant::now();
+        trigger_background_voice_precapture(platform.clone(), cfg.clone(), precache.clone());
+
+        // Simulate realistic 650ms voice STT turnaround while background capture runs in parallel
+        tokio::time::sleep(std::time::Duration::from_millis(650)).await;
+        let t_collect = Instant::now();
+        let mut visual_turn = UserTurnPayload {
+            turn_id: "live-bench-vision".into(),
+            input_channel: "voice".into(),
+            text: "帮我看下当前屏幕显示的主要应用或内容是什么，一句话简短回答，不要操作电脑".into(),
+            attachments: Vec::new(),
+            override_execution_mode: None,
+            timestamp: now_unix_ms(),
+        };
+        let visual_ctx = collect_desktop_context_and_optional_screen(
+            &*platform,
+            &cfg,
+            &mut visual_turn,
+            Some(&*precache),
+        );
+        let collect_ms = t_collect.elapsed().as_millis();
+        let total_pre_ms = t_pre.elapsed().as_millis();
+        let img_summary = visual_turn.attachments.first().map(|a| {
+            (
+                a.width,
+                a.height,
+                a.base64_data.len() * 3 / 4,
+                a.source.clone(),
+            )
+        });
+        eprintln!(
+            "[LIVE-BENCH] 1) precapture_attached={}, cache_hits={}, collect_wait_ms={}ms (total_since_voice_end={}ms), img={:?}, note={:?}",
+            visual_ctx.screen_capture_attached,
+            precache.hit_count(),
+            collect_ms,
+            total_pre_ms,
+            img_summary,
+            visual_ctx.screen_capture_note
+        );
+        if platform.check_permissions().screen_recording && !visual_ctx.privacy_locked {
+            assert!(
+                visual_ctx.screen_capture_attached,
+                "expected 960px screen_frame attached"
+            );
+            let (w, h, bytes, _) = img_summary.unwrap();
+            assert!(w.max(h) <= 960, "expected <=960px precapture, got {w}x{h}");
+            eprintln!(
+                "[LIVE-BENCH] 960px JPEG size = {:.1} KB",
+                bytes as f64 / 1024.0
+            );
+        }
+
+        // 2. Spawn authenticated Sidecar + HostBridge and run 2 real turns (visual + non-visual)
+        let token = generate_session_token();
+        let sidecar = sidecar::SidecarManager::new(token.clone());
+        let endpoint = sidecar.get_or_spawn().await.expect("sidecar spawn");
+        let bridge_ctx = Arc::new(HostBridgeContext {
+            platform: platform.clone(),
+            kill_switch: Arc::new(KillSwitch::new()),
+            config: Arc::new(RwLock::new(cfg.clone())),
+            session_token: token.clone(),
+            takeover: Arc::new(TakeoverGuard::new()),
+            on_overlay_event: None,
+            last_perceived_display_id: RwLock::new("main".into()),
+            som_marks: RwLock::new(host_bridge::SomMarkCache::default()),
+        });
+        let bridge_url = spawn_host_bridge(bridge_ctx)
+            .await
+            .expect("host bridge spawn");
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(12))
+            .build()
+            .unwrap();
+
+        // Turn A: Visual turn with pre-attached 960px frame -> should NOT call desktop_screenshot redundantly
+        let t_llm_vis = Instant::now();
+        let res_vis = client
+            .post(format!("{}/v1/chat/stream", endpoint.base_url()))
+            .header("Authorization", format!("Bearer {token}"))
+            .json(&serde_json::json!({
+                "turn": visual_turn,
+                "config": cfg,
+                "apiKey": api_key,
+                "history": [],
+                "desktopContext": visual_ctx,
+                "hostBridgeUrl": bridge_url,
+                "skipFastShortcuts": true
+            }))
+            .send()
+            .await
+            .expect("visual sidecar request");
+        let mut vis_stream = res_vis.bytes_stream();
+        let mut vis_body = String::new();
+        let mut vis_first_ms: Option<u128> = None;
+        while let Some(chunk) = vis_stream.next().await {
+            let bytes = chunk.expect("chunk");
+            if vis_first_ms.is_none() {
+                vis_first_ms = Some(t_llm_vis.elapsed().as_millis());
+            }
+            vis_body.push_str(&String::from_utf8_lossy(&bytes));
+        }
+        let vis_total_ms = t_llm_vis.elapsed().as_millis();
+        let redundant_shot =
+            vis_body.contains("\"desktop.screenshot\"") || vis_body.contains("desktop_screenshot");
+        eprintln!(
+            "[LIVE-BENCH] 2) Visual LLM turn: first_event={}ms, total={}ms, redundant_screenshot={}",
+            vis_first_ms.unwrap_or(0),
+            vis_total_ms,
+            redundant_shot
+        );
+        for line in vis_body.lines().filter(|l| {
+            l.contains("stage_present") || l.contains("tool_call") || l.contains("error")
+        }) {
+            eprintln!("   [VIS-EVT] {}", line.chars().take(260).collect::<String>());
+        }
+        assert!(vis_body.contains("stage_present") || vis_body.contains("\"delta\""));
+
+        // Turn B: Non-visual system query (shell_exec battery check) -> 0 vision tokens, fast script execution
+        let mut shell_turn = UserTurnPayload {
+            turn_id: "live-bench-shell".into(),
+            input_channel: "voice".into(),
+            text: "查一下我这台电脑当前电池电量百分比，一句话告诉我".into(),
+            attachments: Vec::new(),
+            override_execution_mode: None,
+            timestamp: now_unix_ms(),
+        };
+        let shell_ctx = collect_desktop_context_and_optional_screen(
+            &*platform,
+            &cfg,
+            &mut shell_turn,
+            Some(&*precache),
+        );
+        assert!(
+            !shell_ctx.screen_capture_attached,
+            "battery query must stay 0 vision tokens"
+        );
+
+        let t_llm_shell = Instant::now();
+        let res_shell = client
+            .post(format!("{}/v1/chat/stream", endpoint.base_url()))
+            .header("Authorization", format!("Bearer {token}"))
+            .json(&serde_json::json!({
+                "turn": shell_turn,
+                "config": cfg,
+                "apiKey": api_key,
+                "history": [],
+                "desktopContext": shell_ctx,
+                "hostBridgeUrl": bridge_url,
+                "skipFastShortcuts": true
+            }))
+            .send()
+            .await
+            .expect("shell sidecar request");
+        let mut shell_stream = res_shell.bytes_stream();
+        let mut shell_body = String::new();
+        while let Some(chunk) = shell_stream.next().await {
+            shell_body.push_str(&String::from_utf8_lossy(&chunk.expect("chunk")));
+        }
+        let shell_total_ms = t_llm_shell.elapsed().as_millis();
+        eprintln!(
+            "[LIVE-BENCH] 3) Non-visual shell_exec turn: total={}ms, attached_img={}",
+            shell_total_ms, shell_ctx.screen_capture_attached
+        );
+        for line in shell_body.lines().filter(|l| {
+            l.contains("stage_present") || l.contains("tool_call") || l.contains("error")
+        }) {
+            eprintln!("   [SHL-EVT] {}", line.chars().take(260).collect::<String>());
+        }
+        sidecar.emergency_stop().await;
+        assert!(shell_body.contains("stage_present") || shell_body.contains("\"delta\""));
     }
 }

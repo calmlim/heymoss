@@ -122,26 +122,13 @@ pub(super) fn query_visible_cg_windows(max_count: usize) -> Vec<DesktopWindowInf
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn parse_sips_dimensions(output: &str) -> (u32, u32) {
-    let mut width = 1280u32;
-    let mut height = 720u32;
-    for line in output.lines() {
-        let trimmed = line.trim();
-        if let Some(val) = trimmed.strip_prefix("pixelWidth:") {
-            if let Ok(parsed) = val.trim().parse::<u32>() {
-                if parsed > 0 {
-                    width = parsed;
-                }
-            }
-        } else if let Some(val) = trimmed.strip_prefix("pixelHeight:") {
-            if let Ok(parsed) = val.trim().parse::<u32>() {
-                if parsed > 0 {
-                    height = parsed;
-                }
-            }
-        }
-    }
-    (width, height)
+pub(super) fn read_image_dimensions_from_bytes(bytes: &[u8]) -> (u32, u32) {
+    image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|r| r.into_dimensions().ok())
+        .filter(|&(w, h)| w > 0 && h > 0)
+        .unwrap_or((1280, 720))
 }
 
 #[cfg(target_os = "macos")]
@@ -655,6 +642,7 @@ impl ScreenPerceptionProvider for MacOsPlatform {
         let captured_disp = self.capture_display_to_file(display_id, "jpg", &raw_path)?;
 
         let max_dim = max_dimension_px.clamp(640, 1600);
+        let quality = if max_dim <= 960 { "65" } else { "74" };
         let scale_ok = Command::new("/usr/bin/sips")
             .args([
                 "-Z",
@@ -664,7 +652,7 @@ impl ScreenPerceptionProvider for MacOsPlatform {
                 "jpeg",
                 "-s",
                 "formatOptions",
-                "72",
+                quality,
             ])
             .arg(&raw_path)
             .arg("--out")
@@ -674,15 +662,6 @@ impl ScreenPerceptionProvider for MacOsPlatform {
             .unwrap_or(false);
 
         let final_path = if scale_ok { &scaled_path } else { &raw_path };
-        let dims_out = Command::new("/usr/bin/sips")
-            .args(["-g", "pixelWidth", "-g", "pixelHeight"])
-            .arg(final_path)
-            .output()
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default();
-        let (width, height) = parse_sips_dimensions(&dims_out);
-
         let bytes = fs::read(final_path)
             .map_err(|e| PlatformError::Internal(format!("failed reading screenshot: {e}")));
         let _ = fs::remove_file(&raw_path);
@@ -694,6 +673,7 @@ impl ScreenPerceptionProvider for MacOsPlatform {
                 "captured screenshot is empty".into(),
             ));
         }
+        let (width, height) = read_image_dimensions_from_bytes(&bytes);
 
         Ok(CapturedScreenFrame {
             mime_type: "image/jpeg".into(),
@@ -782,20 +762,12 @@ impl ScreenPerceptionProvider for MacOsPlatform {
             .unwrap_or(false);
 
         let final_path = if scale_ok { &scaled_path } else { &raw_path };
-        let dims_out = Command::new("/usr/bin/sips")
-            .args(["-g", "pixelWidth", "-g", "pixelHeight"])
-            .arg(final_path)
-            .output()
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default();
-        let (width, height) = parse_sips_dimensions(&dims_out);
-
         let bytes = fs::read(final_path)
             .map_err(|e| PlatformError::Internal(format!("failed reading region screenshot: {e}")));
         let _ = fs::remove_file(&raw_path);
         let _ = fs::remove_file(&scaled_path);
         let bytes = bytes?;
+        let (width, height) = read_image_dimensions_from_bytes(&bytes);
 
         Ok(CapturedScreenFrame {
             mime_type: "image/jpeg".into(),

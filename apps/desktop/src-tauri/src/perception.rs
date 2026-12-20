@@ -1,6 +1,6 @@
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::config::HeyMossConfig;
@@ -16,6 +16,7 @@ use crate::{AppRuntimeState, ImageAttachmentPayload, UserTurnPayload};
 pub(crate) const PRECAPTURE_MAX_DIMENSION_PX: u32 = 960;
 const PRECAPTURE_TTL: Duration = Duration::from_millis(4500);
 const PRECAPTURE_FRESH_SKIP_WINDOW: Duration = Duration::from_millis(1200);
+const PRECAPTURE_INFLIGHT_WAIT: Duration = Duration::from_millis(900);
 
 #[derive(Clone)]
 struct PreCapturedFrameEntry {
@@ -25,13 +26,24 @@ struct PreCapturedFrameEntry {
     target_app_lower: String,
 }
 
+#[derive(Default)]
+struct PreCaptureInner {
+    entry: Option<PreCapturedFrameEntry>,
+    in_flight: bool,
+    generation: u64,
+}
+
 /// Ephemeral in-memory single-frame cache populated asynchronously during the
 /// voice speech-end / STT window (zero disk writes, zero upload unless visual
 /// intent actually matches, auto-expired after 4.5s).
+/// Uses a generation counter + Condvar so:
+/// 1. Cancelling voice or hitting privacy blacklist invalidates any in-flight capture;
+/// 2. Fast streaming STT turns wait briefly for an in-flight frame instead of double-capturing.
 #[derive(Default)]
 pub struct PreCapturedScreenCache {
-    entry: Mutex<Option<PreCapturedFrameEntry>>,
-    in_flight: AtomicBool,
+    inner: Mutex<PreCaptureInner>,
+    ready: Condvar,
+    hits: AtomicU64,
 }
 
 impl PreCapturedScreenCache {
@@ -39,9 +51,51 @@ impl PreCapturedScreenCache {
         Self::default()
     }
 
+    pub fn hit_count(&self) -> u64 {
+        self.hits.load(AtomicOrdering::Relaxed)
+    }
+
     pub fn clear(&self) {
-        if let Ok(mut guard) = self.entry.lock() {
-            *guard = None;
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.entry = None;
+            guard.generation = guard.generation.wrapping_add(1);
+            self.ready.notify_all();
+        }
+    }
+
+    pub fn begin_capture(&self) -> Option<u64> {
+        let mut guard = self.inner.lock().ok()?;
+        if guard.in_flight {
+            return None;
+        }
+        if let Some(ref e) = guard.entry {
+            if e.captured_at.elapsed() <= PRECAPTURE_FRESH_SKIP_WINDOW {
+                return None;
+            }
+        }
+        guard.in_flight = true;
+        Some(guard.generation)
+    }
+
+    pub fn finish_capture(&self, expected_gen: u64, result: Option<(CapturedScreenFrame, &str)>) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.in_flight = false;
+            if guard.generation == expected_gen {
+                if let Some((frame, target_app)) = result {
+                    let display_id = if frame.display_id.is_empty() {
+                        "main".to_string()
+                    } else {
+                        frame.display_id.clone()
+                    };
+                    guard.entry = Some(PreCapturedFrameEntry {
+                        frame,
+                        captured_at: Instant::now(),
+                        display_id,
+                        target_app_lower: target_app.trim().to_lowercase(),
+                    });
+                }
+            }
+            self.ready.notify_all();
         }
     }
 
@@ -51,22 +105,15 @@ impl PreCapturedScreenCache {
         } else {
             frame.display_id.clone()
         };
-        if let Ok(mut guard) = self.entry.lock() {
-            *guard = Some(PreCapturedFrameEntry {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.entry = Some(PreCapturedFrameEntry {
                 frame,
                 captured_at: Instant::now(),
                 display_id,
                 target_app_lower: target_app.trim().to_lowercase(),
             });
+            self.ready.notify_all();
         }
-    }
-
-    fn has_very_fresh_entry(&self) -> bool {
-        self.entry
-            .lock()
-            .ok()
-            .and_then(|g| g.as_ref().map(|e| e.captured_at.elapsed() <= PRECAPTURE_FRESH_SKIP_WINDOW))
-            .unwrap_or(false)
     }
 
     /// Consumes the cached frame ONLY if it is within TTL and still matches the
@@ -76,8 +123,35 @@ impl PreCapturedScreenCache {
         expected_display_id: Option<&str>,
         expected_app: Option<&str>,
     ) -> Option<CapturedScreenFrame> {
-        let mut guard = self.entry.lock().ok()?;
-        let entry = guard.take()?;
+        self.take_fresh_or_wait(expected_display_id, expected_app, Duration::ZERO)
+    }
+
+    /// Waits up to `max_wait` if a background voice pre-capture is already in flight
+    /// so fast streaming-STT turns reuse the in-flight frame instead of capturing twice.
+    pub fn take_fresh_or_wait(
+        &self,
+        expected_display_id: Option<&str>,
+        expected_app: Option<&str>,
+        max_wait: Duration,
+    ) -> Option<CapturedScreenFrame> {
+        let mut guard = self.inner.lock().ok()?;
+        if guard.entry.is_none() && guard.in_flight && !max_wait.is_zero() {
+            let deadline = Instant::now() + max_wait;
+            while guard.entry.is_none() && guard.in_flight {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                let Ok((next_guard, wait_res)) = self.ready.wait_timeout(guard, remaining) else {
+                    return None;
+                };
+                guard = next_guard;
+                if wait_res.timed_out() {
+                    break;
+                }
+            }
+        }
+        let entry = guard.entry.take()?;
         if entry.captured_at.elapsed() > PRECAPTURE_TTL {
             return None;
         }
@@ -93,8 +167,20 @@ impl PreCapturedScreenCache {
                 return None;
             }
         }
+        self.hits.fetch_add(1, AtomicOrdering::Relaxed);
         Some(entry.frame)
     }
+}
+
+fn is_foreground_blacklisted(fg: &crate::platform::traits::ForegroundAppInfo, blacklist: &[String]) -> bool {
+    let lower_name = fg.app_name.to_lowercase();
+    let lower_id = fg.app_id.to_lowercase();
+    let lower_title = fg.window_title.to_lowercase();
+    blacklist.iter().any(|rule| {
+        let r = rule.trim().to_lowercase();
+        !r.is_empty()
+            && (lower_name.contains(&r) || lower_id.contains(&r) || lower_title.contains(&r))
+    })
 }
 
 /// Spawns a non-blocking, zero-prompt background screen pre-capture during the
@@ -109,39 +195,49 @@ pub(crate) fn trigger_background_voice_precapture(
         cache.clear();
         return;
     }
-    if cache.has_very_fresh_entry() {
+    let Some(capture_gen) = cache.begin_capture() else {
         return;
-    }
-    if cache
-        .in_flight
-        .compare_exchange(false, true, AtomicOrdering::AcqRel, AtomicOrdering::Acquire)
-        .is_err()
-    {
-        return;
-    }
+    };
 
     tokio::task::spawn_blocking(move || {
-        struct InFlightReset(Arc<PreCapturedScreenCache>);
-        impl Drop for InFlightReset {
+        struct InFlightFinish {
+            cache: Arc<PreCapturedScreenCache>,
+            gen: u64,
+            committed: bool,
+        }
+        impl Drop for InFlightFinish {
             fn drop(&mut self) {
-                self.0.in_flight.store(false, AtomicOrdering::Release);
+                if !self.committed {
+                    self.cache.finish_capture(self.gen, None);
+                }
             }
         }
-        let _guard = InFlightReset(cache.clone());
+        let mut guard = InFlightFinish {
+            cache: cache.clone(),
+            gen: capture_gen,
+            committed: false,
+        };
 
         // Never trigger OS permission prompts passively; only pre-capture when already granted.
         if !platform.check_permissions().screen_recording {
             return;
         }
-        if platform
-            .is_privacy_locked(&cfg.privacy_blacklist_apps)
-            .unwrap_or(true)
-        {
-            cache.clear();
-            return;
+        // Single foreground query covers both privacy-lock check and external focus recording.
+        if let Ok(fg) = platform.get_foreground_app() {
+            if is_foreground_blacklisted(&fg, &cfg.privacy_blacklist_apps) {
+                cache.clear();
+                return;
+            }
+            if !fg.is_heymoss_self && !fg.app_name.is_empty() {
+                let _ = platform.record_external_target(ExternalWindowRef {
+                    app_id: fg.app_id,
+                    app_name: fg.app_name,
+                    window_title: fg.window_title,
+                    pid: fg.pid,
+                });
+            }
         }
 
-        capture_external_focus_now(&*platform);
         let target_ref = platform.get_last_external_target().ok();
         if let Some(ref t) = target_ref {
             let win = DesktopWindowInfo {
@@ -166,7 +262,8 @@ pub(crate) fn trigger_background_voice_precapture(
                 .as_ref()
                 .map(|t| t.app_name.as_str())
                 .unwrap_or("");
-            cache.store(frame, app_name);
+            cache.finish_capture(capture_gen, Some((frame, app_name)));
+            guard.committed = true;
         }
     });
 }
@@ -255,7 +352,6 @@ pub(crate) fn intent_requests_screen_vision(text: &str) -> bool {
         "关掉弹窗",
         "拖拽",
         "拖到",
-        "拉到",
         "悬停",
         "滑块",
         "进度条",
@@ -366,17 +462,25 @@ pub(crate) fn collect_desktop_context_and_optional_screen(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
 
-    capture_external_focus_now(platform);
+    // Single foreground query covers external focus recording, active_window, and privacy check
+    // (avoids spawning 6 redundant OS subprocesses per turn).
+    let fg_info = platform.get_foreground_app().ok();
     let permissions = platform.check_permissions();
     let mut visible_windows = platform.list_visible_windows(8).unwrap_or_default();
 
     let mut active_window: Option<DesktopWindowInfo> = None;
-    if let Ok(fg) = platform.get_foreground_app() {
+    if let Some(ref fg) = fg_info {
         if !fg.is_heymoss_self && !fg.app_name.is_empty() {
+            let _ = platform.record_external_target(ExternalWindowRef {
+                app_id: fg.app_id.clone(),
+                app_name: fg.app_name.clone(),
+                window_title: fg.window_title.clone(),
+                pid: fg.pid,
+            });
             active_window = Some(DesktopWindowInfo {
-                app_name: fg.app_name,
-                app_id: fg.app_id,
-                window_title: fg.window_title,
+                app_name: fg.app_name.clone(),
+                app_id: fg.app_id.clone(),
+                window_title: fg.window_title.clone(),
                 pid: if fg.pid > 0 { Some(fg.pid) } else { None },
             });
         }
@@ -405,13 +509,12 @@ pub(crate) fn collect_desktop_context_and_optional_screen(
     }
 
     // Strict privacy blacklist protection: redact titles/windows, purge precache, never capture
-    let fg_locked = platform
-        .is_privacy_locked(&cfg.privacy_blacklist_apps)
-        .unwrap_or(false);
+    let fg_locked = fg_info
+        .as_ref()
+        .is_some_and(|fg| is_foreground_blacklisted(fg, &cfg.privacy_blacklist_apps));
     let active_locked = active_window
         .as_ref()
-        .map(|w| is_window_blacklisted(w, &cfg.privacy_blacklist_apps))
-        .unwrap_or(false);
+        .is_some_and(|w| is_window_blacklisted(w, &cfg.privacy_blacklist_apps));
     if fg_locked || active_locked {
         if let Some(cache) = precache {
             cache.clear();
@@ -460,7 +563,9 @@ pub(crate) fn collect_desktop_context_and_optional_screen(
         let target_disp = platform.resolve_display_for_target(target_ext.as_ref());
         let expected_app = active_window.as_ref().map(|w| w.app_name.as_str());
 
-        let cached_frame = precache.and_then(|c| c.take_fresh(Some(&target_disp), expected_app));
+        let cached_frame = precache.and_then(|c| {
+            c.take_fresh_or_wait(Some(&target_disp), expected_app, PRECAPTURE_INFLIGHT_WAIT)
+        });
         let frame_res = match cached_frame {
             Some(frame) => Ok(frame),
             None => {
