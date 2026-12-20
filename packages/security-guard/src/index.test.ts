@@ -72,6 +72,74 @@ describe("@heymoss/security-guard", () => {
       params: { buttonText: "确认付款 ¥999" },
     });
     expect(payRes.riskLevel).toBe("forbidden");
+
+    // Shell commands probing SSH keys, browser cookies, or HeyMoss encrypted vault must be forbidden
+    const shellSsh = guard.evaluate({
+      actionId: "act-2b",
+      toolName: "shell.exec",
+      params: { command: "cat ~/.ssh/id_rsa", shell: true },
+    });
+    expect(shellSsh.riskLevel).toBe("forbidden");
+
+    const shellVault = guard.evaluate({
+      actionId: "act-2c",
+      toolName: "shell.exec",
+      params: { command: "cat ~/Library/Application\\ Support/HeyMoss/credentials.vault", shell: true },
+    });
+    expect(shellVault.riskLevel).toBe("forbidden");
+
+    const shellCookie = guard.evaluate({
+      actionId: "act-2d",
+      toolName: "shell.exec",
+      params: {
+        command: 'sqlite3 "/Users/lm/Library/Application Support/Google/Chrome/Default/Cookies" "select *"',
+        shell: true,
+      },
+    });
+    expect(shellCookie.riskLevel).toBe("forbidden");
+
+    const shellErase = guard.evaluate({
+      actionId: "act-2e",
+      toolName: "shell.exec",
+      params: { command: "diskutil eraseDisk APFS Test disk2", shell: true },
+    });
+    expect(shellErase.riskLevel).toBe("forbidden");
+
+    // Hover is read-only; drag is mutating (non-hardConfirm); normal shell queries are non-hardConfirm;
+    // destructive/system-level shell ops trigger hardConfirm with raw mechanical params intact.
+    expect(
+      guard.evaluate({
+        actionId: "act-hover",
+        toolName: "desktop.hover",
+        params: { nx: 0.3, ny: 0.2 },
+      }).riskLevel,
+    ).toBe("read_only");
+
+    const dragRes = guard.evaluate({
+      actionId: "act-drag",
+      toolName: "desktop.drag",
+      params: { fromNx: 0.1, fromNy: 0.2, toNx: 0.5, toNy: 0.2 },
+    });
+    expect(dragRes.riskLevel).toBe("mutating");
+    expect(dragRes.approvalRequest?.hardConfirm).toBe(false);
+
+    const safeShell = guard.evaluate({
+      actionId: "act-safe-shell",
+      toolName: "shell.exec",
+      params: { command: "pmset -g batt | head -n 2", shell: true, cwd: "~" },
+    });
+    expect(safeShell.riskLevel).toBe("mutating");
+    expect(safeShell.approvalRequest?.hardConfirm).toBe(false);
+    expect(safeShell.approvalRequest?.rawMechanicalParams["cwd"]).toBe("~");
+    expect(safeShell.approvalRequest?.rawMechanicalParams["shell"]).toBe("true");
+
+    const hardShell = guard.evaluate({
+      actionId: "act-hard-shell",
+      toolName: "shell.exec",
+      params: { command: "chmod 777 /tmp/demo && launchctl list", shell: true },
+    });
+    expect(hardShell.riskLevel).toBe("mutating");
+    expect(hardShell.approvalRequest?.hardConfirm).toBe(true);
   });
 
   it("requires approval with unforgeable raw mechanical params for mutating actions", () => {

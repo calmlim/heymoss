@@ -363,6 +363,25 @@ export function normalizeActionParams(
       else if (typeof p["seconds"] === "number") p["durationMs"] = Math.round(p["seconds"] * 1000);
       else p["durationMs"] = 800;
     }
+  } else if (canonicalTool === "shell.exec") {
+    if (typeof p["cwd"] !== "string") {
+      const aliasCwd = p["workingDirectory"] ?? p["workdir"] ?? p["dir"];
+      if (typeof aliasCwd === "string" && aliasCwd.trim()) {
+        p["cwd"] = aliasCwd.trim();
+      }
+    }
+    if (typeof p["timeoutMs"] !== "number") {
+      const aliasTimeout = p["timeout_ms"] ?? p["timeout"];
+      if (typeof aliasTimeout === "number" && Number.isFinite(aliasTimeout)) {
+        p["timeoutMs"] = aliasTimeout;
+      }
+    }
+    if (typeof p["shell"] !== "boolean") {
+      const aliasShell = p["useShell"] ?? p["use_shell"];
+      if (typeof aliasShell === "boolean") {
+        p["shell"] = aliasShell;
+      }
+    }
   } else if (canonicalTool === "desktop.clipboard_write") {
     if (typeof p["text"] !== "string" || p["text"].length === 0) {
       const alias = p["content"] ?? p["value"];

@@ -41,19 +41,26 @@ const FORBIDDEN_SHELL_PATTERNS: RegExp[] = [
   /\brm\s+-[a-zA-Z]*f[a-zA-Z]*r\b/i,
   /\brm\b(?=.*\s-r\b)(?=.*\s-f\b)/i,
   /\brm\b(?=.*--recursive)(?=.*--force)/i,
+  /\bremove-item\b(?=.*-recurse)(?=.*-force)/i,
   /\bmkfs\b/i,
+  /\bdiskutil\s+erase/i,
+  /\bformat-volume\b/i,
   /\bdd\s+if=/i,
+  />\s*\/dev\/(?:disk|sd|nvme)/i,
   /\bcurl\b[^|]*\|\s*(sh|bash|zsh)\b/i,
   /\bwget\b[^|]*\|\s*(sh|bash|zsh)\b/i,
+  /\bsudo\s+(?:rm|dd|mkfs|chmod\s+-R|chown\s+-R|shutdown|reboot)\b/i,
   /:\(\)\s*\{\s*:\|:&\s*\};:/,
 ];
 
 const FORBIDDEN_SENSITIVE_PATH_PATTERNS: RegExp[] = [
-  /(^|[/\\])\.ssh([/\\]|$)/i,
-  /(^|[/\\])\.aws[/\\]credentials/i,
+  /(^|[/\\~])\.ssh([/\\]|$)/i,
+  /(^|[/\\~])\.aws[/\\]credentials/i,
   /(^|[/\\])(Google[/\\]Chrome|Microsoft Edge|BraveSoftware|Safari)[/\\].*(Cookies|Login Data|Local State)/i,
   /(^|[/\\])keychains[/\\]login\.keychain/i,
+  /(^|[/\\])credentials\.vault(\b|$)/i,
   /^\/etc\/shadow$/i,
+  /\B\/etc\/shadow(\b|$)/i,
 ];
 
 const PAYMENT_OR_DESTRUCTIVE_KEYWORDS: RegExp[] = [
@@ -116,7 +123,7 @@ const READ_ONLY_MCP_PREFIX_PATTERN =
   /^mcp\.[^.]+\.(?:get|list|read|search|find|fetch|query|describe|inspect)[._-]/i;
 
 const HARD_CONFIRM_SHELL_PATTERN =
-  /(\bmail\b.*\bsend\b|\bsendmail\b|\brm\s+|\btrash\b|tell\s+application\s+["'](?:mail|messages|wechat)["'][\s\S]*\bsend\b)/i;
+  /(\bmail\b.*\bsend\b|\bsendmail\b|\brm\s+|\bunlink\s+|\btrash\b|\bremove-item\b|\blaunchctl\b|\bchmod\b|\bchown\b|\bsc\.exe\b|\breg\s+delete\b|tell\s+application\s+["'](?:mail|messages|wechat)["'][\s\S]*\bsend\b)/i;
 
 function extractRawMechanicalParams(
   params: Record<string, unknown>,
@@ -170,6 +177,17 @@ export class ActionSecurityGuard {
             riskLevel: "forbidden",
             requiresApproval: false,
             blockedReason: `Blocked high-risk shell command matching policy rule: ${pattern.source}`,
+          };
+        }
+      }
+      const cwdStr = typeof action.params["cwd"] === "string" ? action.params["cwd"] : "";
+      for (const pattern of FORBIDDEN_SENSITIVE_PATH_PATTERNS) {
+        if (pattern.test(cmd) || (cwdStr && pattern.test(cwdStr))) {
+          return {
+            riskLevel: "forbidden",
+            requiresApproval: false,
+            blockedReason:
+              "Blocked shell access to sensitive credentials, HeyMoss vault, or primary browser cookie store.",
           };
         }
       }

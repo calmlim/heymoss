@@ -219,7 +219,34 @@ describe("@heymoss/drivers", () => {
       });
       expect(badRes.ok).toBe(false);
       expect(badRes.decision).toBe("blocked_forbidden");
-      expect(audit.list(10)).toHaveLength(3);
+
+      // Sensitive credential probing via shell=true is blocked as forbidden
+      const credProbe = await executor.runBuiltinTool(
+        "shell.exec",
+        { command: "cat ~/.ssh/id_rsa", shell: true },
+        { autoAllowMutating: true },
+      );
+      expect(credProbe.ok).toBe(false);
+      expect(credProbe.decision).toBe("blocked_forbidden");
+
+      // Safe piped script with shell=true & cwd runs cleanly and wraps output in <untrusted_data>
+      const pipedRes = await executor.runBuiltinTool(
+        "shell.exec",
+        {
+          command:
+            process.platform === "win32"
+              ? "'alpha beta'.ToUpper()"
+              : "printf 'alpha beta' | tr '[:lower:]' '[:upper:]'",
+          shell: true,
+          cwd: tmpDir,
+          timeoutMs: 5000,
+        },
+        { autoAllowMutating: true },
+      );
+      expect(pipedRes.ok).toBe(true);
+      expect(pipedRes.output).toContain("ALPHA BETA");
+      expect(pipedRes.output).toContain("<untrusted_data source=\"shell:");
+      expect(audit.list(10)).toHaveLength(5);
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }

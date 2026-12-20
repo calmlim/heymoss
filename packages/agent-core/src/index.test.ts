@@ -3214,5 +3214,187 @@ describe("@heymoss/agent-core", () => {
     const pxX = normalizeActionParams("desktop.scroll", { deltaX: -500, deltaY: 0 });
     expect(pxX["deltaX"]).toBe(-13);
     expect(pxX["deltaY"]).toBe(0);
+
+    // Verify Phase A/B/C parameter normalization for drag, hover, click modifiers/markId, hotkey repeat, screenshot region/som, and shell.exec
+    const dragNorm = normalizeActionParams("desktop.drag", {
+      fromX: 0.1,
+      fromY: 0.2,
+      toX: 0.8,
+      toY: 0.2,
+      modifiers: "alt",
+      duration_ms: 420,
+    });
+    expect(dragNorm["fromNx"]).toBe(0.1);
+    expect(dragNorm["toNx"]).toBe(0.8);
+    expect(dragNorm["modifiers"]).toEqual(["alt"]);
+    expect(dragNorm["durationMs"]).toBe(420);
+
+    const dragMarkNorm = normalizeActionParams("desktop.drag", {
+      from_mark_id: 2,
+      to_mark_id: 9,
+    });
+    expect(dragMarkNorm["fromMarkId"]).toBe(2);
+    expect(dragMarkNorm["toMarkId"]).toBe(9);
+
+    const clickMarkNorm = normalizeActionParams("desktop.click", {
+      mark_id: 12,
+      modifiers: "cmd+shift",
+    });
+    expect(clickMarkNorm["markId"]).toBe(12);
+    expect(clickMarkNorm["modifiers"]).toEqual(["cmd", "shift"]);
+
+    const hoverMarkNorm = normalizeActionParams("desktop.hover", { mark_id: 5 });
+    expect(hoverMarkNorm["markId"]).toBe(5);
+
+    const hotkeyRepeatNorm = normalizeActionParams("desktop.hotkey", {
+      modifiers: [],
+      key: "down",
+      repeatCount: 6,
+    });
+    expect(hotkeyRepeatNorm["repeat"]).toBe(6);
+
+    const shotNorm = normalizeActionParams("desktop.screenshot", {
+      som: true,
+      region: { x: 0.5, y: 0.1, w: 0.4, h: 0.3 },
+    });
+    expect(shotNorm["annotate"]).toBe(true);
+    expect(shotNorm["region"]).toEqual({ nx: 0.5, ny: 0.1, width: 0.4, height: 0.3 });
+
+    const shellNorm = normalizeActionParams("shell.exec", {
+      command: "ls -la | head -n 5",
+      use_shell: true,
+      workingDirectory: "~/Desktop",
+      timeout_ms: 25000,
+    });
+    expect(shellNorm["shell"]).toBe(true);
+    expect(shellNorm["cwd"]).toBe("~/Desktop");
+    expect(shellNorm["timeoutMs"]).toBe(25000);
+  });
+
+  it("wraps annotated Set-of-Mark screenshot labels in untrusted_data and dispatches markId clicks", async () => {
+    const token = "som-e2e-token-0123456789abcdef0123456789abcdef01";
+    const sidecar = await startAuthenticatedSidecar({ sessionToken: token });
+    cleanups.push(sidecar.close);
+
+    const bridgeCalls: Array<{ action: string; params: Record<string, unknown> }> = [];
+    const mockBridge = await startMockServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) {
+        chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      }
+      const parsed = JSON.parse(Buffer.concat(chunks).toString("utf-8")) as {
+        action: string;
+        [k: string]: unknown;
+      };
+      bridgeCalls.push({ action: parsed.action, params: parsed });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (parsed.action === "screenshot") {
+        res.end(
+          JSON.stringify({
+            ok: true,
+            output:
+              'Captured compressed screen on display "main" (960x540, image/jpeg).\nSet-of-Mark targets (pass `markId` to desktop_click / desktop_hover / desktop_drag):\n[1] AXButton "Archive" (0.720, 0.240)',
+            imageBase64: "AAAA",
+            imageMimeType: "image/jpeg",
+            width: 960,
+            height: 540,
+          }),
+        );
+      } else {
+        res.end(JSON.stringify({ ok: true, output: "Clicked mark [1]" }));
+      }
+    });
+
+    const llmRequests: string[] = [];
+    let callNum = 0;
+    const mockLlm = await startMockServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) {
+        chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      }
+      llmRequests.push(Buffer.concat(chunks).toString("utf-8"));
+      callNum += 1;
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      if (callNum === 1) {
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "call_som_1",
+                      function: {
+                        name: "desktop_screenshot",
+                        arguments: JSON.stringify({ annotate: true }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          })}\n\n`,
+        );
+      } else {
+        res.write(
+          `data: ${JSON.stringify({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "call_som_2",
+                      function: {
+                        name: "desktop_click",
+                        arguments: JSON.stringify({ markId: 1, doneAfter: true }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          })}\n\n`,
+        );
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const cfg = createDefaultConfig();
+    cfg.language = "zh-CN";
+    cfg.actionApprovalPolicy = "auto_allow";
+    cfg.replyVerbosity = "concise";
+    cfg.modelRouting.defaultProfile.baseUrl = mockLlm.url;
+
+    const resp = await fetch(`http://${sidecar.host}:${sidecar.port}/v1/chat/stream`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        turn: {
+          turnId: "t-som-e2e",
+          inputChannel: "text",
+          text: "帮我点一下归档图标",
+          attachments: [],
+          timestamp: Date.now(),
+        },
+        config: cfg,
+        apiKey: "sk-som-test",
+        hostBridgeUrl: mockBridge.url,
+      }),
+    });
+    expect(resp.status).toBe(200);
+    await resp.text();
+
+    expect(bridgeCalls[0]?.action).toBe("screenshot");
+    expect(bridgeCalls[0]?.params["annotate"]).toBe(true);
+    expect(bridgeCalls[1]?.action).toBe("click");
+    expect(bridgeCalls[1]?.params["markId"]).toBe(1);
+    // Second LLM request must wrap external Set-of-Mark UI text inside <untrusted_data>
+    expect(llmRequests[1]).toContain('<untrusted_data source=\\"desktop:screenshot_marks\\">');
   });
 });

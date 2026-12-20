@@ -1,7 +1,17 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+
+function expandHomePath(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed === "~") return os.homedir();
+  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
+    return path.join(os.homedir(), trimmed.slice(2));
+  }
+  return trimmed;
+}
 import {
   ActionSecurityGuard,
   ApprovalGate,
@@ -179,12 +189,12 @@ export class GuardedToolExecutor {
       async (p) => {
         switch (toolName) {
           case "fs.read_file": {
-            const target = path.resolve(String(p["path"] ?? ""));
+            const target = path.resolve(expandHomePath(String(p["path"] ?? "")));
             const content = await fs.readFile(target, "utf-8");
             return wrapUntrustedData(`file:${target}`, content.slice(0, 16_000));
           }
           case "fs.list_dir": {
-            const target = path.resolve(String(p["path"] ?? "."));
+            const target = path.resolve(expandHomePath(String(p["path"] ?? ".")));
             const entries = await fs.readdir(target, { withFileTypes: true });
             const listing = entries
               .slice(0, 120)
@@ -193,38 +203,81 @@ export class GuardedToolExecutor {
             return wrapUntrustedData(`dir:${target}`, listing);
           }
           case "fs.write_file": {
-            const target = path.resolve(String(p["path"] ?? ""));
+            const target = path.resolve(expandHomePath(String(p["path"] ?? "")));
             const content = String(p["content"] ?? "");
             await fs.mkdir(path.dirname(target), { recursive: true });
             await fs.writeFile(target, content, "utf-8");
             return `Successfully wrote ${Buffer.byteLength(content, "utf-8")} bytes to ${target}`;
           }
           case "fs.delete_file": {
-            const target = path.resolve(String(p["path"] ?? ""));
+            const target = path.resolve(expandHomePath(String(p["path"] ?? "")));
             await fs.unlink(target);
             return `Deleted file ${target}`;
           }
           case "shell.exec": {
-            let program = String(p["program"] ?? "").trim();
-            let args = Array.isArray(p["args"])
-              ? p["args"].map((a) => String(a))
-              : [];
-            if (!program && typeof p["command"] === "string" && p["command"].trim()) {
-              const tokens = splitArgvSafe(p["command"].trim());
-              program = tokens[0] ?? "";
-              args = tokens.slice(1);
+            const useShell = p["shell"] === true;
+            const rawCwd = typeof p["cwd"] === "string" && p["cwd"].trim()
+              ? path.resolve(expandHomePath(p["cwd"]))
+              : undefined;
+            const rawTimeout = typeof p["timeoutMs"] === "number" && Number.isFinite(p["timeoutMs"])
+              ? Math.max(1_000, Math.min(60_000, Math.round(p["timeoutMs"])))
+              : 15_000;
+
+            let execProgram = "";
+            let execArgs: string[] = [];
+            let sourceTag = "shell";
+
+            if (useShell) {
+              const script =
+                typeof p["command"] === "string" && p["command"].trim()
+                  ? p["command"].trim()
+                  : [
+                      String(p["program"] ?? "").trim(),
+                      ...(Array.isArray(p["args"]) ? p["args"].map((a) => String(a)) : []),
+                    ]
+                      .filter(Boolean)
+                      .join(" ");
+              if (!script) {
+                throw new Error("shell.exec with shell=true requires a non-empty `command` script");
+              }
+              if (process.platform === "win32") {
+                const encoded = Buffer.from(script, "utf16le").toString("base64");
+                execProgram = "powershell.exe";
+                execArgs = ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded];
+                sourceTag = "powershell";
+              } else {
+                execProgram = process.platform === "darwin" ? "/bin/zsh" : "/bin/sh";
+                execArgs = ["-c", script];
+                sourceTag = process.platform === "darwin" ? "zsh" : "sh";
+              }
+            } else {
+              let program = String(p["program"] ?? "").trim();
+              let args = Array.isArray(p["args"])
+                ? p["args"].map((a) => String(a))
+                : [];
+              if (!program && typeof p["command"] === "string" && p["command"].trim()) {
+                const tokens = splitArgvSafe(p["command"].trim());
+                program = tokens[0] ?? "";
+                args = tokens.slice(1);
+              }
+              if (!program) {
+                throw new Error("shell.exec requires explicit `program` executable name or `command`");
+              }
+              execProgram = program;
+              execArgs = args;
+              sourceTag = program;
             }
-            if (!program) {
-              throw new Error("shell.exec requires explicit `program` executable name");
-            }
-            const { stdout, stderr } = await execFileAsync(program, args, {
-              timeout: 15_000,
+
+            const { stdout, stderr } = await execFileAsync(execProgram, execArgs, {
+              timeout: rawTimeout,
               maxBuffer: 1024 * 1024,
               windowsHide: true,
+              ...(rawCwd ? { cwd: rawCwd } : {}),
             });
+            const combined = stdout && stderr ? `${stdout}\n[stderr]\n${stderr}` : stdout || stderr;
             return wrapUntrustedData(
-              `shell:${program}`,
-              (stdout || stderr).slice(0, 8000),
+              `shell:${sourceTag}`,
+              combined.slice(0, 8000),
             );
           }
           default:
