@@ -21,6 +21,11 @@ import {
 } from "./index.js";
 import { splitArgvSafe } from "./builtinTools.js";
 import { resolveStdioSpawnSpec } from "./mcp.js";
+import {
+  buildMacOsSeatbeltProfile,
+  buildSanitizedSubprocessEnv,
+  wrapCommandWithOsSandbox,
+} from "./shellSandbox.js";
 
 describe("@heymoss/drivers", () => {
   const router = new ExecutionRouter();
@@ -594,6 +599,105 @@ describe("@heymoss/drivers", () => {
       expect(withPathext.args.slice(1)).toEqual(["-y", "demo"]);
     } else {
       expect(withPathext.command).toBe("npx");
+    }
+  });
+
+  it("escalates window layout voice/text commands to AutonomousAgentLoop automatically", () => {
+    for (const phrase of [
+      "把当前窗口放到左半屏",
+      "把 Chrome 窗口移到另一个屏幕",
+      "split screen Google Chrome left half",
+    ]) {
+      const turn = {
+        turnId: "t-win",
+        inputChannel: "voice" as const,
+        text: phrase,
+        attachments: [],
+        timestamp: Date.now(),
+      };
+      const decision = router.route(turn, "auto");
+      expect(decision.target).toBe("host_native");
+      expect(shouldAutoEscalateToAgentLoop(turn, decision)).toBe(true);
+    }
+  });
+
+  it("sanitizes secret env vars and enforces macOS Seatbelt OS path sandbox in shell.exec", async () => {
+    const cleanEnv = buildSanitizedSubprocessEnv({
+      PATH: "/usr/bin:/bin",
+      HOME: "/Users/demo",
+      OPENAI_API_KEY: "sk-secret-1234",
+      AWS_SECRET_ACCESS_KEY: "aws-secret",
+      CUSTOM_AUTH_TOKEN: "tok-999",
+      SSH_AUTH_SOCK: "/tmp/ssh-agent.sock",
+    });
+    expect(cleanEnv["PATH"]).toBe("/usr/bin:/bin");
+    expect(cleanEnv["HEYMOSS_SANDBOXED"]).toBe("1");
+    expect(cleanEnv["OPENAI_API_KEY"]).toBeUndefined();
+    expect(cleanEnv["AWS_SECRET_ACCESS_KEY"]).toBeUndefined();
+    expect(cleanEnv["CUSTOM_AUTH_TOKEN"]).toBeUndefined();
+    expect(cleanEnv["SSH_AUTH_SOCK"]).toBeUndefined();
+
+    const sbpl = buildMacOsSeatbeltProfile("/Users/demo");
+    expect(sbpl).toContain('(subpath "/Users/demo/.ssh")');
+    expect(sbpl).toContain('(subpath "/Users/demo/.aws")');
+    expect(sbpl).toContain('(subpath "/Users/demo/Library/Keychains")');
+    expect(sbpl).toContain("credentials.vault");
+
+    const winSpec = wrapCommandWithOsSandbox("cmd.exe", ["/c", "echo ok"], {
+      platform: "win32",
+    });
+    expect(winSpec.sandboxEngine).toBe("env_sanitized_only");
+    expect(winSpec.program).toBe("cmd.exe");
+
+    // Live execution through GuardedToolExecutor: normal command succeeds and receives sanitized env
+    const guard = new ActionSecurityGuard();
+    const gate = new ApprovalGate();
+    const audit = new AuditTimeline(20);
+    const exec = new GuardedToolExecutor(guard, gate, audit);
+
+    const prevKey = process.env["OPENAI_API_KEY"];
+    process.env["OPENAI_API_KEY"] = "sk-live-canary-should-not-leak";
+    try {
+      const res = await exec.runBuiltinTool(
+        "shell.exec",
+        {
+          program: process.execPath,
+          args: [
+            "-e",
+            "console.log(JSON.stringify({ sandboxed: process.env.HEYMOSS_SANDBOXED, leaked: Boolean(process.env.OPENAI_API_KEY) }))",
+          ],
+        },
+        { autoAllowMutating: true },
+      );
+      expect(res.ok).toBe(true);
+      expect(res.output).toContain('"sandboxed":"1"');
+      expect(res.output).toContain('"leaked":false');
+    } finally {
+      if (prevKey === undefined) delete process.env["OPENAI_API_KEY"];
+      else process.env["OPENAI_API_KEY"] = prevKey;
+    }
+
+    // On macOS, verify Seatbelt kernel-blocks reading a protected path even via obfuscated Node code
+    if (process.platform === "darwin") {
+      const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "heymoss-sb-"));
+      const secretFile = path.join(tmpDir, "secret.txt");
+      await fs.writeFile(secretFile, "top-secret-token", "utf-8");
+      try {
+        const spec = wrapCommandWithOsSandbox(
+          process.execPath,
+          ["-e", `require('fs').readFileSync(${JSON.stringify(secretFile)}, 'utf8')`],
+          { extraDenyPaths: [tmpDir] },
+        );
+        expect(spec.sandboxEngine).toBe("macos_seatbelt");
+        const { execFile } = await import("node:child_process");
+        const { promisify } = await import("node:util");
+        const execFileAsync = promisify(execFile);
+        await expect(
+          execFileAsync(spec.program, spec.args, { timeout: 5000 }),
+        ).rejects.toThrow(/EPERM|Operation not permitted/i);
+      } finally {
+        await fs.rm(tmpDir, { recursive: true, force: true });
+      }
     }
   });
 });

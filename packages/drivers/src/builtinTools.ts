@@ -20,6 +20,10 @@ import {
   type ProposedToolAction,
 } from "@heymoss/security-guard";
 import type { ApprovalRequest } from "@heymoss/shared";
+import {
+  buildSanitizedSubprocessEnv,
+  wrapCommandWithOsSandbox,
+} from "./shellSandbox.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -268,12 +272,18 @@ export class GuardedToolExecutor {
               sourceTag = program;
             }
 
-            const { stdout, stderr } = await execFileAsync(execProgram, execArgs, {
-              timeout: rawTimeout,
-              maxBuffer: 1024 * 1024,
-              windowsHide: true,
-              ...(rawCwd ? { cwd: rawCwd } : {}),
-            });
+            const sandboxed = wrapCommandWithOsSandbox(execProgram, execArgs);
+            const { stdout, stderr } = await execFileAsync(
+              sandboxed.program,
+              sandboxed.args,
+              {
+                timeout: rawTimeout,
+                maxBuffer: 1024 * 1024,
+                windowsHide: true,
+                env: buildSanitizedSubprocessEnv(),
+                ...(rawCwd ? { cwd: rawCwd } : {}),
+              },
+            );
             const combined = stdout && stderr ? `${stdout}\n[stderr]\n${stderr}` : stdout || stderr;
             return wrapUntrustedData(
               `shell:${sourceTag}`,

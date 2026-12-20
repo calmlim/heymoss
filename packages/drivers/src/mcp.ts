@@ -178,7 +178,23 @@ export class McpStdioClient {
     if (!this.proc) return;
     const child = this.proc;
     this.proc = null;
-    child.kill();
+    try {
+      child.kill();
+    } catch {
+      return;
+    }
+    const forceTimer = setTimeout(() => {
+      if (child.exitCode === null) {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // already exited
+        }
+      }
+    }, 500);
+    if (typeof forceTimer.unref === "function") {
+      forceTimer.unref();
+    }
   }
 
   private notify(method: string, params: unknown): void {

@@ -361,4 +361,40 @@ describe("@heymoss/security-guard", () => {
     expect(delMem.riskLevel).toBe("mutating");
     expect(delMem.approvalRequest?.hardConfirm).toBe(false);
   });
+
+  it("guards desktop.window_manage as mutating and blocks encoded shell / env-dump bypasses", () => {
+    const guard = new ActionSecurityGuard();
+
+    const winRes = guard.evaluate({
+      actionId: "win-1",
+      toolName: "desktop.window_manage",
+      params: { appName: "Google Chrome", layout: "left_half" },
+    });
+    expect(winRes.riskLevel).toBe("mutating");
+    expect(winRes.requiresApproval).toBe(true);
+    expect(winRes.approvalRequest?.hardConfirm).toBe(false);
+
+    for (const bypassCmd of [
+      "echo cm0gLXJmIC8= | base64 -d | sh",
+      "powershell.exe -NoProfile -EncodedCommand SQBFAFgA",
+      "printenv OPENAI_API_KEY",
+      "env | grep -i secret",
+      "cat ~/AppData/Local/Google/Chrome/User Data/Default/Login Data",
+    ]) {
+      const blocked = guard.evaluate({
+        actionId: "bypass-test",
+        toolName: "shell.exec",
+        params: { command: bypassCmd, shell: true },
+      });
+      expect(blocked.riskLevel).toBe("forbidden");
+      expect(blocked.requiresApproval).toBe(false);
+    }
+
+    const safeEnvRun = guard.evaluate({
+      actionId: "safe-env-run",
+      toolName: "shell.exec",
+      params: { command: "env NODE_ENV=test echo ok", shell: true },
+    });
+    expect(safeEnvRun.riskLevel).toBe("mutating");
+  });
 });
