@@ -213,6 +213,13 @@ export const CpuModelIcon = ({ size = 13, className }: IconProps) => (
   </svg>
 );
 
+export const HistoryClockIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5v4.8l3.2 2" />
+  </svg>
+);
+
 export const BrandWispMark = ({ size = 22 }: { size?: number }) => {
   const uid = useId().replace(/:/g, "");
   const bodyId = `heymoss-wisp-body-${uid}`;

@@ -413,6 +413,10 @@ export function formatStageNarration(
       const prog = str("program") || str("command").split(/\s+/)[0] || "command";
       return zh ? `正在执行本地命令 ${prog}…` : `Running local command ${prog}…`;
     }
+    case "memory.save":
+      return zh ? "正在保存长期偏好记忆…" : "Saving preference to memory…";
+    case "memory.delete":
+      return zh ? "正在移除记忆条目…" : "Removing memory item…";
     default: {
       if (tool.startsWith("mcp.")) {
         const shortName = tool.split(".").slice(1).join(".");

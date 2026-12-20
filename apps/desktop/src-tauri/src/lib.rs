@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod config;
 pub mod host_bridge;
+pub mod memory_store;
 pub mod platform;
 pub mod security;
 pub mod sidecar;
@@ -24,6 +25,11 @@ use config::{
     HeyMossConfig, ModelProfile,
 };
 use host_bridge::{spawn_host_bridge, HostBridgeContext, TakeoverGuard};
+use memory_store::{
+    delete_memory_item, history_file_path, load_chat_history_from_path,
+    load_user_memories_from_path, memory_file_path, save_chat_history_to_path,
+    save_user_memories_to_path, upsert_memory_item, ChatHistoryEntry, UserMemoryItem,
+};
 use perception::{
     capture_external_focus_now, resolve_active_target_info, ActiveTargetAppInfo,
     PreCapturedScreenCache,
@@ -52,7 +58,8 @@ pub struct AppRuntimeState {
     pub http: reqwest::Client,
     pub pip_stream_active: Arc<AtomicBool>,
     pub orb_layout: StdMutex<OrbWindowLayoutState>,
-    pub chat_history: RwLock<Vec<HistoryItem>>,
+    pub chat_history: RwLock<Vec<ChatHistoryEntry>>,
+    pub user_memories: Arc<RwLock<Vec<UserMemoryItem>>>,
     pub takeover: Arc<TakeoverGuard>,
     pub host_bridge_url: RwLock<Option<String>>,
     pub overlay_hide_gen: Arc<AtomicU64>,
@@ -464,6 +471,111 @@ async fn clear_audit_timeline(state: State<'_, AppRuntimeState>) -> Result<bool,
     Ok(res.status().is_success())
 }
 
+#[tauri::command]
+fn get_chat_history(state: State<'_, AppRuntimeState>) -> Vec<ChatHistoryEntry> {
+    state
+        .chat_history
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn clear_chat_history(
+    app: AppHandle,
+    state: State<'_, AppRuntimeState>,
+) -> Result<(), String> {
+    {
+        let mut guard = state.chat_history.write().map_err(|e| e.to_string())?;
+        guard.clear();
+        if let Ok(path) = history_file_path() {
+            save_chat_history_to_path(&path, &guard)?;
+        }
+    }
+    let _ = app.emit("heymoss://history-updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_chat_history_item(
+    app: AppHandle,
+    state: State<'_, AppRuntimeState>,
+    id: String,
+) -> Result<bool, String> {
+    let target = id.trim();
+    if target.is_empty() {
+        return Ok(false);
+    }
+    let removed = {
+        let mut guard = state.chat_history.write().map_err(|e| e.to_string())?;
+        let before = guard.len();
+        guard.retain(|e| e.id != target);
+        let changed = guard.len() != before;
+        if changed {
+            if let Ok(path) = history_file_path() {
+                save_chat_history_to_path(&path, &guard)?;
+            }
+        }
+        changed
+    };
+    if removed {
+        let _ = app.emit("heymoss://history-updated", ());
+    }
+    Ok(removed)
+}
+
+#[tauri::command]
+fn list_user_memories(state: State<'_, AppRuntimeState>) -> Vec<UserMemoryItem> {
+    state
+        .user_memories
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn upsert_user_memory(
+    app: AppHandle,
+    state: State<'_, AppRuntimeState>,
+    id: Option<String>,
+    category: String,
+    content: String,
+) -> Result<UserMemoryItem, String> {
+    let item = {
+        let mut guard = state.user_memories.write().map_err(|e| e.to_string())?;
+        let saved = upsert_memory_item(&mut guard, id.as_deref(), &category, &content)?;
+        if let Ok(path) = memory_file_path() {
+            save_user_memories_to_path(&path, &guard)?;
+        }
+        saved
+    };
+    let _ = app.emit("heymoss://memories-updated", ());
+    Ok(item)
+}
+
+#[tauri::command]
+fn delete_user_memory(
+    app: AppHandle,
+    state: State<'_, AppRuntimeState>,
+    id: Option<String>,
+    query: Option<String>,
+) -> Result<usize, String> {
+    let removed = {
+        let mut guard = state.user_memories.write().map_err(|e| e.to_string())?;
+        let count = delete_memory_item(&mut guard, id.as_deref(), query.as_deref());
+        if count > 0 {
+            if let Ok(path) = memory_file_path() {
+                save_user_memories_to_path(&path, &guard)?;
+            }
+        }
+        count
+    };
+    if removed > 0 {
+        let _ = app.emit("heymoss://memories-updated", ());
+    }
+    Ok(removed)
+}
+
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -471,6 +583,15 @@ pub fn run() {
     let initial_cfg = config_file_path()
         .map(|p| load_config_from_path(&p))
         .unwrap_or_default();
+    let initial_history = history_file_path()
+        .map(|p| load_chat_history_from_path(&p))
+        .unwrap_or_default();
+    let initial_memories = memory_file_path()
+        .map(|p| load_user_memories_from_path(&p))
+        .unwrap_or_default();
+    let shared_memories = Arc::new(RwLock::new(initial_memories));
+    let bridge_memories = shared_memories.clone();
+    let bridge_memory_path = memory_file_path().ok();
 
     let platform = platform::create_desktop_platform();
     let tray_style = platform.preferred_tray_icon_style();
@@ -500,7 +621,8 @@ pub fn run() {
             .unwrap_or_else(|_| reqwest::Client::new()),
         pip_stream_active: Arc::new(AtomicBool::new(false)),
         orb_layout: StdMutex::new(OrbWindowLayoutState::default()),
-        chat_history: RwLock::new(Vec::new()),
+        chat_history: RwLock::new(initial_history),
+        user_memories: shared_memories,
         takeover,
         host_bridge_url: RwLock::new(None),
         overlay_hide_gen,
@@ -608,6 +730,7 @@ pub fn run() {
             // Spawn loopback-only authenticated Rust Host Desktop Bridge
             let bridge_app_handle = app.handle().clone();
             let overlay_app_handle = app.handle().clone();
+            let memory_app_handle = app.handle().clone();
             let overlay_gen_cb = bridge_overlay_gen.clone();
             let bridge_ctx_clone = Arc::new(HostBridgeContext {
                 platform: bridge_platform,
@@ -620,6 +743,11 @@ pub fn run() {
                 })),
                 last_perceived_display_id: RwLock::new("main".into()),
                 som_marks: RwLock::new(host_bridge::SomMarkCache::default()),
+                user_memories: bridge_memories,
+                memory_file_path: bridge_memory_path,
+                on_memories_updated: Some(Arc::new(move || {
+                    let _ = memory_app_handle.emit("heymoss://memories-updated", ());
+                })),
             });
             tauri::async_runtime::spawn(async move {
                 if let Ok(url) = spawn_host_bridge(bridge_ctx_clone).await {
@@ -699,6 +827,12 @@ pub fn run() {
             resolve_tool_approval,
             get_audit_timeline,
             clear_audit_timeline,
+            get_chat_history,
+            clear_chat_history,
+            delete_chat_history_item,
+            list_user_memories,
+            upsert_user_memory,
+            delete_user_memory,
             commands_pip_skills::pip_start,
             commands_pip_skills::pip_navigate,
             commands_pip_skills::pip_set_takeover,
@@ -1177,6 +1311,9 @@ mod perception_tests {
             on_overlay_event: None,
             last_perceived_display_id: RwLock::new("main".into()),
             som_marks: RwLock::new(host_bridge::SomMarkCache::default()),
+            user_memories: Arc::new(RwLock::new(Vec::new())),
+            memory_file_path: None,
+            on_memories_updated: None,
         });
         let bridge_url = spawn_host_bridge(bridge_ctx)
             .await

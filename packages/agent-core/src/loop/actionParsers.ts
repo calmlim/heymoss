@@ -406,6 +406,35 @@ export function normalizeActionParams(
       const alias = p["keyName"] ?? p["shortcut"];
       if (typeof alias === "string" && alias.trim()) p["key"] = alias.trim();
     }
+  } else if (canonicalTool === "memory.save") {
+    if (typeof p["content"] !== "string" || !p["content"].trim()) {
+      const alias = p["memory"] ?? p["text"] ?? p["fact"] ?? p["value"] ?? p["note"];
+      if (typeof alias === "string" && alias.trim()) {
+        p["content"] = alias.trim();
+      }
+    }
+    if (typeof p["category"] !== "string" || !p["category"].trim()) {
+      const aliasCat = p["type"] ?? p["kind"];
+      if (typeof aliasCat === "string" && aliasCat.trim()) {
+        p["category"] = aliasCat.trim();
+      }
+    }
+    if (typeof p["memoryId"] !== "string" && typeof p["memory_id"] === "string") {
+      p["memoryId"] = p["memory_id"];
+    }
+  } else if (canonicalTool === "memory.delete") {
+    if (typeof p["memoryId"] !== "string") {
+      const aliasId = p["memory_id"] ?? p["id"];
+      if (typeof aliasId === "string" && aliasId.trim()) {
+        p["memoryId"] = aliasId.trim();
+      }
+    }
+    if (typeof p["query"] !== "string") {
+      const aliasQ = p["keyword"] ?? p["text"] ?? p["content"] ?? p["match"];
+      if (typeof aliasQ === "string" && aliasQ.trim()) {
+        p["query"] = aliasQ.trim();
+      }
+    }
   } else if (canonicalTool === "hud.present") {
     if (typeof p["content"] !== "string" || !p["content"].trim()) {
       const alias = p["text"] ?? p["message"] ?? p["markdown"] ?? p["body"];

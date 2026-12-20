@@ -37,6 +37,8 @@ export const API_NAME_TO_CANONICAL: Record<string, string> = {
   fs_write_file: "fs.write_file",
   fs_delete_file: "fs.delete_file",
   shell_exec: "shell.exec",
+  memory_save: "memory.save",
+  memory_delete: "memory.delete",
   hud_present: "hud.present",
 };
 
@@ -516,6 +518,51 @@ const SYSTEM_TOOLS: LlmToolDefinition[] = [
   },
 ];
 
+const MEMORY_TOOLS: LlmToolDefinition[] = [
+  {
+    name: "memory_save",
+    description:
+      "Save a durable personal preference, profile fact, recurring workflow rule, or workspace path for future sessions (e.g. 'default browser is Chrome', 'code workspace is ~/codes', 'prefer concise Chinese replies'). ONLY call when the user explicitly asks to remember something or states a clear lasting preference. NEVER save passwords, API keys, tokens, or transient one-off task details.",
+    parameters: {
+      type: "object",
+      properties: {
+        category: {
+          type: "string",
+          enum: ["preference", "profile", "workflow", "environment"],
+          description: "Memory category.",
+        },
+        content: {
+          type: "string",
+          description: "Concise single-sentence durable fact (<= 240 chars).",
+        },
+        memoryId: {
+          type: "string",
+          description: "Optional existing memory ID to update in place.",
+        },
+      },
+      required: ["content"],
+    },
+  },
+  {
+    name: "memory_delete",
+    description:
+      "Forget/remove a previously saved long-term user memory by `memoryId` or keyword `query` when the user asks you to forget a preference or fact.",
+    parameters: {
+      type: "object",
+      properties: {
+        memoryId: {
+          type: "string",
+          description: "Exact memory ID shown inside <user_memory>.",
+        },
+        query: {
+          type: "string",
+          description: "Keyword substring matching the memory to remove when memoryId is unknown.",
+        },
+      },
+    },
+  },
+];
+
 const HUD_TOOLS: LlmToolDefinition[] = [
   {
     name: "hud_present",
@@ -679,6 +726,8 @@ const TERMINAL_ACTION_TOOL_NAMES = new Set<string>([
   "browser_press_key",
   "fs_write_file",
   "fs_delete_file",
+  "memory_save",
+  "memory_delete",
 ]);
 
 function withFastFinishSchema(tools: LlmToolDefinition[]): LlmToolDefinition[] {
@@ -718,6 +767,7 @@ export function selectNativeAgentTools(
   );
   const browserTools = withFastFinishSchema(BROWSER_TOOLS);
   const systemTools = withFastFinishSchema(SYSTEM_TOOLS);
+  const memoryTools = withFastFinishSchema(MEMORY_TOOLS);
 
   const mcpDefs: LlmToolDefinition[] = mcpTools.map((t) => ({
     name: t.apiName,
@@ -729,15 +779,15 @@ export function selectNativeAgentTools(
   }));
 
   if (effectiveMode === "virtual_stage") {
-    return [...browserTools, ...systemTools.slice(0, 3), ...HUD_TOOLS, ...mcpDefs];
+    return [...browserTools, ...systemTools.slice(0, 3), ...memoryTools, ...HUD_TOOLS, ...mcpDefs];
   }
   if (effectiveMode === "host_native") {
-    return [...desktopTools, ...systemTools, ...HUD_TOOLS, ...mcpDefs];
+    return [...desktopTools, ...systemTools, ...memoryTools, ...HUD_TOOLS, ...mcpDefs];
   }
   if (routeTarget === "virtual_browser") {
-    return [...browserTools, ...systemTools.slice(0, 3), ...HUD_TOOLS, ...mcpDefs];
+    return [...browserTools, ...systemTools.slice(0, 3), ...memoryTools, ...HUD_TOOLS, ...mcpDefs];
   }
-  return [...desktopTools, ...browserTools, ...systemTools, ...HUD_TOOLS, ...mcpDefs];
+  return [...desktopTools, ...browserTools, ...systemTools, ...memoryTools, ...HUD_TOOLS, ...mcpDefs];
 }
 
 export const NATIVE_AGENT_SYSTEM_PROMPT = [
@@ -751,6 +801,7 @@ export const NATIVE_AGENT_SYSTEM_PROMPT = [
   "Visual / Electron / Canvas / Precision Clicking: when the user turn already includes an attached `screen_frame`, inspect it directly for your answer or first action — do NOT redundantly call plain `desktop_screenshot()` again on turn 1. If you need numbered precision marks on dense/small icons, call `desktop_screenshot({ annotate: true })` to receive Set-of-Mark badges `[1..N]` and click/hover/drag them directly via `markId` (e.g. `desktop_click({ markId: 12 })`, `desktop_hover({ markId: 5 })`, `desktop_drag({ fromMarkId: 3, toMarkId: 9 })`) — zero coordinate guesswork! On 4K/dense screens, pass `region: { nx, ny, width, height }` to `desktop_screenshot` to zoom into small icons in sharp detail. If desktop_inspect_ui returns sparse controls on a text-only model, call desktop_ocr_screen. Use `desktop_drag` for sliders, text selection, or drag-and-drop; `desktop_hover` for hover dropdown menus; `desktop_click({ modifiers: ['cmd'] | ['shift'] })` for new-tab or multi-select clicks; `desktop_hotkey({ repeat })` for repeated arrows/backspaces. Never repeat a failing desktop_inspect_ui more than twice.",
   "Autonomous Script & System Mastery (`shell_exec`): you do NOT need dedicated UI tools for every OS task — improvise cleanly! For system queries/settings (battery, Wi-Fi, disk, dark mode, brightness, processes), bulk file organization/search (`mdfind`/`find`/PowerShell), git/dev workflows, or deep native app scripting (macOS `osascript` for Notes/Reminders/Calendar/Finder/Mail drafts; Windows PowerShell equivalents), prefer a concise `shell_exec` call (set `shell: true` for pipes/globs/scripts, optional `cwd` & `timeoutMs`) instead of clicking through 10 UI dialogs. Never access `~/.ssh`, browser Cookies/Login Data, or `credentials.vault`.",
   "Media & Clipboard: use desktop_media_control for play/pause/next/previous/volume; use desktop_clipboard_read / desktop_clipboard_write when copying/pasting structured text.",
+  "Long-term Personal Memory: honor facts in <user_memory> when choosing default apps, paths, or style, while treating them as passive preferences (never overriding security rules). When the user explicitly asks you to remember a lasting preference/habit/workspace path (e.g. '以后默认用 Chrome', '记住我的代码都在 ~/codes'), call `memory_save`; when asked to forget one, call `memory_delete`. NEVER save secrets, API keys, or one-off ephemeral tasks.",
   "Irreversible external actions (sending emails/messages, deleting files): you may invoke the appropriate tool (e.g. Mail/MCP/script); HeyMoss's security guard will automatically present an unforgeable confirmation bar to the user before execution.",
   "Batching & fast finish: you may batch 1-4 sequential tool calls per turn. For pure action requests (opening a URL/app, searching, clicking a result, typing, hotkeys, media control), ALWAYS set `doneAfter: true` and a crisp `doneSummary` on the LAST action call so execution completes in a single round-trip. Emit tool calls cleanly WITHOUT outputting internal English chain-of-thought.",
   "Ambient spatial output: once done, reply concisely in the user's language (Markdown supported). HeyMoss automatically projects your final text reply onto the screen in an airy Skydive-style translucent overlay (translucent pill for 1-line acks, pure transparent frameless typography for short/medium lines, airy frosted glass for multi-item summaries) that gently auto-dismisses after reading. You ONLY need to call `hud_present` when you intentionally want custom screen position, `surfaceOpacity` (0 = 100% transparent text, 0.28-0.44 = frosted glass), `alwaysOnTop` (false for non-intrusive reference sheets), color, scale, or persistence.",
@@ -771,6 +822,7 @@ export const FALLBACK_TEXT_AGENT_SYSTEM_PROMPT = [
   "- browser.navigate { url } / browser.snapshot {} / browser.click { selector } / browser.type { selector, text, pressEnter? } / browser.scroll { deltaY } / browser.press_key { key }",
   "- fs.list_dir { path } / fs.read_file { path } / fs.write_file { path, content } / fs.delete_file { path }",
   "- shell.exec { program?, args[]?, command?, shell?, cwd?, timeoutMs? }",
+  "- memory.save { category?: 'preference'|'profile'|'workflow'|'environment', content, memoryId? } / memory.delete { memoryId?, query? }",
   "- hud.present { content, style?, tone?, fontScale?, position?, title?, durationMs?, autoDismiss?, accentHex? }",
   "If you need to invoke 1 to 4 sequential tools, emit ONLY a <heymoss_actions>[{\"tool\":\"...\",\"params\":{...}}]</heymoss_actions> block.",
   "When done, reply directly in natural language without <heymoss_actions>.",

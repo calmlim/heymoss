@@ -10,6 +10,7 @@ import {
   ChevronRightIcon,
   CommandIcon,
   CpuModelIcon,
+  HistoryClockIcon,
   MicIcon,
   MoonSleepIcon,
   PowerIcon,
@@ -189,6 +190,17 @@ export function OrbContextMenu({
       >
         <span>{msg.orb.dockCommand}</span>
         <CommandIcon size={13} />
+      </button>
+      <button
+        type="button"
+        className="ctx-item"
+        onClick={() => {
+          onClose();
+          void openSettingsTab("memory");
+        }}
+      >
+        <span>{msg.orb.ctxHistory}</span>
+        <HistoryClockIcon size={13} />
       </button>
       <button
         type="button"

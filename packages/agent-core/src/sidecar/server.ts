@@ -22,6 +22,7 @@ import {
   HeyMossSkillSchema,
   ModelProfileSchema,
   PipUserInputSchema,
+  UserMemoryItemSchema,
   UserTurnInputSchema,
   VoiceEngineConfigSchema,
   getProviderPreset,
@@ -69,6 +70,7 @@ const ChatRequestBodySchema = z.object({
       }),
     )
     .default([]),
+  userMemories: z.array(UserMemoryItemSchema).max(40).default([]),
 });
 
 function createLoopbackHostInvoker(
@@ -865,6 +867,7 @@ export async function startAuthenticatedSidecar(options: {
         apiKey,
         decisionPlaneApiKey,
         history,
+        userMemories,
         desktopContext,
         hostBridgeUrl,
       } = body;
@@ -1119,6 +1122,7 @@ export async function startAuthenticatedSidecar(options: {
           profile,
           apiKey,
           history,
+          userMemories,
           desktopContext,
           hostDesktopInvoker,
           routeTarget: routeDecision.target,

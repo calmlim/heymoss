@@ -21,7 +21,11 @@ describe("desktop i18n (11 locales + English default + RTL)", () => {
       const m = getMessages(code);
       expect(resolveLocale(code)).toBe(code);
       expect(m.nav.models.length).toBeGreaterThan(0);
+      expect(m.nav.memory.length).toBeGreaterThan(0);
+      expect(m.orb.ctxHistory.length).toBeGreaterThan(0);
       expect(m.orb.ctxSettings.length).toBeGreaterThan(0);
+      expect(m.memory.title.length).toBeGreaterThan(0);
+      expect(m.stage.openHistory.length).toBeGreaterThan(0);
       expect(m.pip.runningDesc.length).toBeGreaterThan(0);
       expect(m.voiceRuntime.recognizing.length).toBeGreaterThan(0);
       expect(m.stage.readAloud.length).toBeGreaterThan(0);

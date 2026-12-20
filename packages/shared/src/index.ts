@@ -360,6 +360,31 @@ export const SidecarAuthFrameSchema = z.object({
 });
 export type SidecarAuthFrame = z.infer<typeof SidecarAuthFrameSchema>;
 
+export const ChatHistoryEntrySchema = z.object({
+  id: z.string().min(1),
+  role: z.enum(["user", "assistant"]),
+  content: z.string(),
+  timestamp: z.number().nonnegative(),
+  inputChannel: z.enum(["text", "voice"]).optional(),
+});
+export type ChatHistoryEntry = z.infer<typeof ChatHistoryEntrySchema>;
+
+export const UserMemoryCategorySchema = z.enum([
+  "preference",
+  "profile",
+  "workflow",
+  "environment",
+]);
+export type UserMemoryCategory = z.infer<typeof UserMemoryCategorySchema>;
+
+export const UserMemoryItemSchema = z.object({
+  id: z.string().min(1),
+  category: UserMemoryCategorySchema.default("preference"),
+  content: z.string().min(1).max(240),
+  updatedAt: z.number().nonnegative(),
+});
+export type UserMemoryItem = z.infer<typeof UserMemoryItemSchema>;
+
 export const SidecarMessageSchema = z.discriminatedUnion("type", [
   SidecarAuthFrameSchema,
   z.object({

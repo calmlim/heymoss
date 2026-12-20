@@ -2,9 +2,11 @@ import type React from "react";
 import type {
   AppLanguage,
   AuditEntry,
+  ChatHistoryEntry,
   CostPreset,
   HeyMossConfig,
   HeyMossSkill,
+  UserMemoryItem,
 } from "@heymoss/shared";
 import type { OrbThemeMetadata } from "@heymoss/orb-engine";
 import type { SystemPermissionCheck } from "../../bridge";
@@ -19,6 +21,7 @@ export type SettingsTab =
   | "appearance"
   | "voice"
   | "automation"
+  | "memory"
   | "security";
 
 export const STT_LANGUAGE_OPTIONS: Array<[string, string]> =
@@ -66,6 +69,15 @@ export interface AutomationTabProps extends SettingsSharedProps {
   mcpArgs: string;
   setMcpArgs: React.Dispatch<React.SetStateAction<string>>;
   refreshAuditAndSkills: () => Promise<void>;
+}
+
+export interface MemoryTabProps {
+  locale: ResolvedLocale;
+  msg: UiMessages;
+  showToast: (text: string, durationMs?: number) => void;
+  chatHistory: ChatHistoryEntry[];
+  userMemories: UserMemoryItem[];
+  refreshHistoryAndMemories: () => Promise<void>;
 }
 
 export interface SecurityTabProps extends SettingsSharedProps {

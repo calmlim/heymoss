@@ -7,6 +7,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::config::HeyMossConfig;
+use crate::memory_store::{
+    delete_memory_item, save_user_memories_to_path, upsert_memory_item, UserMemoryItem,
+};
 use crate::platform::image_annotator::{
     annotate_som_jpeg, build_som_marks, NormalizedRegion, SomMarkItem,
 };
@@ -108,6 +111,12 @@ pub struct HostDesktopActionRequest {
     pub from_mark_id: Option<u32>,
     #[serde(default)]
     pub to_mark_id: Option<u32>,
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub memory_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -284,6 +293,9 @@ pub struct HostBridgeContext {
     pub on_overlay_event: Option<OverlayEmitter>,
     pub last_perceived_display_id: RwLock<String>,
     pub som_marks: RwLock<SomMarkCache>,
+    pub user_memories: Arc<RwLock<Vec<UserMemoryItem>>>,
+    pub memory_file_path: Option<std::path::PathBuf>,
+    pub on_memories_updated: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 fn lookup_som_mark(ctx: &HostBridgeContext, mark_id: u32) -> Option<SomMarkItem> {
@@ -1793,6 +1805,91 @@ pub fn execute_host_action(
                 Err(e) => format_platform_err(e),
             }
         }
+        "memory_save" => {
+            let content = req
+                .content
+                .as_deref()
+                .or(req.text.as_deref())
+                .unwrap_or("")
+                .trim();
+            if content.is_empty() {
+                return HostDesktopActionResponse::err_text(
+                    "invalid_params",
+                    "Missing memory content to save.",
+                );
+            }
+            let category = req.category.as_deref().unwrap_or("preference");
+            let saved = match ctx.user_memories.write() {
+                Ok(mut guard) => {
+                    match upsert_memory_item(&mut guard, req.memory_id.as_deref(), category, content)
+                    {
+                        Ok(item) => {
+                            if let Some(path) = ctx.memory_file_path.as_deref() {
+                                if let Err(err) = save_user_memories_to_path(path, &guard) {
+                                    return HostDesktopActionResponse::err_text("io_error", err);
+                                }
+                            }
+                            item
+                        }
+                        Err(err) => {
+                            return HostDesktopActionResponse::err_text("invalid_memory", err);
+                        }
+                    }
+                }
+                Err(err) => {
+                    return HostDesktopActionResponse::err_text(
+                        "lock_error",
+                        format!("Memory store lock poisoned: {err}"),
+                    );
+                }
+            };
+            if let Some(cb) = &ctx.on_memories_updated {
+                cb();
+            }
+            HostDesktopActionResponse::ok_text(format!(
+                "Saved user memory [{}] ({}): {}",
+                saved.id, saved.category, saved.content
+            ))
+        }
+        "memory_delete" => {
+            let target_id = req.memory_id.as_deref();
+            let query = req.query.as_deref().or(req.content.as_deref());
+            if target_id.map(str::trim).is_none_or(str::is_empty)
+                && query.map(str::trim).is_none_or(str::is_empty)
+            {
+                return HostDesktopActionResponse::err_text(
+                    "invalid_params",
+                    "Provide either memoryId or query to delete a user memory.",
+                );
+            }
+            let removed = match ctx.user_memories.write() {
+                Ok(mut guard) => {
+                    let count = delete_memory_item(&mut guard, target_id, query);
+                    if count > 0 {
+                        if let Some(path) = ctx.memory_file_path.as_deref() {
+                            if let Err(err) = save_user_memories_to_path(path, &guard) {
+                                return HostDesktopActionResponse::err_text("io_error", err);
+                            }
+                        }
+                    }
+                    count
+                }
+                Err(err) => {
+                    return HostDesktopActionResponse::err_text(
+                        "lock_error",
+                        format!("Memory store lock poisoned: {err}"),
+                    );
+                }
+            };
+            if removed > 0 {
+                if let Some(cb) = &ctx.on_memories_updated {
+                    cb();
+                }
+                HostDesktopActionResponse::ok_text(format!("Deleted {removed} user memory item(s)."))
+            } else {
+                HostDesktopActionResponse::ok_text("No matching user memory item found.")
+            }
+        }
         other => HostDesktopActionResponse::err_text(
             "unknown_action",
             format!("Unsupported host desktop action: {other}"),
@@ -1956,6 +2053,9 @@ mod tests {
             on_overlay_event: None,
             last_perceived_display_id: RwLock::new("main".into()),
             som_marks: RwLock::new(SomMarkCache::default()),
+            user_memories: Arc::new(RwLock::new(Vec::new())),
+            memory_file_path: None,
+            on_memories_updated: None,
         })
     }
 
@@ -2121,6 +2221,9 @@ mod tests {
             })),
             last_perceived_display_id: RwLock::new("main".into()),
             som_marks: RwLock::new(SomMarkCache::default()),
+            user_memories: Arc::new(RwLock::new(Vec::new())),
+            memory_file_path: None,
+            on_memories_updated: None,
         });
 
         let click_res = execute_host_action(
@@ -2263,6 +2366,9 @@ mod tests {
             })),
             last_perceived_display_id: RwLock::new("display:2".into()),
             som_marks: RwLock::new(SomMarkCache::default()),
+            user_memories: Arc::new(RwLock::new(Vec::new())),
+            memory_file_path: None,
+            on_memories_updated: None,
         });
 
         // Legal https URL succeeds
@@ -2410,5 +2516,70 @@ mod tests {
         assert!(drag_ok.ok);
         assert!(drag_ok.output.contains("0.150, 0.220"));
         assert!(drag_ok.output.contains("0.850, 0.780"));
+    }
+
+    #[test]
+    fn memory_save_and_delete_actions_persist_and_block_secrets() {
+        let tmp = std::env::temp_dir().join(format!("heymoss-bridge-mem-{}.json", now_unix_ms()));
+        let notified = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let notified_clone = notified.clone();
+
+        let ctx = Arc::new(HostBridgeContext {
+            platform: Arc::new(MockPlatform::new(ForegroundAppInfo {
+                app_id: "com.apple.Notes".into(),
+                app_name: "Notes".into(),
+                window_title: "Memo".into(),
+                is_heymoss_self: false,
+                pid: 910,
+            })),
+            kill_switch: Arc::new(KillSwitch::new()),
+            config: Arc::new(RwLock::new(HeyMossConfig::default())),
+            session_token: "d".repeat(64),
+            takeover: Arc::new(TakeoverGuard::new()),
+            on_overlay_event: None,
+            last_perceived_display_id: RwLock::new("main".into()),
+            som_marks: RwLock::new(SomMarkCache::default()),
+            user_memories: Arc::new(RwLock::new(Vec::new())),
+            memory_file_path: Some(tmp.clone()),
+            on_memories_updated: Some(Arc::new(move || {
+                notified_clone.fetch_add(1, AtomicOrdering::Relaxed);
+            })),
+        });
+
+        let saved = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "memory_save".into(),
+                category: Some("workflow".into()),
+                content: Some("默认用中文简洁回答".into()),
+                ..Default::default()
+            },
+        );
+        assert!(saved.ok, "memory_save failed: {}", saved.output);
+        assert_eq!(notified.load(AtomicOrdering::Relaxed), 1);
+
+        let secret_blocked = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "memory_save".into(),
+                category: Some("environment".into()),
+                content: Some("API key sk-test1234567890abcdef9999".into()),
+                ..Default::default()
+            },
+        );
+        assert!(!secret_blocked.ok);
+
+        let deleted = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "memory_delete".into(),
+                query: Some("中文".into()),
+                ..Default::default()
+            },
+        );
+        assert!(deleted.ok);
+        assert!(deleted.output.contains("Deleted 1"));
+        assert_eq!(notified.load(AtomicOrdering::Relaxed), 2);
+        let _ = std::fs::remove_file(&tmp);
     }
 }

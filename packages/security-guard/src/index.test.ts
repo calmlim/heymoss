@@ -333,4 +333,32 @@ describe("@heymoss/security-guard", () => {
       expect(blocked.requiresApproval).toBe(false);
     }
   });
+
+  it("blocks plaintext secrets in memory.save and treats memory.delete as normal mutating (not hardConfirm)", () => {
+    const guard = new ActionSecurityGuard();
+
+    const safeMem = guard.evaluate({
+      actionId: "mem-1",
+      toolName: "memory.save",
+      params: { category: "preference", content: "默认使用 Google Chrome 打开网页" },
+    });
+    expect(safeMem.riskLevel).toBe("mutating");
+    expect(safeMem.approvalRequest?.hardConfirm).toBe(false);
+
+    const secretMem = guard.evaluate({
+      actionId: "mem-2",
+      toolName: "memory.save",
+      params: { category: "environment", content: "API Key is sk-proj1234567890abcdef1234" },
+    });
+    expect(secretMem.riskLevel).toBe("forbidden");
+    expect(secretMem.requiresApproval).toBe(false);
+
+    const delMem = guard.evaluate({
+      actionId: "mem-3",
+      toolName: "memory.delete",
+      params: { query: "Chrome" },
+    });
+    expect(delMem.riskLevel).toBe("mutating");
+    expect(delMem.approvalRequest?.hardConfirm).toBe(false);
+  });
 });

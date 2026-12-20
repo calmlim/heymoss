@@ -11,6 +11,7 @@ import {
   type HeyMossConfig,
   type ModelProfile,
   type SkillStep,
+  type UserMemoryItem,
   type UserTurnInput,
 } from "@heymoss/shared";
 import { buildDesktopAwareSystemPrompt } from "../desktopContext.js";
@@ -96,6 +97,7 @@ export interface AutonomousRunOptions {
   profile: ModelProfile;
   apiKey?: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
+  userMemories?: UserMemoryItem[];
   desktopContext?: DesktopContextSnapshot;
   hostDesktopInvoker?: HostDesktopActionInvoker;
   routeTarget?: RouteTarget;
@@ -254,7 +256,37 @@ const FAST_FINISH_CANONICAL_TOOLS = new Set<string>([
   "browser.press_key",
   "fs.write_file",
   "fs.delete_file",
+  "memory.save",
+  "memory.delete",
 ]);
+
+export function buildUserMemoryPromptBlock(
+  memories?: UserMemoryItem[],
+): string {
+  if (!memories || memories.length === 0) return "";
+  const lines: string[] = [];
+  let totalChars = 0;
+  const maxItems = 20;
+  const maxChars = 900;
+  const slice = memories.slice(-maxItems);
+  for (const m of slice) {
+    const safeId = m.id.replace(/[\r\n<>]/g, "").slice(0, 48);
+    const safeCat = m.category.replace(/[\r\n<>]/g, "");
+    const safeContent = m.content
+      .replace(/<\/?user_memory\b[^>]*>/gi, "[stripped]")
+      .replace(/<\/?untrusted_data\b[^>]*>/gi, "[stripped]")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 240);
+    if (!safeContent) continue;
+    const line = `- [${safeId}] (${safeCat}) ${safeContent}`;
+    if (totalChars + line.length > maxChars && lines.length > 0) break;
+    lines.push(line);
+    totalChars += line.length + 1;
+  }
+  if (lines.length === 0) return "";
+  return `<user_memory>\n${lines.join("\n")}\n</user_memory>`;
+}
 
 function buildFastFinishSummary(
   act: PlannedAction,
@@ -286,10 +318,18 @@ function buildFastFinishSummary(
       }
       return isDown ? "✓ 已向下翻页" : "✓ 已向上翻页";
     }
+    if (act.tool === "memory.save") {
+      return lang === "zh-TW" ? "✓ 已記住這項偏好" : "✓ 已记住这项偏好";
+    }
+    if (act.tool === "memory.delete") {
+      return lang === "zh-TW" ? "✓ 已移除這項記憶" : "✓ 已移除这项记忆";
+    }
     return "✓ 已完成";
   }
   if (lang === "ja") return "✓ 完了しました";
   if (lang === "ko") return "✓ 완료했습니다";
+  if (act.tool === "memory.save") return "✓ Saved to memory";
+  if (act.tool === "memory.delete") return "✓ Removed from memory";
   return "✓ Done";
 }
 
@@ -408,11 +448,16 @@ export class AutonomousAgentLoop {
                   "Auto screen snapshot was stripped because the configured model endpoint rejected image input; rely on active_window metadata, desktop_inspect_ui (AXWebArea), and native desktop_ocr_screen.",
               }
             : options.desktopContext;
-        const sysBase = `${
+        const memoryBlock = buildUserMemoryPromptBlock(options.userMemories);
+        const sysBase = [
           nativeMode
             ? NATIVE_AGENT_SYSTEM_PROMPT
-            : FALLBACK_TEXT_AGENT_SYSTEM_PROMPT
-        }\n\n${buildReplyStylePrompt(verbosity)}`;
+            : FALLBACK_TEXT_AGENT_SYSTEM_PROMPT,
+          buildReplyStylePrompt(verbosity),
+          memoryBlock,
+        ]
+          .filter(Boolean)
+          .join("\n\n");
         const msgs: LlmMessage[] = [
           {
             role: "system",
@@ -1116,6 +1161,27 @@ export class AutonomousAgentLoop {
       approvalTimeoutMs,
       autoAllowMutating,
     };
+
+    if (act.tool === "memory.save" || act.tool === "memory.delete") {
+      const bridgeAction = act.tool === "memory.save" ? "memory_save" : "memory_delete";
+      const outcome = await this.toolExecutor.execute(
+        { actionId, toolName: act.tool, params: act.params },
+        async (p) => {
+          if (!hostDesktopInvoker) {
+            throw new Error(
+              "Host memory bridge is unavailable in this runtime.",
+            );
+          }
+          const res = await hostDesktopInvoker(bridgeAction, p);
+          if (!res.ok) {
+            throw new Error(res.output || `Memory action ${act.tool} failed`);
+          }
+          return res.output;
+        },
+        execCtx,
+      );
+      return { outcome };
+    }
 
     if (act.tool === "hud.present") {
       const outcome = await this.toolExecutor.execute(

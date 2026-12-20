@@ -5,12 +5,15 @@ import {
   createDefaultConfig,
   type AppLanguage,
   type AuditEntry,
+  type ChatHistoryEntry,
   type CostPreset,
   type HeyMossConfig,
   type HeyMossSkill,
+  type UserMemoryItem,
 } from "@heymoss/shared";
 import {
   BrandWispMark,
+  HistoryClockIcon,
   PuzzleSkillsIcon,
   RouterGridIcon,
   ShieldAuditIcon,
@@ -27,18 +30,23 @@ import { StreamingSpeechPlayer } from "../voice/voiceEngine";
 import { OnboardingWizard } from "./OnboardingWizard";
 import { AppearanceTab } from "./settings/AppearanceTab";
 import { AutomationTab } from "./settings/AutomationTab";
+import { MemoryTab } from "./settings/MemoryTab";
 import { ModelsTab } from "./settings/ModelsTab";
 import { SecurityTab } from "./settings/SecurityTab";
 import { VoiceTab } from "./settings/VoiceTab";
 import type { SettingsTab } from "./settings/types";
 import {
   getAuditTimeline,
+  getChatHistory,
   getRuntimeBootstrap,
   getSystemPermissions,
   isTauriRuntime,
   listConfiguredProviders,
   listSkills,
+  listUserMemories,
   listenConfigUpdated,
+  listenHistoryUpdated,
+  listenMemoriesUpdated,
   listenSettingsTab,
   loadAppConfig,
   openPermissionSettings,
@@ -63,6 +71,9 @@ function mapExternalSettingsTab(raw: string | null | undefined): SettingsTab {
     case "execution":
     case "mcp_skills":
       return "automation";
+    case "memory":
+    case "history":
+      return "memory";
     case "security":
       return "security";
     default:
@@ -102,6 +113,8 @@ export function SettingsWindow(): React.ReactElement {
   );
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [skills, setSkills] = useState<HeyMossSkill[]>([]);
+  const [chatHistory, setChatHistory] = useState<ChatHistoryEntry[]>([]);
+  const [userMemories, setUserMemories] = useState<UserMemoryItem[]>([]);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const previewPlayer = useMemo(() => new StreamingSpeechPlayer(), []);
 
@@ -175,6 +188,15 @@ export function SettingsWindow(): React.ReactElement {
     setSkills(savedSkills);
   }, []);
 
+  const refreshHistoryAndMemories = useCallback(async () => {
+    const [history, memories] = await Promise.all([
+      getChatHistory().catch(() => []),
+      listUserMemories().catch(() => []),
+    ]);
+    setChatHistory(history);
+    setUserMemories(memories);
+  }, []);
+
   const refreshPermissions = useCallback(
     async (announce = false) => {
       const [boot, perms] = await Promise.all([
@@ -212,6 +234,7 @@ export function SettingsWindow(): React.ReactElement {
     void listConfiguredProviders().then(setConfiguredKeys).catch(() => {});
     void refreshPermissions();
     void refreshAuditAndSkills().catch(() => {});
+    void refreshHistoryAndMemories().catch(() => {});
 
     const onWindowFocus = () => {
       void refreshPermissions();
@@ -227,11 +250,23 @@ export function SettingsWindow(): React.ReactElement {
         setTab(mapExternalSettingsTab(targetTab));
       }),
     );
+    const unlistenHistory = subscribeAsync(() =>
+      listenHistoryUpdated(() => {
+        void refreshHistoryAndMemories();
+      }),
+    );
+    const unlistenMemories = subscribeAsync(() =>
+      listenMemoriesUpdated(() => {
+        void refreshHistoryAndMemories();
+      }),
+    );
     window.addEventListener("focus", onWindowFocus);
     return () => {
       window.removeEventListener("focus", onWindowFocus);
       unlistenCfg();
       unlistenTab();
+      unlistenHistory();
+      unlistenMemories();
       if (bannerTimerRef.current !== null) {
         window.clearTimeout(bannerTimerRef.current);
       }
@@ -240,7 +275,7 @@ export function SettingsWindow(): React.ReactElement {
         void saveAppConfig(latestConfigRef.current);
       }
     };
-  }, [refreshAuditAndSkills, refreshPermissions]);
+  }, [refreshAuditAndSkills, refreshHistoryAndMemories, refreshPermissions]);
 
   useEffect(() => {
     if (tab === "security") {
@@ -249,7 +284,10 @@ export function SettingsWindow(): React.ReactElement {
     if (tab === "automation" || tab === "security") {
       void refreshAuditAndSkills().catch(() => {});
     }
-  }, [tab, refreshAuditAndSkills, refreshPermissions]);
+    if (tab === "memory") {
+      void refreshHistoryAndMemories().catch(() => {});
+    }
+  }, [tab, refreshAuditAndSkills, refreshHistoryAndMemories, refreshPermissions]);
 
   const isSystemKeychain =
     (config.secretStorageMode ?? "local_encrypted") === "system_keychain";
@@ -302,6 +340,11 @@ export function SettingsWindow(): React.ReactElement {
       id: "automation",
       label: msg.nav.automation,
       icon: <PuzzleSkillsIcon size={14} />,
+    },
+    {
+      id: "memory",
+      label: msg.nav.memory,
+      icon: <HistoryClockIcon size={14} />,
     },
     {
       id: "security",
@@ -511,6 +554,17 @@ export function SettingsWindow(): React.ReactElement {
             mcpArgs={mcpArgs}
             setMcpArgs={setMcpArgs}
             refreshAuditAndSkills={refreshAuditAndSkills}
+          />
+        )}
+
+        {tab === "memory" && (
+          <MemoryTab
+            locale={locale}
+            msg={msg}
+            showToast={showToast}
+            chatHistory={chatHistory}
+            userMemories={userMemories}
+            refreshHistoryAndMemories={refreshHistoryAndMemories}
           />
         )}
 

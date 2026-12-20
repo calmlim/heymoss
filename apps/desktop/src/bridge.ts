@@ -4,6 +4,7 @@ import {
   createDefaultConfig,
   type ActionOverlayEvent,
   type AuditEntry,
+  type ChatHistoryEntry,
   type ChatStreamEvent,
   type HeyMossConfig,
   type HeyMossSkill,
@@ -13,6 +14,8 @@ import {
   type PipUserInput,
   type PrunedDomSnapshot,
   type SteerAgentResponse,
+  type UserMemoryCategory,
+  type UserMemoryItem,
   type UserTurnInput,
 } from "@heymoss/shared";
 
@@ -85,6 +88,8 @@ export function isTauriRuntime(): boolean {
 
 let browserFallbackConfig: HeyMossConfig = createDefaultConfig();
 const browserFallbackSecrets = new Set<string>(["ollama"]);
+let browserFallbackHistory: ChatHistoryEntry[] = [];
+let browserFallbackMemories: UserMemoryItem[] = [];
 
 export async function loadAppConfig(): Promise<HeyMossConfig> {
   if (!isTauriRuntime()) return browserFallbackConfig;
@@ -614,10 +619,96 @@ export async function listenTargetApp(
 }
 
 export async function openSettingsTab(
-  tab: "models" | "appearance" | "voice" | "automation" | "security",
+  tab: "models" | "appearance" | "voice" | "automation" | "memory" | "security",
 ): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke("open_settings_tab", { tab });
+}
+
+export async function getChatHistory(): Promise<ChatHistoryEntry[]> {
+  if (!isTauriRuntime()) return [...browserFallbackHistory];
+  return invoke<ChatHistoryEntry[]>("get_chat_history");
+}
+
+export async function clearChatHistory(): Promise<void> {
+  browserFallbackHistory = [];
+  if (!isTauriRuntime()) return;
+  await invoke("clear_chat_history");
+}
+
+export async function deleteChatHistoryItem(id: string): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    const before = browserFallbackHistory.length;
+    browserFallbackHistory = browserFallbackHistory.filter((item) => item.id !== id);
+    return browserFallbackHistory.length !== before;
+  }
+  return invoke<boolean>("delete_chat_history_item", { id });
+}
+
+export async function listUserMemories(): Promise<UserMemoryItem[]> {
+  if (!isTauriRuntime()) return [...browserFallbackMemories];
+  return invoke<UserMemoryItem[]>("list_user_memories");
+}
+
+export async function upsertUserMemory(
+  category: UserMemoryCategory,
+  content: string,
+  id?: string,
+): Promise<UserMemoryItem> {
+  if (!isTauriRuntime()) {
+    const item: UserMemoryItem = {
+      id: id ?? `mem-preview-${Date.now()}`,
+      category,
+      content: content.trim().slice(0, 240),
+      updatedAt: Date.now(),
+    };
+    browserFallbackMemories = [
+      ...browserFallbackMemories.filter((m) => m.id !== item.id),
+      item,
+    ];
+    return item;
+  }
+  return invoke<UserMemoryItem>("upsert_user_memory", {
+    ...(id ? { id } : {}),
+    category,
+    content,
+  });
+}
+
+export async function deleteUserMemory(opts: {
+  id?: string;
+  query?: string;
+}): Promise<number> {
+  if (!isTauriRuntime()) {
+    const before = browserFallbackMemories.length;
+    if (opts.id) {
+      browserFallbackMemories = browserFallbackMemories.filter((m) => m.id !== opts.id);
+    } else if (opts.query) {
+      const q = opts.query.toLowerCase();
+      browserFallbackMemories = browserFallbackMemories.filter(
+        (m) => !m.content.toLowerCase().includes(q),
+      );
+    }
+    return before - browserFallbackMemories.length;
+  }
+  return invoke<number>("delete_user_memory", {
+    ...(opts.id ? { id: opts.id } : {}),
+    ...(opts.query ? { query: opts.query } : {}),
+  });
+}
+
+export async function listenHistoryUpdated(
+  cb: () => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen("heymoss://history-updated", () => cb());
+}
+
+export async function listenMemoriesUpdated(
+  cb: () => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen("heymoss://memories-updated", () => cb());
 }
 
 export async function listenSettingsTab(

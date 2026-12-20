@@ -87,6 +87,7 @@ export interface UiMessages {
     appearance: string;
     voice: string;
     automation: string;
+    memory: string;
     security: string;
     onboardingBtn: string;
   };
@@ -264,6 +265,30 @@ export interface UiMessages {
     readAloud: string;
     stopReading: string;
     scrollMoreHint: string;
+    openHistory: string;
+  };
+  memory: {
+    title: string;
+    memoriesSection: string;
+    memoriesSub: string;
+    addPlaceholder: string;
+    addBtn: string;
+    catPreference: string;
+    catProfile: string;
+    catWorkflow: string;
+    catEnvironment: string;
+    noMemories: string;
+    memorySavedToast: string;
+    memoryDeletedToast: string;
+    historySection: string;
+    searchPlaceholder: string;
+    clearHistory: string;
+    confirmClear: string;
+    noHistory: string;
+    historyClearedToast: string;
+    copiedToast: string;
+    roleUser: string;
+    roleAssistant: string;
   };
   mcp: {
     serverTitle: string;
@@ -341,6 +366,7 @@ export interface UiMessages {
     ctxSilentOff: string;
     ctxPrivacyOn: string;
     ctxPrivacyOff: string;
+    ctxHistory: string;
     ctxSettings: string;
     ctxQuit: string;
     ctxSwitchModel: string;

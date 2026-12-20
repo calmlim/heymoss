@@ -13,6 +13,7 @@ import {
   CloseIcon,
   CommandIcon,
   CopyIcon,
+  HistoryClockIcon,
   MicIcon,
   PinIcon,
   VolumeOffIcon,
@@ -1311,6 +1312,14 @@ export function AmbientStageWindow(): React.ReactElement {
                 title={msg.orb.copy}
               >
                 {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+              </button>
+              <button
+                type="button"
+                className="spatial-micro-btn"
+                onClick={() => void openSettingsTab("memory")}
+                title={msg.stage.openHistory}
+              >
+                <HistoryClockIcon size={12} />
               </button>
               <button
                 type="button"

@@ -107,6 +107,8 @@ const MUTATING_TOOLS = new Set([
   "desktop.type",
   "desktop.hotkey",
   "desktop.clipboard_write",
+  "memory.save",
+  "memory.delete",
 ]);
 
 const HARD_CONFIRM_TOOLS = new Set([
@@ -206,6 +208,22 @@ export class ActionSecurityGuard {
       }
     }
 
+    if (action.toolName === "memory.save") {
+      const content = String(action.params["content"] ?? "");
+      if (
+        /(?:\bsk-[a-zA-Z0-9_-]{16,}|\bgh[pousr]_[a-zA-Z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(
+          content,
+        )
+      ) {
+        return {
+          riskLevel: "forbidden",
+          requiresApproval: false,
+          blockedReason:
+            "Blocked memory.save: secrets, API keys, and private keys must never be stored in plaintext memory.",
+        };
+      }
+    }
+
     if (action.toolName === "desktop.open_url") {
       const targetUrl = String(action.params["url"] ?? "").trim();
       const validHttp =
@@ -248,14 +266,17 @@ export class ActionSecurityGuard {
       : "mutating";
 
     const isReadOnlyMcpQuery = READ_ONLY_MCP_PREFIX_PATTERN.test(action.toolName);
+    const isLocalMemoryOp =
+      action.toolName === "memory.save" || action.toolName === "memory.delete";
     const isHardConfirm =
-      HARD_CONFIRM_TOOLS.has(action.toolName) ||
-      (!isReadOnlyMcpQuery &&
-        HARD_CONFIRM_TOOL_NAME_PATTERN.test(action.toolName)) ||
-      (action.toolName === "shell.exec" &&
-        HARD_CONFIRM_SHELL_PATTERN.test(
-          reconstructShellCommand(action.params, rawParams, serializedAll),
-        ));
+      !isLocalMemoryOp &&
+      (HARD_CONFIRM_TOOLS.has(action.toolName) ||
+        (!isReadOnlyMcpQuery &&
+          HARD_CONFIRM_TOOL_NAME_PATTERN.test(action.toolName)) ||
+        (action.toolName === "shell.exec" &&
+          HARD_CONFIRM_SHELL_PATTERN.test(
+            reconstructShellCommand(action.params, rawParams, serializedAll),
+          )));
 
     return {
       riskLevel,

@@ -3,31 +3,37 @@ use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::commands_pip_skills::ensure_pip_stream_pump;
+use crate::memory_store::{
+    append_history_turn, history_file_path, save_chat_history_to_path, MAX_LLM_HISTORY_ITEMS,
+};
 use crate::perception::collect_desktop_context_and_optional_screen;
 use crate::security;
 use crate::security::secret_store::SecretStorageMode;
 use crate::window_layout::hide_ambient_stage_window;
 use crate::{AppRuntimeState, HistoryItem, UserTurnPayload};
 
-fn append_chat_history(state: &AppRuntimeState, user_text: &str, assistant_text: &str) {
-    let u = user_text.trim();
-    let a = assistant_text.trim();
-    if u.is_empty() || a.is_empty() {
-        return;
-    }
-    if let Ok(mut guard) = state.chat_history.write() {
-        guard.push(HistoryItem {
-            role: "user".into(),
-            content: u.chars().take(1500).collect(),
-        });
-        guard.push(HistoryItem {
-            role: "assistant".into(),
-            content: a.chars().take(1500).collect(),
-        });
-        if guard.len() > 10 {
-            let drop_count = guard.len() - 10;
-            guard.drain(..drop_count);
+fn append_chat_history(
+    app: &AppHandle,
+    state: &AppRuntimeState,
+    user_text: &str,
+    assistant_text: &str,
+    input_channel: &str,
+) {
+    let updated = if let Ok(mut guard) = state.chat_history.write() {
+        let added = append_history_turn(&mut guard, user_text, assistant_text, Some(input_channel));
+        if added {
+            if let Ok(path) = history_file_path() {
+                if let Err(err) = save_chat_history_to_path(&path, &guard) {
+                    tracing::warn!("Failed persisting chat history: {err}");
+                }
+            }
         }
+        added
+    } else {
+        false
+    };
+    if updated {
+        let _ = app.emit("heymoss://history-updated", ());
     }
 }
 
@@ -266,16 +272,31 @@ async fn submit_user_turn_inner(
         return Ok(());
     }
 
-    let effective_history = if history.is_empty() {
+    let effective_history: Vec<HistoryItem> = if history.is_empty() {
         state
             .chat_history
             .read()
-            .map(|g| g.clone())
+            .map(|g| {
+                let start = g.len().saturating_sub(MAX_LLM_HISTORY_ITEMS);
+                g[start..]
+                    .iter()
+                    .map(|e| HistoryItem {
+                        role: e.role.clone(),
+                        content: e.content.chars().take(1500).collect(),
+                    })
+                    .collect()
+            })
             .unwrap_or_default()
     } else {
         history
     };
+    let user_memories = state
+        .user_memories
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default();
     let user_text_snapshot = turn.text.clone();
+    let input_channel_snapshot = turn.input_channel.clone();
 
     state.takeover.reset();
     state.kill_switch.arm_for_acting();
@@ -353,6 +374,7 @@ async fn submit_user_turn_inner(
             "apiKey": api_key,
             "decisionPlaneApiKey": decision_plane_api_key,
             "history": effective_history,
+            "userMemories": user_memories,
             "desktopContext": desktop_context,
             "hostBridgeUrl": host_bridge_url,
             "skipFastShortcuts": skip_fast_shortcuts,
@@ -394,7 +416,13 @@ async fn submit_user_turn_inner(
         }
     }
 
-    append_chat_history(state, &user_text_snapshot, &assistant_acc);
+    append_chat_history(
+        app,
+        state,
+        &user_text_snapshot,
+        &assistant_acc,
+        &input_channel_snapshot,
+    );
     if state.active_turn_gen.load(Ordering::SeqCst) == my_turn_gen {
         state.kill_switch.disarm_when_idle();
         let _ = app.emit("heymoss://orb-state", "idle");
