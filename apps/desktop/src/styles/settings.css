@@ -423,6 +423,7 @@
   outline: none;
   appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
   cursor: pointer;
   min-width: 240px;
   transition: border-color 0.14s ease;
@@ -710,33 +711,20 @@
   color: var(--text-secondary);
 }
 
-/* Companion Form 4-Card Visual Selector */
-.theme-section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.theme-filter-pills {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
+/* Theme Gallery Filter Pills */
 .theme-filter-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 9px;
+  padding: 4px 10px;
   border-radius: 999px;
   border: 1px solid var(--border-hairline);
   background: rgba(16, 19, 26, 0.85);
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all 0.14s ease;
 }
@@ -755,49 +743,6 @@
 .theme-filter-count {
   font-size: 10px;
   opacity: 0.68;
-}
-
-.companion-form-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-}
-
-.companion-form-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 12px 8px 11px;
-  border-radius: 11px;
-  border: 1px solid var(--border-hairline);
-  background: #10131a;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.16s ease;
-}
-
-.companion-form-card:hover {
-  border-color: var(--border-focus);
-  background: #151923;
-  color: var(--text-primary);
-}
-
-.companion-form-card.selected {
-  border-color: var(--border-accent);
-  background: rgba(56, 189, 248, 0.07);
-  box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.16);
-  color: var(--text-primary);
-}
-
-.companion-card-name {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.companion-card-sub {
-  font-size: 10.5px;
-  color: var(--text-muted);
 }
 
 /* Execution Mode 3-Card Architectural Selector */
@@ -1303,9 +1248,15 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   flex: 1;
   min-width: 0;
+}
+
+.theme-quick-list::-webkit-scrollbar {
+  display: none;
 }
 
 .theme-quick-chip {
@@ -1318,6 +1269,8 @@
   background: rgba(14, 18, 26, 0.85);
   color: var(--text-secondary);
   font-size: 11.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all 0.14s ease;
 }
@@ -1345,10 +1298,10 @@
 .settings-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 300;
-  background: rgba(4, 7, 13, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  z-index: 10020;
+  background: rgba(4, 7, 13, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1465,7 +1418,12 @@
   padding: 10px 16px;
   border-bottom: 1px solid var(--border-hairline);
   overflow-x: auto;
+  scrollbar-width: none;
   flex-shrink: 0;
+}
+
+.theme-gallery-filters::-webkit-scrollbar {
+  display: none;
 }
 
 .theme-gallery-body {
@@ -1847,16 +1805,16 @@
 .settings-drawer-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 320;
-  background: rgba(4, 7, 13, 0.66);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  z-index: 10020;
+  background: rgba(4, 7, 13, 0.74);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   justify-content: flex-end;
 }
 
 .model-editor-drawer {
-  width: min(500px, 92vw);
+  width: min(520px, 92vw);
   height: 100%;
   background: #0d111a;
   border-left: 1px solid rgba(125, 211, 252, 0.22);
@@ -1893,7 +1851,7 @@
 
 .drawer-provider-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -1901,16 +1859,21 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 7px 10px;
   border-radius: 8px;
   border: 1px solid var(--border-hairline);
   background: #121722;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 11.5px;
   cursor: pointer;
   transition: all 0.14s ease;
   text-align: left;
+}
+
+.drawer-provider-pill .region-tag {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .drawer-provider-pill:hover {

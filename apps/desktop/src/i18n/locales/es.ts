@@ -76,6 +76,8 @@ export const ES_ES: UiMessages = {
     profileDeletedToast: (name: string) => `Modelo eliminado: ${name}`,
     profileNameRequired: "Introduce un nombre personalizado",
     modelIdRequired: "Introduce un Model ID",
+    invalidBaseUrl: "La Base URL debe comenzar por http:// o https://",
+    keyPendingSave: "Nueva clave introducida (se cifrará al guardar)",
     emptySavedList: "Aún no hay modelos guardados. Pulsa Añadir modelo para crear uno.",
   },
   execution: {

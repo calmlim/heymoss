@@ -76,6 +76,8 @@ export const ZH_CN: UiMessages = {
     profileDeletedToast: (name: string) => `已删除模型：${name}`,
     profileNameRequired: "请填写自定义名称",
     modelIdRequired: "请填写 Model ID",
+    invalidBaseUrl: "Base URL 需为合法的 http:// 或 https:// 地址",
+    keyPendingSave: "已填入新密钥，点击保存后加密入库",
     emptySavedList: "还没有保存任何大模型，点击右上角「新增模型」开始配置。",
   },
   execution: {

@@ -76,6 +76,8 @@ export const AR_SA: UiMessages = {
     profileDeletedToast: (name: string) => `تم حذف النموذج: ${name}`,
     profileNameRequired: "يرجى إدخال اسم مخصص",
     modelIdRequired: "يرجى إدخال معرف النموذج (Model ID)",
+    invalidBaseUrl: "يجب أن يبدأ Base URL بـ http:// أو https://",
+    keyPendingSave: "تم إدخال مفتاح جديد (سيتم تشفيره عند الحفظ)",
     emptySavedList: "لا توجد نماذج محفوظة بعد. انقر على إضافة نموذج للبدء.",
   },
   execution: {

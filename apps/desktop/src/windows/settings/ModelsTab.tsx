@@ -55,6 +55,17 @@ interface ProfileEditorDraft {
   activateOnSave: boolean;
 }
 
+function isValidOptionalHttpUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function hasStoredKeyForSaved(
   profile: Pick<SavedModelProfile, "providerId" | "secretKey">,
   configuredKeys: string[],
@@ -128,6 +139,7 @@ export function ModelsTab({
     setTestResult(null);
     setModelListResult(null);
     setModelFilter("");
+    setConfirmDeleteId(null);
   };
 
   const openCreateDrawer = () => {
@@ -356,6 +368,11 @@ export function ModelsTab({
 
   const handleDraftFetchModels = async () => {
     if (!drawer) return;
+    if (!isValidOptionalHttpUrl(drawer.baseUrl)) {
+      setFormError(msg.models.invalidBaseUrl);
+      return;
+    }
+    setFormError("");
     setFetchingModels(true);
     setModelFilter("");
     try {
@@ -381,6 +398,10 @@ export function ModelsTab({
     if (!drawer) return;
     if (!drawer.model.trim()) {
       setFormError(msg.models.modelIdRequired);
+      return;
+    }
+    if (!isValidOptionalHttpUrl(drawer.baseUrl)) {
+      setFormError(msg.models.invalidBaseUrl);
       return;
     }
     setTesting(true);
@@ -416,6 +437,10 @@ export function ModelsTab({
     }
     if (!cleanModel) {
       setFormError(msg.models.modelIdRequired);
+      return;
+    }
+    if (!isValidOptionalHttpUrl(drawer.baseUrl)) {
+      setFormError(msg.models.invalidBaseUrl);
       return;
     }
 
@@ -958,11 +983,13 @@ export function ModelsTab({
                   className="obs-input mono"
                   value={drawer.baseUrl}
                   placeholder={activeDrawerPreset.defaultBaseUrl}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    setFormError("");
+                    const val = e.target.value;
                     setDrawer((prev) =>
-                      prev ? { ...prev, baseUrl: e.target.value } : prev,
-                    )
-                  }
+                      prev ? { ...prev, baseUrl: val } : prev,
+                    );
+                  }}
                 />
               </div>
 
@@ -1024,18 +1051,28 @@ export function ModelsTab({
                     )}
                   </div>
                   <span
-                    className={`keychain-status ${drawerHasExistingStoredKey ? "" : "muted"}`}
+                    className={`keychain-status ${
+                      drawer.apiKeyDraft.trim() || drawerHasExistingStoredKey
+                        ? ""
+                        : "muted"
+                    }`}
                   >
                     <span
-                      className={`status-dot ${drawerHasExistingStoredKey ? "" : "amber"}`}
+                      className={`status-dot ${
+                        drawer.apiKeyDraft.trim() || drawerHasExistingStoredKey
+                          ? ""
+                          : "amber"
+                      }`}
                     />
-                    {drawer.clearStoredKey
-                      ? msg.models.keyWillBeCleared
-                      : drawerHasExistingStoredKey
-                        ? activeVaultSavedLabel
-                        : drawer.providerId === "custom_openai"
-                          ? msg.models.notConfiguredCustom
-                          : msg.models.notConfigured}
+                    {drawer.apiKeyDraft.trim()
+                      ? msg.models.keyPendingSave
+                      : drawer.clearStoredKey
+                        ? msg.models.keyWillBeCleared
+                        : drawerHasExistingStoredKey
+                          ? activeVaultSavedLabel
+                          : drawer.providerId === "custom_openai"
+                            ? msg.models.notConfiguredCustom
+                            : msg.models.notConfigured}
                   </span>
                 </div>
               ) : (

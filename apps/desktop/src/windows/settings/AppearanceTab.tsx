@@ -28,7 +28,6 @@ const DEFAULT_FEATURED_THEME_IDS = [
   "prism-siri",
   "arc-reactor",
   "jade-lotus",
-  "drift-jelly",
 ];
 
 function matchesThemeFilter(
@@ -179,11 +178,11 @@ export function AppearanceTab({
     for (const id of recentIds) pushUnique(id);
     for (const id of DEFAULT_FEATURED_THEME_IDS) pushUnique(id);
     for (const t of themes) {
-      if (orderedIds.length >= 6) break;
+      if (orderedIds.length >= 5) break;
       pushUnique(t.id);
     }
     return orderedIds
-      .slice(0, 6)
+      .slice(0, 5)
       .map((id) => byId.get(id))
       .filter((t): t is OrbThemeMetadata => Boolean(t));
   }, [themes, config.orbThemeId, recentIds]);

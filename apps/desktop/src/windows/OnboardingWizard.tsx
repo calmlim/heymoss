@@ -104,16 +104,15 @@ export function OnboardingWizard({
   const handleFetchModels = async () => {
     setFetchingModels(true);
     try {
-      if (activePreset.id !== "ollama" && apiKey.trim()) {
-        await saveProviderSecret(activePreset.id, apiKey.trim());
-        setApiKey("");
-      }
       const profile = draft.modelRouting.defaultProfile;
-      const res = await fetchProviderModels({
-        ...profile,
-        model: profile.model.trim() || activePreset.defaultFastModel,
-        baseUrl: profile.baseUrl?.trim() || undefined,
-      });
+      const res = await fetchProviderModels(
+        {
+          ...profile,
+          model: profile.model.trim() || activePreset.defaultFastModel,
+          baseUrl: profile.baseUrl?.trim() || undefined,
+        },
+        activePreset.id === "ollama" ? undefined : apiKey,
+      );
       setFetchedModels(res);
     } catch (err) {
       setFetchedModels({
@@ -131,17 +130,16 @@ export function OnboardingWizard({
     setTesting(true);
     setTestRes(null);
     try {
-      if (activePreset.id !== "ollama" && apiKey.trim()) {
-        await saveProviderSecret(activePreset.id, apiKey.trim());
-        setApiKey("");
-      }
       const profile = draft.modelRouting.defaultProfile;
       const cleanProfile = {
         ...profile,
         model: profile.model.trim(),
         baseUrl: profile.baseUrl?.trim() || undefined,
       };
-      const res = await testProviderConnection(cleanProfile);
+      const res = await testProviderConnection(
+        cleanProfile,
+        activePreset.id === "ollama" ? undefined : apiKey,
+      );
       setTestRes(res);
     } catch (err) {
       setTestRes({

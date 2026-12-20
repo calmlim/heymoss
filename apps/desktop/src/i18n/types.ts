@@ -157,6 +157,8 @@ export interface UiMessages {
     profileDeletedToast: (name: string) => string;
     profileNameRequired: string;
     modelIdRequired: string;
+    invalidBaseUrl: string;
+    keyPendingSave: string;
     emptySavedList: string;
   };
   execution: {

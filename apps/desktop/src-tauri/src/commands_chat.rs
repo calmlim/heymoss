@@ -289,7 +289,24 @@ async fn submit_user_turn_inner(
         api_key.clone()
     } else if secret_mode == SecretStorageMode::LocalEncrypted {
         let platform_clone = state.platform.clone();
+        let saved_gemini_slots: Vec<Option<String>> = cfg
+            .model_routing
+            .saved_profiles
+            .iter()
+            .filter(|p| p.provider_id == "gemini")
+            .map(|p| p.secret_key.clone())
+            .collect();
         tokio::task::spawn_blocking(move || {
+            for slot in saved_gemini_slots {
+                if let Ok(Some(found)) = security::secret_store::load_api_key_for_profile(
+                    &*platform_clone,
+                    secret_mode,
+                    "gemini",
+                    slot.as_deref(),
+                ) {
+                    return Ok(Some(found));
+                }
+            }
             security::secret_store::load_api_key(&*platform_clone, secret_mode, "gemini")
         })
         .await

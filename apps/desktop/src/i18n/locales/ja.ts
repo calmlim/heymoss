@@ -76,6 +76,8 @@ export const JA_JP: UiMessages = {
     profileDeletedToast: (name: string) => `モデルを削除しました：${name}`,
     profileNameRequired: "カスタム名を入力してください",
     modelIdRequired: "Model ID を入力してください",
+    invalidBaseUrl: "Base URL は http:// または https:// で始まる有効な URL である必要があります",
+    keyPendingSave: "新しいキーを入力しました（保存時に暗号化されます）",
     emptySavedList: "保存されたモデルがありません。右上の「モデルを追加」から作成してください。",
   },
   execution: {

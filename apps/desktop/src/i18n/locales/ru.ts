@@ -76,6 +76,8 @@ export const RU_RU: UiMessages = {
     profileDeletedToast: (name: string) => `Модель удалена: ${name}`,
     profileNameRequired: "Укажите название профиля",
     modelIdRequired: "Укажите Model ID",
+    invalidBaseUrl: "Base URL должен начинаться с http:// или https://",
+    keyPendingSave: "Введён новый ключ (будет зашифрован при сохранении)",
     emptySavedList: "Нет сохранённых моделей. Нажмите «Добавить модель», чтобы создать профиль.",
   },
   execution: {

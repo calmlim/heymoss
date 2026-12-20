@@ -76,6 +76,8 @@ export const KO_KR: UiMessages = {
     profileDeletedToast: (name: string) => `모델 삭제됨: ${name}`,
     profileNameRequired: "사용자 지정 이름을 입력하세요",
     modelIdRequired: "Model ID를 입력하세요",
+    invalidBaseUrl: "Base URL은 http:// 또는 https://로 시작하는 올바른 주소여야 합니다",
+    keyPendingSave: "새 키가 입력되었습니다 (저장 시 암호화됨)",
     emptySavedList: "저장된 모델이 없습니다. '모델 추가'를 눌러 시작하세요.",
   },
   execution: {
