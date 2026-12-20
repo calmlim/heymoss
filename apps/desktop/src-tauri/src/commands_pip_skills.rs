@@ -262,6 +262,12 @@ pub(crate) async fn replay_skill(
         state.sidecar.session_token().to_string(),
         state.pip_stream_active.clone(),
     );
+    let host_bridge_url = state.host_bridge_url.read().ok().and_then(|g| g.clone());
+    let auto_allow = state
+        .config
+        .read()
+        .map(|c| c.action_approval_policy == "auto_allow")
+        .unwrap_or(false);
     let res = state
         .http
         .post(format!("{}/v1/skills/replay", endpoint.base_url()))
@@ -269,7 +275,11 @@ pub(crate) async fn replay_skill(
             "Authorization",
             format!("Bearer {}", state.sidecar.session_token()),
         )
-        .json(&serde_json::json!({ "id": id }))
+        .json(&serde_json::json!({
+            "id": id,
+            "hostBridgeUrl": host_bridge_url,
+            "autoAllowMutating": auto_allow,
+        }))
         .send()
         .await
         .map_err(|e| format!("Failed replaying skill: {e}"))?;

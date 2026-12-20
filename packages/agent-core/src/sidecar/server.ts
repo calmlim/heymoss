@@ -148,6 +148,8 @@ const PipTakeoverBodySchema = z.object({
 
 const SkillIdBodySchema = z.object({
   id: z.string().min(1),
+  hostBridgeUrl: z.string().nullish(),
+  autoAllowMutating: z.boolean().optional(),
 });
 
 const SteerBodySchema = z.object({
@@ -531,6 +533,11 @@ export async function startAuthenticatedSidecar(options: {
     if (req.method === "POST" && url === "/v1/skills/replay") {
       try {
         const parsed = SkillIdBodySchema.parse(await readJsonBody(req));
+        const replayDesktopInvoker = createLoopbackHostInvoker(
+          parsed.hostBridgeUrl,
+          options.sessionToken,
+        );
+        const autoAllow = Boolean(parsed.autoAllowMutating);
         const report = await skillCache.replay(parsed.id, {
           navigate: async (u) => {
             if (browserPip.getState() === "closed") {
@@ -542,8 +549,30 @@ export async function startAuthenticatedSidecar(options: {
           clickSelector: (sel) => browserPip.clickSelector(sel),
           typeSelector: (sel, txt, enter) =>
             browserPip.typeSelector(sel, txt, enter),
+          runDesktopAction: replayDesktopInvoker
+            ? async (action, params) => {
+                const r = await toolExecutor.execute(
+                  {
+                    actionId: `skill-desk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                    toolName: `desktop.${action}`,
+                    params,
+                  },
+                  async (p) => {
+                    const out = await replayDesktopInvoker(action, p);
+                    if (!out.ok) {
+                      throw new Error(out.output || `desktop.${action} failed`);
+                    }
+                    return out.output;
+                  },
+                  { autoAllowMutating: autoAllow },
+                );
+                return { ok: r.ok, output: r.output };
+              }
+            : undefined,
           runBuiltinTool: (name, params) =>
-            toolExecutor.runBuiltinTool(name, params),
+            toolExecutor.runBuiltinTool(name, params, {
+              autoAllowMutating: autoAllow,
+            }),
         });
         auditTimeline.record({
           toolName: `skill.replay.${parsed.id}`,
@@ -956,18 +985,6 @@ export async function startAuthenticatedSidecar(options: {
         const matchedSkill = skillCache.match(turn.text);
         if (matchedSkill) {
           const startedMs = performance.now();
-          res.writeHead(200, {
-            "Content-Type": "text/event-stream; charset=utf-8",
-            "Cache-Control": "no-cache",
-            Connection: "keep-alive",
-          });
-          writeSseEvent(res, {
-            type: "tier0_hit",
-            turnId: turn.turnId,
-            ruleId: `skill.${matchedSkill.id}`,
-            actionLabel: `技能缓存直放：${matchedSkill.name}`,
-            latencyMs: Math.max(1, Math.round(performance.now() - startedMs)),
-          });
           const replayReport = await skillCache.replay(matchedSkill.id, {
             navigate: async (u) => {
               if (browserPip.getState() === "closed") {
@@ -979,6 +996,30 @@ export async function startAuthenticatedSidecar(options: {
             clickSelector: (sel) => browserPip.clickSelector(sel),
             typeSelector: (sel, txt, enter) =>
               browserPip.typeSelector(sel, txt, enter),
+            runDesktopAction: hostDesktopInvoker
+              ? async (action, params) => {
+                  const r = await toolExecutor.execute(
+                    {
+                      actionId: `skill-${turn.turnId}-${Date.now()}`,
+                      toolName: `desktop.${action}`,
+                      params,
+                    },
+                    async (p) => {
+                      const out = await hostDesktopInvoker(action, p);
+                      if (!out.ok) {
+                        throw new Error(out.output || `desktop.${action} failed`);
+                      }
+                      return out.output;
+                    },
+                    {
+                      turnId: turn.turnId,
+                      autoAllowMutating:
+                        config.actionApprovalPolicy === "auto_allow",
+                    },
+                  );
+                  return { ok: r.ok, output: r.output };
+                }
+              : undefined,
             runBuiltinTool: async (toolName, params) => {
               const r = await toolExecutor.runBuiltinTool(toolName, params, {
                 turnId: turn.turnId,
@@ -987,22 +1028,49 @@ export async function startAuthenticatedSidecar(options: {
               return { ok: r.ok, output: r.output };
             },
           });
-          const replayText = replayReport.ok
-            ? `已完成技能缓存回放「${matchedSkill.name}」（共 ${replayReport.stepsExecuted} 步，消耗 ${replayReport.tokensSpent} Token）。`
-            : `技能缓存「${matchedSkill.name}」回放未完全成功：${replayReport.logs.slice(-2).join("；")}`;
-          writeSseEvent(res, {
-            type: "stage_present",
-            turnId: turn.turnId,
-            presentation: inferDefaultStagePresentation(replayText, turn.text),
-          });
-          writeSseEvent(res, {
-            type: "delta",
-            turnId: turn.turnId,
-            text: replayText,
-          });
-          writeSseEvent(res, { type: "done", turnId: turn.turnId });
-          res.end();
-          return;
+
+          // If an auto-distilled skill fails during replay (e.g. app moved or transient error),
+          // evict it and fall through seamlessly to AutonomousAgentLoop so the LLM can recover.
+          if (!replayReport.ok && matchedSkill.source === "auto") {
+            skillCache.delete(matchedSkill.id);
+          } else {
+            res.writeHead(200, {
+              "Content-Type": "text/event-stream; charset=utf-8",
+              "Cache-Control": "no-cache",
+              Connection: "keep-alive",
+            });
+            writeSseEvent(res, {
+              type: "tier0_hit",
+              turnId: turn.turnId,
+              ruleId: `skill.${matchedSkill.id}`,
+              actionLabel: `技能缓存直放：${matchedSkill.name}`,
+              latencyMs: Math.max(1, Math.round(performance.now() - startedMs)),
+            });
+            const cleanedLastOut = replayReport.lastOutput
+              ?.replace(/<\/?untrusted_data\b[^>]*>/gi, "")
+              .trim();
+            const hasRichShellOutput =
+              Boolean(cleanedLastOut) &&
+              matchedSkill.steps.some((s) => s.kind === "builtin_tool");
+            const replayText = replayReport.ok
+              ? hasRichShellOutput && cleanedLastOut
+                ? `⚡ 技能直放「${matchedSkill.name}」（0 Token）：\n${cleanedLastOut.slice(0, 600)}`
+                : `✓ 已完成技能直放「${matchedSkill.name}」（${replayReport.stepsExecuted} 步，0 Token）`
+              : `技能缓存「${matchedSkill.name}」回放未完全成功：${replayReport.logs.slice(-2).join("；")}`;
+            writeSseEvent(res, {
+              type: "stage_present",
+              turnId: turn.turnId,
+              presentation: inferDefaultStagePresentation(replayText, turn.text),
+            });
+            writeSseEvent(res, {
+              type: "delta",
+              turnId: turn.turnId,
+              text: replayText,
+            });
+            writeSseEvent(res, { type: "done", turnId: turn.turnId });
+            res.end();
+            return;
+          }
         }
       }
 
@@ -1130,6 +1198,17 @@ export async function startAuthenticatedSidecar(options: {
           signal: controller.signal,
           emit: (evt) => writeSseEvent(res, evt),
         });
+        if (
+          runSummary.completed &&
+          !skipFastShortcuts &&
+          turn.attachments.length === 0 &&
+          runSummary.recordedSkillSteps.length > 0
+        ) {
+          skillCache.recordFromCompletedTurn(
+            turn.text,
+            runSummary.recordedSkillSteps,
+          );
+        }
         writeSseEvent(res, {
           type: "done",
           turnId: turn.turnId,

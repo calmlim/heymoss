@@ -15,6 +15,10 @@ export interface SkillStepRunner {
     text: string,
     pressEnter: boolean,
   ): Promise<boolean>;
+  runDesktopAction?: (
+    action: string,
+    params: Record<string, unknown>,
+  ) => Promise<{ ok: boolean; output: string }>;
   runBuiltinTool(
     toolName: string,
     params: Record<string, unknown>,
@@ -32,6 +36,28 @@ export interface SkillReplayReport {
   healedSteps: number;
   tokensSpent: number;
   logs: string[];
+  lastOutput?: string;
+}
+
+const MAX_AUTO_SKILLS = 30;
+const EPHEMERAL_CONTEXT_CUE =
+  /(?:刚才|上面|这里|那里|这个|那个|当前页面|屏幕里|点一下|帮我写|总结一下|分析一下|翻译|解释|this button|right here|above|that one|summarize|explain)/i;
+
+function normalizeTriggerForMatch(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:请|帮我|麻烦你?|给我|能不能|可以|please\s+|can you\s+|could you\s+)/i, "")
+    .replace(/(?:一下|吧|呀|呢|哦|啊|吗|please)$/i, "")
+    .replace(/[\s,，。！？!?、.:：;；"'`~·]+/g, " ")
+    .trim();
+}
+
+function stepContainsSecret(step: SkillStep): boolean {
+  const serialized = JSON.stringify(step);
+  return /(?:\bsk-[a-zA-Z0-9_-]{16,}|\bgh[pousr]_[a-zA-Z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(
+    serialized,
+  );
 }
 
 /**
@@ -41,6 +67,7 @@ export interface SkillReplayReport {
  */
 export class SkillCacheEngine {
   private readonly skills = new Map<string, HeyMossSkill>();
+  private readonly singleStepSeen = new Set<string>();
 
   constructor(private readonly storagePath?: string) {
     this.loadFromDisk();
@@ -52,7 +79,13 @@ export class SkillCacheEngine {
     );
   }
 
+  private shouldPersistToDisk(): boolean {
+    if (this.storagePath) return true;
+    return !process.env["VITEST"];
+  }
+
   private loadFromDisk(): void {
+    if (!this.shouldPersistToDisk()) return;
     const file = this.resolvePath();
     if (!fs.existsSync(file)) return;
     try {
@@ -71,6 +104,7 @@ export class SkillCacheEngine {
   }
 
   private persistToDisk(): void {
+    if (!this.shouldPersistToDisk()) return;
     const file = this.resolvePath();
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(
@@ -104,17 +138,146 @@ export class SkillCacheEngine {
   }
 
   match(userText: string): HeyMossSkill | null {
-    const normalized = userText.trim().toLowerCase();
-    if (!normalized) return null;
+    const rawLower = userText.trim().toLowerCase();
+    const normInput = normalizeTriggerForMatch(userText);
+    if (!rawLower) return null;
+
+    let bestManual: { skill: HeyMossSkill; len: number } | null = null;
     for (const skill of this.skills.values()) {
       for (const phrase of skill.triggerPhrases) {
-        const p = phrase.trim().toLowerCase();
-        if (p.length >= 2 && normalized.includes(p)) {
-          return skill;
+        const pLower = phrase.trim().toLowerCase();
+        const pNorm = normalizeTriggerForMatch(phrase);
+        if (pLower.length < 2) continue;
+
+        if (skill.source === "auto") {
+          // Auto-learned skills require strict normalized match so they never hijack
+          // unrelated future commands with a short substring overlap.
+          if (pNorm.length >= 4 && (normInput === pNorm || rawLower === pLower)) {
+            return skill;
+          }
+        } else if (rawLower.includes(pLower) || (pNorm.length >= 2 && normInput.includes(pNorm))) {
+          if (!bestManual || pLower.length > bestManual.len) {
+            bestManual = { skill, len: pLower.length };
+          }
         }
       }
     }
-    return null;
+    return bestManual?.skill ?? null;
+  }
+
+  /**
+   * Automatically distills a completed deterministic desktop/shell/browser workflow into
+   * a reusable 0-token skill cache entry. Skips ephemeral context-bound commands,
+   * destructive tools, and any step containing secret material.
+   */
+  recordFromCompletedTurn(
+    userText: string,
+    steps: SkillStep[],
+  ): HeyMossSkill | null {
+    const trimmed = userText.trim();
+    const normTrigger = normalizeTriggerForMatch(trimmed);
+    if (
+      normTrigger.length < 4 ||
+      normTrigger.length > 48 ||
+      EPHEMERAL_CONTEXT_CUE.test(trimmed) ||
+      steps.length === 0 ||
+      steps.length > 6
+    ) {
+      return null;
+    }
+
+    const safeSteps: SkillStep[] = [];
+    for (const step of steps) {
+      if (stepContainsSecret(step)) return null;
+      if (step.kind === "builtin_tool") {
+        if (
+          step.toolName !== "shell.exec" &&
+          step.toolName !== "fs.list_dir" &&
+          step.toolName !== "fs.read_file"
+        ) {
+          return null;
+        }
+      }
+      safeSteps.push(step);
+    }
+
+    // Multi-step deterministic workflows (>=2 steps) distill immediately on first success;
+    // single-step actions promote after the user repeats the same intent twice so one-off
+    // ad-hoc searches never pollute the skill cache.
+    const alreadyExists = Array.from(this.skills.values()).some(
+      (existing) =>
+        existing.source === "auto" &&
+        existing.triggerPhrases.some(
+          (p) => normalizeTriggerForMatch(p) === normTrigger,
+        ),
+    );
+    if (safeSteps.length < 2 && !alreadyExists) {
+      if (!this.singleStepSeen.has(normTrigger)) {
+        this.singleStepSeen.add(normTrigger);
+        if (this.singleStepSeen.size > 120) {
+          const oldestKey = this.singleStepSeen.values().next().value;
+          if (oldestKey) this.singleStepSeen.delete(oldestKey);
+        }
+        return null;
+      }
+      this.singleStepSeen.delete(normTrigger);
+    }
+
+    const now = Date.now();
+    // Update existing auto skill if same normalized phrase already recorded
+    for (const existing of this.skills.values()) {
+      if (
+        existing.source === "auto" &&
+        existing.triggerPhrases.some(
+          (p) => normalizeTriggerForMatch(p) === normTrigger,
+        )
+      ) {
+        const updated: HeyMossSkill = {
+          ...existing,
+          steps: safeSteps,
+          updatedAt: now,
+        };
+        this.skills.set(updated.id, updated);
+        this.persistToDisk();
+        return updated;
+      }
+    }
+
+    const stepSummary = safeSteps
+      .map((s) =>
+        s.kind === "desktop_action"
+          ? `desktop.${s.action}`
+          : s.kind === "builtin_tool"
+            ? s.toolName
+            : s.kind,
+      )
+      .join(" → ");
+    const skill: HeyMossSkill = HeyMossSkillSchema.parse({
+      id: `auto-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      name: trimmed.slice(0, 32),
+      triggerPhrases: Array.from(new Set([trimmed, normTrigger])).filter(
+        (s) => s.length >= 4,
+      ),
+      description: `Auto-cached workflow: ${stepSummary}`.slice(0, 140),
+      steps: safeSteps,
+      source: "auto",
+      createdAt: now,
+      updatedAt: now,
+      replayCount: 0,
+    });
+    this.skills.set(skill.id, skill);
+
+    // Cap auto-learned skills without evicting user-created manual skills
+    const autoSkills = Array.from(this.skills.values())
+      .filter((s) => s.source === "auto")
+      .sort((a, b) => a.updatedAt - b.updatedAt);
+    while (autoSkills.length > MAX_AUTO_SKILLS) {
+      const oldest = autoSkills.shift();
+      if (oldest) this.skills.delete(oldest.id);
+    }
+
+    this.persistToDisk();
+    return skill;
   }
 
   async replay(
@@ -138,6 +301,7 @@ export class SkillCacheEngine {
     let stepsExecuted = 0;
     let healedSteps = 0;
     let mutatedSkill = false;
+    let lastOutput: string | undefined;
     const updatedSteps: SkillStep[] = [...skill.steps];
 
     for (let i = 0; i < updatedSteps.length; i++) {
@@ -212,6 +376,37 @@ export class SkillCacheEngine {
         }
         logs.push(`Step ${i + 1}: typed text into input`);
         stepsExecuted += 1;
+      } else if (step.kind === "desktop_action") {
+        if (!runner.runDesktopAction) {
+          logs.push(
+            `Step ${i + 1}: desktop.${step.action} skipped (host desktop bridge unavailable)`,
+          );
+          return {
+            skillId,
+            ok: false,
+            stepsExecuted,
+            healedSteps,
+            tokensSpent: 0,
+            logs,
+          };
+        }
+        const res = await runner.runDesktopAction(step.action, step.params);
+        if (!res.ok) {
+          logs.push(
+            `Step ${i + 1}: desktop.${step.action} blocked/failed: ${res.output}`,
+          );
+          return {
+            skillId,
+            ok: false,
+            stepsExecuted,
+            healedSteps,
+            tokensSpent: 0,
+            logs,
+          };
+        }
+        if (res.output.trim()) lastOutput = res.output;
+        logs.push(`Step ${i + 1}: desktop.${step.action} ok`);
+        stepsExecuted += 1;
       } else if (step.kind === "builtin_tool") {
         const res = await runner.runBuiltinTool(step.toolName, step.params);
         if (!res.ok) {
@@ -225,6 +420,7 @@ export class SkillCacheEngine {
             logs,
           };
         }
+        if (res.output.trim()) lastOutput = res.output;
         logs.push(`Step ${i + 1}: tool ${step.toolName} ok`);
         stepsExecuted += 1;
       }
@@ -246,6 +442,7 @@ export class SkillCacheEngine {
       healedSteps,
       tokensSpent: 0,
       logs,
+      ...(lastOutput ? { lastOutput } : {}),
     };
   }
 }

@@ -85,6 +85,20 @@ export const SkillStepSchema = z.discriminatedUnion("kind", [
     pressEnter: z.boolean().default(false),
   }),
   z.object({
+    kind: z.literal("desktop_action"),
+    action: z.enum([
+      "open_url",
+      "launch_app",
+      "focus_app",
+      "hotkey",
+      "scroll",
+      "media_control",
+      "window_manage",
+      "wait",
+    ]),
+    params: z.record(z.string(), z.unknown()).default({}),
+  }),
+  z.object({
     kind: z.literal("builtin_tool"),
     toolName: z.string().min(1),
     params: z.record(z.string(), z.unknown()).default({}),
@@ -98,6 +112,7 @@ export const HeyMossSkillSchema = z.object({
   triggerPhrases: z.array(z.string().min(1)).min(1),
   description: z.string(),
   steps: z.array(SkillStepSchema).min(1),
+  source: z.enum(["manual", "auto"]).default("manual"),
   createdAt: z.number().nonnegative(),
   updatedAt: z.number().nonnegative(),
   replayCount: z.number().int().nonnegative().default(0),
