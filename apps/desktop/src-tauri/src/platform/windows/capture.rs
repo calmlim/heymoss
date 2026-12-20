@@ -67,6 +67,65 @@ impl ScreenPerceptionProvider for WindowsPlatform {
         "main".into()
     }
 
+    fn resolve_target_window_center(
+        &self,
+        target: Option<&ExternalWindowRef>,
+    ) -> Option<DisplayNormalizedCoord> {
+        let phys_displays: Vec<DisplayBoundsInfo> = win32_list_display_geoms()
+            .into_iter()
+            .map(|g| g.to_physical_bounds_for_matching())
+            .collect();
+        if phys_displays.is_empty() {
+            return None;
+        }
+        let mut hwnd = std::ptr::null_mut();
+        if let Some(t) = target {
+            let mut state = FocusSearchState {
+                target_pid: t.pid,
+                target_name_lower: t.app_name.trim().to_lowercase(),
+                found: std::ptr::null_mut(),
+            };
+            unsafe {
+                native_win32::EnumWindows(
+                    find_focus_hwnd_cb,
+                    (&mut state as *mut FocusSearchState) as native_win32::Lparam,
+                );
+            }
+            hwnd = state.found;
+        }
+        if hwnd.is_null() {
+            hwnd = unsafe { native_win32::GetForegroundWindow() };
+        }
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut rect = native_win32::Rect::default();
+        if unsafe { native_win32::GetWindowRect(hwnd, &mut rect as *mut native_win32::Rect) } == 0 {
+            return None;
+        }
+        let rw = f64::from(rect.right - rect.left);
+        let rh = f64::from(rect.bottom - rect.top);
+        if rw < 40.0 || rh < 40.0 {
+            return None;
+        }
+        let disp = select_display_for_rect(
+            &phys_displays,
+            f64::from(rect.left),
+            f64::from(rect.top),
+            rw,
+            rh,
+        )?;
+        let cx = f64::from(rect.left) + rw * 0.5;
+        let cy = f64::from(rect.top) + (rh * 0.56).min((rh - 28.0).max(20.0));
+        let nx = ((cx - disp.origin_x) / disp.width.max(1.0)).clamp(0.05, 0.95);
+        let ny = ((cy - disp.origin_y) / disp.height.max(1.0)).clamp(0.08, 0.94);
+        Some(DisplayNormalizedCoord {
+            display_id: disp.display_id,
+            nx,
+            ny,
+        })
+    }
+
     fn capture_active_screen(&self, max_dimension_px: u32) -> PlatformResult<CapturedScreenFrame> {
         self.capture_display_screen(max_dimension_px, None)
     }

@@ -240,6 +240,8 @@ const FAST_FINISH_CANONICAL_TOOLS = new Set<string>([
   "desktop.launch_app",
   "desktop.focus_app",
   "desktop.click",
+  "desktop.hover",
+  "desktop.drag",
   "desktop.type",
   "desktop.hotkey",
   "desktop.scroll",

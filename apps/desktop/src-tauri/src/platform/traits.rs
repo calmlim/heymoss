@@ -214,6 +214,47 @@ pub fn compute_smooth_scroll_steps(delta_x: i32, delta_y: i32, scale: i32) -> Ve
     out
 }
 
+/// Computes eased waypoints and per-step delay (ms) for a smooth mouse drag from `start` to `end`.
+/// Guarantees the final waypoint lands on the exact `end` coordinate and keeps step cadence natural
+/// so sliders, text selection, and drag-and-drop targets track reliably across OS compositors.
+pub fn compute_smooth_drag_path(
+    start: (f64, f64),
+    end: (f64, f64),
+    duration_ms: u64,
+) -> (Vec<(f64, f64)>, u64) {
+    let clamped_ms = duration_ms.clamp(120, 2000);
+    let dist = (end.0 - start.0).hypot(end.1 - start.1);
+    let steps = if dist < 8.0 {
+        3usize
+    } else {
+        ((clamped_ms / 16) as usize).clamp(8, 48)
+    };
+    let step_ms = (clamped_ms / (steps as u64)).clamp(8, 35);
+    let mut out = Vec::with_capacity(steps);
+    for i in 1..=steps {
+        let t = (i as f64) / (steps as f64);
+        // Smoothstep ease-in-out
+        let ease = t * t * (3.0 - 2.0 * t);
+        let x = start.0 + (end.0 - start.0) * ease;
+        let y = start.1 + (end.1 - start.1) * ease;
+        out.push(if i == steps { end } else { (x, y) });
+    }
+    (out, step_ms)
+}
+
+/// Returns true when `text` is better entered via transient clipboard paste (`Cmd/Ctrl+V`)
+/// rather than per-character synthetic Unicode key events — eliminates Chinese/CJK IME drop
+/// issues and speeds up multi-sentence input by ~10x while keeping short ASCII keystrokes direct.
+pub fn should_prefer_clipboard_paste(text: &str) -> bool {
+    if text.is_empty() {
+        return false;
+    }
+    if text.chars().count() > 16 {
+        return true;
+    }
+    !text.is_ascii()
+}
+
 /// Validates and normalizes an external web URL for `ApplicationLauncher::open_url`.
 /// Strictly permits only `http://` and `https://` to prevent protocol / shell injection.
 pub fn validate_http_url(raw: &str) -> PlatformResult<String> {
@@ -423,6 +464,25 @@ pub enum MouseButton {
     Middle,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TypeTextMode {
+    #[default]
+    Auto,
+    Keystroke,
+    Paste,
+}
+
+impl TypeTextMode {
+    pub fn from_opt_str(raw: Option<&str>) -> Self {
+        match raw.map(str::trim).unwrap_or("").to_lowercase().as_str() {
+            "keystroke" | "keys" | "raw" => Self::Keystroke,
+            "paste" | "clipboard" => Self::Paste,
+            _ => Self::Auto,
+        }
+    }
+}
+
 pub trait FocusTracker: Send + Sync {
     /// Returns the last active external application window (excluding HeyMoss itself).
     fn get_last_external_target(&self) -> PlatformResult<ExternalWindowRef>;
@@ -490,8 +550,67 @@ pub trait InputController: Send + Sync {
         button: MouseButton,
         count: u8,
     ) -> PlatformResult<()>;
+
+    /// Clicks at `coord` while holding optional keyboard modifiers (`cmd`, `ctrl`, `shift`, `alt`).
+    fn click_with_modifiers(
+        &self,
+        coord: &DisplayNormalizedCoord,
+        button: MouseButton,
+        count: u8,
+        modifiers: &[String],
+    ) -> PlatformResult<()> {
+        let _ = modifiers;
+        self.click(coord, button, count)
+    }
+
+    /// Smoothly moves the pointer to `coord` without clicking (triggers hover menus / tooltips).
+    fn hover(&self, coord: &DisplayNormalizedCoord) -> PlatformResult<()> {
+        coord.validate()
+    }
+
+    /// Smoothly drags with `button` held from `from` to `to` over `duration_ms` (with optional modifiers).
+    fn drag(
+        &self,
+        from: &DisplayNormalizedCoord,
+        to: &DisplayNormalizedCoord,
+        _button: MouseButton,
+        _modifiers: &[String],
+        _duration_ms: u64,
+    ) -> PlatformResult<()> {
+        from.validate()?;
+        to.validate()
+    }
+
     fn type_text(&self, text: &str) -> PlatformResult<()>;
+
+    /// Types `text` honoring `mode` (`Auto` prefers transient clipboard paste for CJK / long text).
+    fn type_text_with_mode(&self, text: &str, mode: TypeTextMode) -> PlatformResult<()> {
+        let _ = mode;
+        self.type_text(text)
+    }
+
     fn press_hotkey(&self, modifiers: &[String], key: &str) -> PlatformResult<()>;
+
+    /// Presses a hotkey `repeat` times (clamped 1..=20), checking the kill switch before every press.
+    fn press_hotkey_repeat(
+        &self,
+        modifiers: &[String],
+        key: &str,
+        repeat: u8,
+    ) -> PlatformResult<()> {
+        let times = repeat.clamp(1, 20);
+        for idx in 0..times {
+            if crate::security::kill_switch::is_input_injection_locked() {
+                return Err(PlatformError::KillSwitchEngaged);
+            }
+            self.press_hotkey(modifiers, key)?;
+            if idx + 1 < times {
+                std::thread::sleep(std::time::Duration::from_millis(36));
+            }
+        }
+        Ok(())
+    }
+
     fn scroll(
         &self,
         coord: Option<&DisplayNormalizedCoord>,

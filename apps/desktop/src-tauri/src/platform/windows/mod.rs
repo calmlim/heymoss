@@ -757,6 +757,43 @@ fn glide_cursor_windows(platform: &WindowsPlatform, target: (f64, f64)) -> Platf
 }
 
 #[cfg(target_os = "windows")]
+impl WindowsPlatform {
+    fn resolve_coord_phys(coord: &DisplayNormalizedCoord) -> PlatformResult<(f64, f64)> {
+        coord.validate()?;
+        let disp = win32_resolve_display_geom(&coord.display_id);
+        coord.to_logical_pixels(
+            f64::from(disp.phys_x),
+            f64::from(disp.phys_y),
+            f64::from(disp.phys_w),
+            f64::from(disp.phys_h),
+        )
+    }
+
+    fn paste_text_preserving_clipboard(&self, text: &str) -> PlatformResult<()> {
+        if crate::security::kill_switch::is_input_injection_locked() {
+            return Err(PlatformError::KillSwitchEngaged);
+        }
+        let previous = self.read_clipboard().ok();
+        self.write_clipboard(text)?;
+        thread::sleep(Duration::from_millis(30));
+        if crate::security::kill_switch::is_input_injection_locked() {
+            if let Some(prev) = previous {
+                let _ = self.write_clipboard(&prev);
+            }
+            return Err(PlatformError::KillSwitchEngaged);
+        }
+        let paste_res = self.press_hotkey(&["ctrl".into()], "v");
+        thread::sleep(Duration::from_millis(130));
+        if let Some(prev) = previous {
+            if self.read_clipboard().ok().as_deref() == Some(text) {
+                let _ = self.write_clipboard(&prev);
+            }
+        }
+        paste_res
+    }
+}
+
+#[cfg(target_os = "windows")]
 impl InputController for WindowsPlatform {
     fn click(
         &self,
@@ -764,15 +801,18 @@ impl InputController for WindowsPlatform {
         button: MouseButton,
         count: u8,
     ) -> PlatformResult<()> {
+        self.click_with_modifiers(coord, button, count, &[])
+    }
+
+    fn click_with_modifiers(
+        &self,
+        coord: &DisplayNormalizedCoord,
+        button: MouseButton,
+        count: u8,
+        modifiers: &[String],
+    ) -> PlatformResult<()> {
         use native_win32::*;
-        coord.validate()?;
-        let disp = win32_resolve_display_geom(&coord.display_id);
-        let (x, y) = coord.to_logical_pixels(
-            f64::from(disp.phys_x),
-            f64::from(disp.phys_y),
-            f64::from(disp.phys_w),
-            f64::from(disp.phys_h),
-        )?;
+        let (x, y) = Self::resolve_coord_phys(coord)?;
 
         glide_cursor_windows(self, (x, y))?;
         thread::sleep(Duration::from_millis(14));
@@ -785,8 +825,70 @@ impl InputController for WindowsPlatform {
             MouseButton::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
             MouseButton::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
         };
+        let mod_vks: Vec<u16> = modifiers
+            .iter()
+            .filter_map(|m| win32_modifier_vk(m))
+            .collect();
+
+        if !mod_vks.is_empty() {
+            let down_mods: Vec<Input> = mod_vks
+                .iter()
+                .map(|&vk| Input {
+                    r#type: INPUT_KEYBOARD,
+                    u: InputUnion {
+                        ki: KeybdInput {
+                            w_vk: vk,
+                            w_scan: 0,
+                            dw_flags: 0,
+                            time: 0,
+                            dw_extra_info: 0,
+                        },
+                    },
+                })
+                .collect();
+            unsafe {
+                SendInput(
+                    down_mods.len() as u32,
+                    down_mods.as_ptr(),
+                    size_of::<Input>() as i32,
+                );
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        let release_mods = || {
+            if !mod_vks.is_empty() {
+                let up_mods: Vec<Input> = mod_vks
+                    .iter()
+                    .rev()
+                    .map(|&vk| Input {
+                        r#type: INPUT_KEYBOARD,
+                        u: InputUnion {
+                            ki: KeybdInput {
+                                w_vk: vk,
+                                w_scan: 0,
+                                dw_flags: KEYEVENTF_KEYUP,
+                                time: 0,
+                                dw_extra_info: 0,
+                            },
+                        },
+                    })
+                    .collect();
+                unsafe {
+                    SendInput(
+                        up_mods.len() as u32,
+                        up_mods.as_ptr(),
+                        size_of::<Input>() as i32,
+                    );
+                }
+            }
+        };
 
         for _ in 0..count.clamp(1, 3) {
+            if crate::security::kill_switch::is_input_injection_locked() {
+                release_mods();
+                return Err(PlatformError::KillSwitchEngaged);
+            }
             let inputs = [
                 Input {
                     r#type: INPUT_MOUSE,
@@ -824,14 +926,181 @@ impl InputController for WindowsPlatform {
             }
             thread::sleep(Duration::from_millis(24));
         }
+        release_mods();
         Ok(())
+    }
+
+    fn hover(&self, coord: &DisplayNormalizedCoord) -> PlatformResult<()> {
+        let (x, y) = Self::resolve_coord_phys(coord)?;
+        glide_cursor_windows(self, (x, y))?;
+        thread::sleep(Duration::from_millis(40));
+        Ok(())
+    }
+
+    fn drag(
+        &self,
+        from: &DisplayNormalizedCoord,
+        to: &DisplayNormalizedCoord,
+        button: MouseButton,
+        modifiers: &[String],
+        duration_ms: u64,
+    ) -> PlatformResult<()> {
+        use native_win32::*;
+        let start = Self::resolve_coord_phys(from)?;
+        let end = Self::resolve_coord_phys(to)?;
+
+        glide_cursor_windows(self, start)?;
+        thread::sleep(Duration::from_millis(24));
+        if crate::security::kill_switch::is_input_injection_locked() {
+            return Err(PlatformError::KillSwitchEngaged);
+        }
+
+        let (down_flag, up_flag) = match button {
+            MouseButton::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+            MouseButton::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+            MouseButton::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+        };
+        let mod_vks: Vec<u16> = modifiers
+            .iter()
+            .filter_map(|m| win32_modifier_vk(m))
+            .collect();
+
+        let mut start_inputs: Vec<Input> = mod_vks
+            .iter()
+            .map(|&vk| Input {
+                r#type: INPUT_KEYBOARD,
+                u: InputUnion {
+                    ki: KeybdInput {
+                        w_vk: vk,
+                        w_scan: 0,
+                        dw_flags: 0,
+                        time: 0,
+                        dw_extra_info: 0,
+                    },
+                },
+            })
+            .collect();
+        start_inputs.push(Input {
+            r#type: INPUT_MOUSE,
+            u: InputUnion {
+                mi: MouseInput {
+                    dx: 0,
+                    dy: 0,
+                    mouse_data: 0,
+                    dw_flags: down_flag,
+                    time: 0,
+                    dw_extra_info: 0,
+                },
+            },
+        });
+        unsafe {
+            SendInput(
+                start_inputs.len() as u32,
+                start_inputs.as_ptr(),
+                size_of::<Input>() as i32,
+            );
+        }
+        thread::sleep(Duration::from_millis(28));
+
+        let release_all = || {
+            let mut end_inputs = vec![Input {
+                r#type: INPUT_MOUSE,
+                u: InputUnion {
+                    mi: MouseInput {
+                        dx: 0,
+                        dy: 0,
+                        mouse_data: 0,
+                        dw_flags: up_flag,
+                        time: 0,
+                        dw_extra_info: 0,
+                    },
+                },
+            }];
+            for &vk in mod_vks.iter().rev() {
+                end_inputs.push(Input {
+                    r#type: INPUT_KEYBOARD,
+                    u: InputUnion {
+                        ki: KeybdInput {
+                            w_vk: vk,
+                            w_scan: 0,
+                            dw_flags: KEYEVENTF_KEYUP,
+                            time: 0,
+                            dw_extra_info: 0,
+                        },
+                    },
+                });
+            }
+            unsafe {
+                SendInput(
+                    end_inputs.len() as u32,
+                    end_inputs.as_ptr(),
+                    size_of::<Input>() as i32,
+                );
+            }
+        };
+
+        let (waypoints, step_ms) =
+            crate::platform::traits::compute_smooth_drag_path(start, end, duration_ms);
+        let mut prev_waypoint = start;
+        let mut last_posted = start;
+        for (idx, (wx, wy)) in waypoints.iter().copied().enumerate() {
+            if crate::security::kill_switch::is_input_injection_locked() {
+                release_all();
+                return Err(PlatformError::KillSwitchEngaged);
+            }
+            if idx > 0 {
+                if let Ok(actual) = self.get_cursor_position() {
+                    if crate::platform::traits::is_cursor_glide_hijacked(
+                        actual,
+                        prev_waypoint,
+                        last_posted,
+                    ) {
+                        release_all();
+                        return Err(PlatformError::UserTakeoverDetected);
+                    }
+                }
+            }
+            unsafe {
+                SetCursorPos(wx.round() as i32, wy.round() as i32);
+            }
+            prev_waypoint = last_posted;
+            last_posted = (wx, wy);
+            thread::sleep(Duration::from_millis(step_ms));
+        }
+        thread::sleep(Duration::from_millis(24));
+        release_all();
+        Ok(())
+    }
+
+    fn type_text_with_mode(
+        &self,
+        text: &str,
+        mode: crate::platform::traits::TypeTextMode,
+    ) -> PlatformResult<()> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let use_paste = match mode {
+            crate::platform::traits::TypeTextMode::Paste => true,
+            crate::platform::traits::TypeTextMode::Keystroke => false,
+            crate::platform::traits::TypeTextMode::Auto => {
+                crate::platform::traits::should_prefer_clipboard_paste(text)
+            }
+        };
+        if use_paste && self.paste_text_preserving_clipboard(text).is_ok() {
+            return Ok(());
+        }
+        self.type_text(text)
     }
 
     fn type_text(&self, text: &str) -> PlatformResult<()> {
         use native_win32::*;
-        let mut inputs: Vec<Input> = Vec::new();
         let mut chars = text.chars().peekable();
         while let Some(ch) = chars.next() {
+            if crate::security::kill_switch::is_input_injection_locked() {
+                return Err(PlatformError::KillSwitchEngaged);
+            }
+            let mut inputs: Vec<Input> = Vec::new();
             if ch == '\r' || ch == '\n' {
                 if ch == '\r' && chars.peek() == Some(&'\n') {
                     let _ = chars.next();
@@ -850,9 +1119,7 @@ impl InputController for WindowsPlatform {
                         },
                     });
                 }
-                continue;
-            }
-            if ch == '\t' {
+            } else if ch == '\t' {
                 for flags in [0u32, KEYEVENTF_KEYUP] {
                     inputs.push(Input {
                         r#type: INPUT_KEYBOARD,
@@ -867,43 +1134,44 @@ impl InputController for WindowsPlatform {
                         },
                     });
                 }
-                continue;
-            }
-            let mut buf = [0u16; 2];
-            for unit in ch.encode_utf16(&mut buf).iter().copied() {
-                inputs.push(Input {
-                    r#type: INPUT_KEYBOARD,
-                    u: InputUnion {
-                        ki: KeybdInput {
-                            w_vk: 0,
-                            w_scan: unit,
-                            dw_flags: KEYEVENTF_UNICODE,
-                            time: 0,
-                            dw_extra_info: 0,
+            } else {
+                let mut buf = [0u16; 2];
+                for unit in ch.encode_utf16(&mut buf).iter().copied() {
+                    inputs.push(Input {
+                        r#type: INPUT_KEYBOARD,
+                        u: InputUnion {
+                            ki: KeybdInput {
+                                w_vk: 0,
+                                w_scan: unit,
+                                dw_flags: KEYEVENTF_UNICODE,
+                                time: 0,
+                                dw_extra_info: 0,
+                            },
                         },
-                    },
-                });
-                inputs.push(Input {
-                    r#type: INPUT_KEYBOARD,
-                    u: InputUnion {
-                        ki: KeybdInput {
-                            w_vk: 0,
-                            w_scan: unit,
-                            dw_flags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
-                            time: 0,
-                            dw_extra_info: 0,
+                    });
+                    inputs.push(Input {
+                        r#type: INPUT_KEYBOARD,
+                        u: InputUnion {
+                            ki: KeybdInput {
+                                w_vk: 0,
+                                w_scan: unit,
+                                dw_flags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                                time: 0,
+                                dw_extra_info: 0,
+                            },
                         },
-                    },
-                });
+                    });
+                }
             }
-        }
-        if !inputs.is_empty() {
-            unsafe {
-                SendInput(
-                    inputs.len() as u32,
-                    inputs.as_ptr(),
-                    size_of::<Input>() as i32,
-                );
+            if !inputs.is_empty() {
+                unsafe {
+                    SendInput(
+                        inputs.len() as u32,
+                        inputs.as_ptr(),
+                        size_of::<Input>() as i32,
+                    );
+                }
+                thread::sleep(Duration::from_millis(4));
             }
         }
         Ok(())

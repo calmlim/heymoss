@@ -8,7 +8,7 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::config::HeyMossConfig;
 use crate::platform::traits::{
     validate_http_url, DesktopPlatform, DisplayNormalizedCoord, ExternalWindowRef, MediaAction,
-    MouseButton, PlatformError,
+    MouseButton, PlatformError, TypeTextMode,
 };
 use crate::security::kill_switch::KillSwitch;
 
@@ -31,9 +31,21 @@ pub struct HostDesktopActionRequest {
     #[serde(default)]
     pub ny: Option<f64>,
     #[serde(default)]
+    pub from_nx: Option<f64>,
+    #[serde(default)]
+    pub from_ny: Option<f64>,
+    #[serde(default)]
+    pub to_nx: Option<f64>,
+    #[serde(default)]
+    pub to_ny: Option<f64>,
+    #[serde(default)]
     pub button: Option<String>,
     #[serde(default)]
     pub count: Option<u8>,
+    #[serde(default)]
+    pub repeat: Option<u8>,
+    #[serde(default)]
+    pub mode: Option<String>,
     #[serde(default)]
     pub text: Option<String>,
     #[serde(default)]
@@ -139,7 +151,7 @@ impl TakeoverGuard {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionOverlayEvent {
     pub id: String,
@@ -150,6 +162,10 @@ pub struct ActionOverlayEvent {
     pub nx: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ny: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_nx: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_ny: Option<f64>,
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
@@ -580,6 +596,8 @@ pub fn execute_host_action(
                             display_id: Some(disp.clone()),
                             nx: None,
                             ny: None,
+                            to_nx: None,
+                            to_ny: None,
                             label: "Screen Capture".into(),
                             detail: Some(format!("{}×{} ({disp})", frame.width, frame.height)),
                             button: None,
@@ -643,6 +661,8 @@ pub fn execute_host_action(
                             display_id: Some(disp.clone()),
                             nx: None,
                             ny: None,
+                            to_nx: None,
+                            to_ny: None,
                             label: tree.target_app.clone(),
                             detail: Some(format!("{} UI nodes", tree.nodes.len())),
                             button: None,
@@ -757,6 +777,8 @@ pub fn execute_host_action(
                             display_id: Some(disp.clone()),
                             nx: None,
                             ny: None,
+                            to_nx: None,
+                            to_ny: None,
                             label: "Screen OCR".into(),
                             detail: Some(format!(
                                 "{} blocks · {}ms",
@@ -839,6 +861,8 @@ pub fn execute_host_action(
                             display_id: None,
                             nx: None,
                             ny: None,
+                            to_nx: None,
+                            to_ny: None,
                             label: label.into(),
                             detail: None,
                             button: None,
@@ -961,6 +985,8 @@ pub fn execute_host_action(
                             display_id: Some(resolved_disp.clone()),
                             nx: None,
                             ny: None,
+                            to_nx: None,
+                            to_ny: None,
                             label: target.app_name.clone(),
                             detail: None,
                             button: None,
@@ -1050,6 +1076,8 @@ pub fn execute_host_action(
                             display_id: Some(resolved_disp.clone()),
                             nx: None,
                             ny: None,
+                            to_nx: None,
+                            to_ny: None,
                             label: app_name.to_string(),
                             detail: Some("Launch".into()),
                             button: None,
@@ -1141,6 +1169,8 @@ pub fn execute_host_action(
                             display_id: Some(resolved_disp.clone()),
                             nx: None,
                             ny: None,
+                            to_nx: None,
+                            to_ny: None,
                             label: label.clone(),
                             detail: Some("Open URL".into()),
                             button: None,
@@ -1198,7 +1228,9 @@ pub fn execute_host_action(
                 _ => "Click",
             };
             ctx.kill_switch.arm_for_acting();
-            let res = ctx.platform.click(&coord, btn, count);
+            let res = ctx
+                .platform
+                .click_with_modifiers(&coord, btn, count, &req.modifiers);
             ctx.kill_switch.disarm_when_idle();
             match res {
                 Ok(()) => {
@@ -1213,6 +1245,8 @@ pub fn execute_host_action(
                             display_id: Some(target_disp.clone()),
                             nx: Some(nx),
                             ny: Some(ny),
+                            to_nx: None,
+                            to_ny: None,
                             label: click_label.into(),
                             detail: req.target_app.clone(),
                             button: Some(btn_str.into()),
@@ -1223,8 +1257,146 @@ pub fn execute_host_action(
                             timestamp: now_unix_ms(),
                         },
                     );
+                    let mod_suffix = if req.modifiers.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" modifiers=[{}]", req.modifiers.join("+"))
+                    };
                     HostDesktopActionResponse::ok_text(format!(
-                        "Clicked ({nx:.3}, {ny:.3}) on display \"{target_disp}\" count={count}"
+                        "Clicked ({nx:.3}, {ny:.3}) on display \"{target_disp}\" count={count}{mod_suffix}"
+                    ))
+                }
+                Err(e) => format_platform_err(e),
+            }
+        }
+        "hover" => {
+            let (Some(nx), Some(ny)) = (req.nx, req.ny) else {
+                return HostDesktopActionResponse::err_text(
+                    "invalid_params",
+                    "hover requires normalized coordinates nx and ny in [0, 1].",
+                );
+            };
+            if let Err((code, msg)) = ensure_safe_for_injection(ctx, req.target_app.as_deref()) {
+                return HostDesktopActionResponse::err_text(code, msg);
+            }
+            let target_disp = resolve_action_display_id(
+                ctx,
+                req.display_id.as_deref(),
+                req.target_app.as_deref(),
+            );
+            remember_display_id(ctx, &target_disp);
+            let coord = DisplayNormalizedCoord {
+                display_id: target_disp.clone(),
+                nx,
+                ny,
+            };
+            ctx.kill_switch.arm_for_acting();
+            let res = ctx.platform.hover(&coord);
+            ctx.kill_switch.disarm_when_idle();
+            match res {
+                Ok(()) => {
+                    if let Ok(pos) = ctx.platform.get_cursor_position() {
+                        ctx.takeover.record_ai_cursor(pos);
+                    }
+                    emit_overlay(
+                        ctx,
+                        ActionOverlayEvent {
+                            id: next_overlay_id("hover"),
+                            kind: "hover".into(),
+                            display_id: Some(target_disp.clone()),
+                            nx: Some(nx),
+                            ny: Some(ny),
+                            to_nx: None,
+                            to_ny: None,
+                            label: "Hover".into(),
+                            detail: req.target_app.clone(),
+                            button: None,
+                            count: None,
+                            delta_x: None,
+                            delta_y: None,
+                            duration_ms: 1000,
+                            timestamp: now_unix_ms(),
+                        },
+                    );
+                    HostDesktopActionResponse::ok_text(format!(
+                        "Hovered ({nx:.3}, {ny:.3}) on display \"{target_disp}\""
+                    ))
+                }
+                Err(e) => format_platform_err(e),
+            }
+        }
+        "drag" => {
+            let from_nx = req.from_nx.or(req.nx);
+            let from_ny = req.from_ny.or(req.ny);
+            let (Some(fx), Some(fy), Some(tx), Some(ty)) = (from_nx, from_ny, req.to_nx, req.to_ny)
+            else {
+                return HostDesktopActionResponse::err_text(
+                    "invalid_params",
+                    "drag requires normalized coordinates fromNx, fromNy, toNx, toNy in [0, 1].",
+                );
+            };
+            if let Err((code, msg)) = ensure_safe_for_injection(ctx, req.target_app.as_deref()) {
+                return HostDesktopActionResponse::err_text(code, msg);
+            }
+            let target_disp = resolve_action_display_id(
+                ctx,
+                req.display_id.as_deref(),
+                req.target_app.as_deref(),
+            );
+            remember_display_id(ctx, &target_disp);
+            let from_coord = DisplayNormalizedCoord {
+                display_id: target_disp.clone(),
+                nx: fx,
+                ny: fy,
+            };
+            let to_coord = DisplayNormalizedCoord {
+                display_id: target_disp.clone(),
+                nx: tx,
+                ny: ty,
+            };
+            let btn_str = match req.button.as_deref().unwrap_or("left") {
+                "right" => "right",
+                "middle" => "middle",
+                _ => "left",
+            };
+            let btn = match btn_str {
+                "right" => MouseButton::Right,
+                "middle" => MouseButton::Middle,
+                _ => MouseButton::Left,
+            };
+            let duration_ms = req.duration_ms.unwrap_or(360).clamp(120, 2000);
+            ctx.kill_switch.arm_for_acting();
+            let res =
+                ctx.platform
+                    .drag(&from_coord, &to_coord, btn, &req.modifiers, duration_ms);
+            ctx.kill_switch.disarm_when_idle();
+            match res {
+                Ok(()) => {
+                    if let Ok(pos) = ctx.platform.get_cursor_position() {
+                        ctx.takeover.record_ai_cursor(pos);
+                    }
+                    emit_overlay(
+                        ctx,
+                        ActionOverlayEvent {
+                            id: next_overlay_id("drag"),
+                            kind: "drag".into(),
+                            display_id: Some(target_disp.clone()),
+                            nx: Some(fx),
+                            ny: Some(fy),
+                            to_nx: Some(tx),
+                            to_ny: Some(ty),
+                            label: "Drag".into(),
+                            detail: req.target_app.clone(),
+                            button: Some(btn_str.into()),
+                            count: None,
+                            delta_x: None,
+                            delta_y: None,
+                            duration_ms: (duration_ms as u32 + 750).clamp(900, 2400),
+                            timestamp: now_unix_ms(),
+                        },
+                    );
+                    HostDesktopActionResponse::ok_text(format!(
+                        "Dragged ({fx:.3}, {fy:.3}) -> ({tx:.3}, {ty:.3}) on display \"{target_disp}\""
                     ))
                 }
                 Err(e) => format_platform_err(e),
@@ -1241,9 +1413,10 @@ pub fn execute_host_action(
             if let Err((code, msg)) = ensure_safe_for_injection(ctx, req.target_app.as_deref()) {
                 return HostDesktopActionResponse::err_text(code, msg);
             }
+            let type_mode = TypeTextMode::from_opt_str(req.mode.as_deref());
             ctx.kill_switch.arm_for_acting();
             let char_count = text.chars().count();
-            let res = ctx.platform.type_text(&text);
+            let res = ctx.platform.type_text_with_mode(&text, type_mode);
             ctx.kill_switch.disarm_when_idle();
             match res {
                 Ok(()) => {
@@ -1261,6 +1434,8 @@ pub fn execute_host_action(
                             display_id: Some(target_disp),
                             nx: None,
                             ny: None,
+                            to_nx: None,
+                            to_ny: None,
                             label: format!("{char_count} chars"),
                             detail: req.target_app.clone(),
                             button: None,
@@ -1289,8 +1464,11 @@ pub fn execute_host_action(
             if let Err((code, msg)) = ensure_safe_for_injection(ctx, req.target_app.as_deref()) {
                 return HostDesktopActionResponse::err_text(code, msg);
             }
+            let repeat = req.repeat.unwrap_or(1).clamp(1, 20);
             ctx.kill_switch.arm_for_acting();
-            let res = ctx.platform.press_hotkey(&req.modifiers, &key);
+            let res = ctx
+                .platform
+                .press_hotkey_repeat(&req.modifiers, &key, repeat);
             ctx.kill_switch.disarm_when_idle();
             match res {
                 Ok(()) => {
@@ -1310,24 +1488,32 @@ pub fn execute_host_action(
                             display_id: Some(target_disp),
                             nx: None,
                             ny: None,
+                            to_nx: None,
+                            to_ny: None,
                             label: format_hotkey_display(&req.modifiers, &key),
                             detail: req.target_app.clone(),
                             button: None,
-                            count: None,
+                            count: Some(repeat),
                             delta_x: None,
                             delta_y: None,
                             duration_ms: 1450,
                             timestamp: now_unix_ms(),
                         },
                     );
+                    let repeat_suffix = if repeat > 1 {
+                        format!(" (x{repeat})")
+                    } else {
+                        String::new()
+                    };
                     HostDesktopActionResponse::ok_text(format!(
-                        "Pressed hotkey: {}{}",
+                        "Pressed hotkey: {}{}{}",
                         if req.modifiers.is_empty() {
                             String::new()
                         } else {
                             format!("{}+", req.modifiers.join("+"))
                         },
-                        key
+                        key,
+                        repeat_suffix
                     ))
                 }
                 Err(e) => format_platform_err(e),
@@ -1386,6 +1572,8 @@ pub fn execute_host_action(
                             display_id: Some(target_disp),
                             nx: Some(coord.nx),
                             ny: Some(coord.ny),
+                            to_nx: None,
+                            to_ny: None,
                             label: if dy < 0 {
                                 "Scroll Down".into()
                             } else if dy > 0 {

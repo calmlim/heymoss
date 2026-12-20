@@ -137,6 +137,38 @@ fn glide_cursor_macos(
 }
 
 #[cfg(target_os = "macos")]
+impl MacOsPlatform {
+    fn resolve_coord_point(coord: &DisplayNormalizedCoord) -> PlatformResult<(f64, f64)> {
+        coord.validate()?;
+        let (_, _, disp) = native_cg::resolve_display_by_id(&coord.display_id);
+        coord.to_logical_pixels(disp.origin_x, disp.origin_y, disp.width, disp.height)
+    }
+
+    fn paste_text_preserving_clipboard(&self, text: &str) -> PlatformResult<()> {
+        if crate::security::kill_switch::is_input_injection_locked() {
+            return Err(PlatformError::KillSwitchEngaged);
+        }
+        let previous = self.read_clipboard().ok();
+        self.write_clipboard(text)?;
+        thread::sleep(Duration::from_millis(28));
+        if crate::security::kill_switch::is_input_injection_locked() {
+            if let Some(prev) = previous {
+                let _ = self.write_clipboard(&prev);
+            }
+            return Err(PlatformError::KillSwitchEngaged);
+        }
+        let paste_res = self.press_hotkey(&["cmd".into()], "v");
+        thread::sleep(Duration::from_millis(130));
+        if let Some(prev) = previous {
+            if self.read_clipboard().ok().as_deref() == Some(text) {
+                let _ = self.write_clipboard(&prev);
+            }
+        }
+        paste_res
+    }
+}
+
+#[cfg(target_os = "macos")]
 impl InputController for MacOsPlatform {
     fn click(
         &self,
@@ -144,19 +176,27 @@ impl InputController for MacOsPlatform {
         button: MouseButton,
         count: u8,
     ) -> PlatformResult<()> {
+        self.click_with_modifiers(coord, button, count, &[])
+    }
+
+    fn click_with_modifiers(
+        &self,
+        coord: &DisplayNormalizedCoord,
+        button: MouseButton,
+        count: u8,
+        modifiers: &[String],
+    ) -> PlatformResult<()> {
         use native_cg::*;
 
-        coord.validate()?;
         if !has_accessibility_permission() {
             return Err(PlatformError::PermissionDenied("accessibility".into()));
         }
 
-        let (_, _, disp) = resolve_display_by_id(&coord.display_id);
-        let (x, y) =
-            coord.to_logical_pixels(disp.origin_x, disp.origin_y, disp.width, disp.height)?;
+        let (x, y) = Self::resolve_coord_point(coord)?;
         let pt = CGPoint { x, y };
         let src = create_private_event_source();
         let src_ptr = src.as_ref().map_or(std::ptr::null(), OwnedCf::as_ptr);
+        let mod_flags = macos_modifier_flags(modifiers);
 
         let (down_type, up_type, cg_btn) = match button {
             MouseButton::Left => (
@@ -185,6 +225,9 @@ impl InputController for MacOsPlatform {
 
         let clicks = count.clamp(1, 3);
         for click_state in 1..=clicks {
+            if crate::security::kill_switch::is_input_injection_locked() {
+                return Err(PlatformError::KillSwitchEngaged);
+            }
             let down = OwnedCf::from_raw(unsafe {
                 CGEventCreateMouseEvent(src_ptr, down_type, pt, cg_btn)
             })
@@ -196,6 +239,10 @@ impl InputController for MacOsPlatform {
                     })?;
 
             unsafe {
+                if mod_flags != 0 {
+                    CGEventSetFlags(down.as_ptr(), mod_flags);
+                    CGEventSetFlags(up.as_ptr(), mod_flags);
+                }
                 CGEventSetIntegerValueField(
                     down.as_ptr(),
                     K_CG_MOUSE_EVENT_CLICK_STATE,
@@ -217,6 +264,165 @@ impl InputController for MacOsPlatform {
         Ok(())
     }
 
+    fn hover(&self, coord: &DisplayNormalizedCoord) -> PlatformResult<()> {
+        use native_cg::*;
+        if !has_accessibility_permission() {
+            return Err(PlatformError::PermissionDenied("accessibility".into()));
+        }
+        let (x, y) = Self::resolve_coord_point(coord)?;
+        let src = create_private_event_source();
+        let src_ptr = src.as_ref().map_or(std::ptr::null(), OwnedCf::as_ptr);
+        glide_cursor_macos(self, src_ptr, (x, y), K_CG_MOUSE_BUTTON_LEFT)?;
+        thread::sleep(Duration::from_millis(40));
+        Ok(())
+    }
+
+    fn drag(
+        &self,
+        from: &DisplayNormalizedCoord,
+        to: &DisplayNormalizedCoord,
+        button: MouseButton,
+        modifiers: &[String],
+        duration_ms: u64,
+    ) -> PlatformResult<()> {
+        use native_cg::*;
+        if !has_accessibility_permission() {
+            return Err(PlatformError::PermissionDenied("accessibility".into()));
+        }
+        let start = Self::resolve_coord_point(from)?;
+        let end = Self::resolve_coord_point(to)?;
+        let src = create_private_event_source();
+        let src_ptr = src.as_ref().map_or(std::ptr::null(), OwnedCf::as_ptr);
+        let mod_flags = macos_modifier_flags(modifiers);
+
+        let (down_type, drag_type, up_type, cg_btn) = match button {
+            MouseButton::Left => (
+                K_CG_EVENT_LEFT_MOUSE_DOWN,
+                K_CG_EVENT_LEFT_MOUSE_DRAGGED,
+                K_CG_EVENT_LEFT_MOUSE_UP,
+                K_CG_MOUSE_BUTTON_LEFT,
+            ),
+            MouseButton::Right => (
+                K_CG_EVENT_RIGHT_MOUSE_DOWN,
+                K_CG_EVENT_RIGHT_MOUSE_DRAGGED,
+                K_CG_EVENT_RIGHT_MOUSE_UP,
+                K_CG_MOUSE_BUTTON_RIGHT,
+            ),
+            MouseButton::Middle => (
+                K_CG_EVENT_OTHER_MOUSE_DOWN,
+                K_CG_EVENT_OTHER_MOUSE_DRAGGED,
+                K_CG_EVENT_OTHER_MOUSE_UP,
+                K_CG_MOUSE_BUTTON_CENTER,
+            ),
+        };
+
+        glide_cursor_macos(self, src_ptr, start, cg_btn)?;
+        thread::sleep(Duration::from_millis(24));
+        if crate::security::kill_switch::is_input_injection_locked() {
+            return Err(PlatformError::KillSwitchEngaged);
+        }
+
+        let start_pt = CGPoint {
+            x: start.0,
+            y: start.1,
+        };
+        let down = OwnedCf::from_raw(unsafe {
+            CGEventCreateMouseEvent(src_ptr, down_type, start_pt, cg_btn)
+        })
+        .ok_or_else(|| PlatformError::Internal("failed creating CGEvent drag down".into()))?;
+        unsafe {
+            if mod_flags != 0 {
+                CGEventSetFlags(down.as_ptr(), mod_flags);
+            }
+            CGEventSetIntegerValueField(down.as_ptr(), K_CG_MOUSE_EVENT_CLICK_STATE, 1);
+            CGEventPost(K_CG_HID_EVENT_TAP, down.as_ptr());
+        }
+        thread::sleep(Duration::from_millis(28));
+
+        let release_at = |pt: (f64, f64)| {
+            if let Some(up) = OwnedCf::from_raw(unsafe {
+                CGEventCreateMouseEvent(
+                    src_ptr,
+                    up_type,
+                    CGPoint { x: pt.0, y: pt.1 },
+                    cg_btn,
+                )
+            }) {
+                unsafe {
+                    if mod_flags != 0 {
+                        CGEventSetFlags(up.as_ptr(), mod_flags);
+                    }
+                    CGEventSetIntegerValueField(up.as_ptr(), K_CG_MOUSE_EVENT_CLICK_STATE, 1);
+                    CGEventPost(K_CG_HID_EVENT_TAP, up.as_ptr());
+                }
+            }
+        };
+
+        let (waypoints, step_ms) =
+            crate::platform::traits::compute_smooth_drag_path(start, end, duration_ms);
+        let mut prev_waypoint = start;
+        let mut last_posted = start;
+        for (idx, (wx, wy)) in waypoints.iter().copied().enumerate() {
+            if crate::security::kill_switch::is_input_injection_locked() {
+                release_at(last_posted);
+                return Err(PlatformError::KillSwitchEngaged);
+            }
+            if idx > 0 {
+                if let Ok(actual) = self.get_cursor_position() {
+                    if crate::platform::traits::is_cursor_glide_hijacked(
+                        actual,
+                        prev_waypoint,
+                        last_posted,
+                    ) {
+                        release_at(actual);
+                        return Err(PlatformError::UserTakeoverDetected);
+                    }
+                }
+            }
+            if let Some(drag_evt) = OwnedCf::from_raw(unsafe {
+                CGEventCreateMouseEvent(src_ptr, drag_type, CGPoint { x: wx, y: wy }, cg_btn)
+            }) {
+                unsafe {
+                    if mod_flags != 0 {
+                        CGEventSetFlags(drag_evt.as_ptr(), mod_flags);
+                    }
+                    CGEventPost(K_CG_HID_EVENT_TAP, drag_evt.as_ptr());
+                }
+            }
+            prev_waypoint = last_posted;
+            last_posted = (wx, wy);
+            thread::sleep(Duration::from_millis(step_ms));
+        }
+
+        thread::sleep(Duration::from_millis(24));
+        release_at(end);
+        Ok(())
+    }
+
+    fn type_text_with_mode(
+        &self,
+        text: &str,
+        mode: crate::platform::traits::TypeTextMode,
+    ) -> PlatformResult<()> {
+        if !native_cg::has_accessibility_permission() {
+            return Err(PlatformError::PermissionDenied("accessibility".into()));
+        }
+        if text.is_empty() {
+            return Ok(());
+        }
+        let use_paste = match mode {
+            crate::platform::traits::TypeTextMode::Paste => true,
+            crate::platform::traits::TypeTextMode::Keystroke => false,
+            crate::platform::traits::TypeTextMode::Auto => {
+                crate::platform::traits::should_prefer_clipboard_paste(text)
+            }
+        };
+        if use_paste && self.paste_text_preserving_clipboard(text).is_ok() {
+            return Ok(());
+        }
+        self.type_text(text)
+    }
+
     fn type_text(&self, text: &str) -> PlatformResult<()> {
         use native_cg::*;
 
@@ -236,6 +442,9 @@ impl InputController for MacOsPlatform {
 
         let mut chars = text.chars().peekable();
         while let Some(ch) = chars.next() {
+            if crate::security::kill_switch::is_input_injection_locked() {
+                return Err(PlatformError::KillSwitchEngaged);
+            }
             if ch == '\r' || ch == '\n' {
                 if ch == '\r' && chars.peek() == Some(&'\n') {
                     let _ = chars.next();

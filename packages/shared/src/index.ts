@@ -324,6 +324,8 @@ export type ApprovalRequest = z.infer<typeof ApprovalRequestSchema>;
 
 export const ActionOverlayKindSchema = z.enum([
   "click",
+  "hover",
+  "drag",
   "type",
   "hotkey",
   "scroll",
@@ -338,6 +340,8 @@ export const ActionOverlayEventSchema = z.object({
   kind: ActionOverlayKindSchema,
   nx: z.number().min(0).max(1).optional(),
   ny: z.number().min(0).max(1).optional(),
+  toNx: z.number().min(0).max(1).optional(),
+  toNy: z.number().min(0).max(1).optional(),
   label: z.string().max(120),
   detail: z.string().max(180).optional(),
   button: z.enum(["left", "right", "middle"]).optional(),

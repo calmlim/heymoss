@@ -353,6 +353,10 @@ export function formatStageNarration(
       return zh ? "正在查看当前屏幕画面…" : "Capturing active screen…";
     case "desktop.click":
       return zh ? "正在点击目标位置…" : "Clicking target element…";
+    case "desktop.hover":
+      return zh ? "正在悬停目标位置…" : "Hovering over target…";
+    case "desktop.drag":
+      return zh ? "正在拖拽操作…" : "Dragging to target…";
     case "desktop.type": {
       const t = str("text").slice(0, 28);
       return zh ? `正在输入「${t}」…` : `Typing "${t}"…`;

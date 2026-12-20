@@ -233,4 +233,28 @@ mod tests {
         let sum_up: i32 = page_up.iter().map(|(_, y)| *y).sum();
         assert_eq!(sum_up, 400);
     }
+
+    #[test]
+    fn smooth_drag_path_and_clipboard_paste_preference_behave_accurately() {
+        use super::traits::{
+            compute_smooth_drag_path, should_prefer_clipboard_paste, TypeTextMode,
+        };
+
+        let (pts, step_ms) = compute_smooth_drag_path((100.0, 200.0), (500.0, 420.0), 360);
+        assert!(pts.len() >= 8);
+        assert!((8..=35).contains(&step_ms));
+        assert_eq!(pts.last().copied(), Some((500.0, 420.0)));
+        assert!(pts[0].0 > 100.0 && pts[0].0 < 500.0);
+
+        assert!(!should_prefer_clipboard_paste(""));
+        assert!(!should_prefer_clipboard_paste("hello world"));
+        assert!(should_prefer_clipboard_paste("你好世界"));
+        assert!(should_prefer_clipboard_paste("this sentence is longer than sixteen chars"));
+        assert_eq!(TypeTextMode::from_opt_str(Some("paste")), TypeTextMode::Paste);
+        assert_eq!(
+            TypeTextMode::from_opt_str(Some("keystroke")),
+            TypeTextMode::Keystroke
+        );
+        assert_eq!(TypeTextMode::from_opt_str(None), TypeTextMode::Auto);
+    }
 }

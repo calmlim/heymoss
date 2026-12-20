@@ -281,6 +281,8 @@ pub(crate) fn hide_action_overlay(app: &AppHandle, hide_gen: &Arc<AtomicU64>) {
                 display_id: None,
                 nx: None,
                 ny: None,
+                to_nx: None,
+                to_ny: None,
                 label: String::new(),
                 detail: None,
                 button: None,

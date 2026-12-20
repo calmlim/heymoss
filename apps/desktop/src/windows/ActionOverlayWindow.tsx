@@ -10,8 +10,8 @@ interface ActiveOverlayItem {
 function scrollGlyph(dx?: number, dy?: number): string {
   if ((dy ?? 0) < 0) return "↓";
   if ((dy ?? 0) > 0) return "↑";
-  if ((dx ?? 0) < 0) return "←";
-  return "→";
+  if ((dx ?? 0) < 0) return "→";
+  return "←";
 }
 
 /**
@@ -96,7 +96,10 @@ export function ActionOverlayWindow(): React.ReactElement {
         }
 
         if (
-          (evt.kind === "click" || evt.kind === "scroll") &&
+          (evt.kind === "click" ||
+            evt.kind === "scroll" ||
+            evt.kind === "hover" ||
+            evt.kind === "drag") &&
           typeof evt.nx === "number" &&
           typeof evt.ny === "number"
         ) {
@@ -126,19 +129,66 @@ export function ActionOverlayWindow(): React.ReactElement {
       <div className={`overlay-screen-glow ${edgeActive ? "active" : ""}`} />
 
       {points.map(({ event }) => {
-        const leftPct = `${Math.max(1, Math.min(99, (event.nx ?? 0.5) * 100))}%`;
-        const topPct = `${Math.max(1, Math.min(99, (event.ny ?? 0.5) * 100))}%`;
+        const nx = Math.max(0.01, Math.min(0.99, event.nx ?? 0.5));
+        const ny = Math.max(0.01, Math.min(0.99, event.ny ?? 0.5));
+        const leftPct = `${nx * 100}%`;
+        const topPct = `${ny * 100}%`;
         const isScroll = event.kind === "scroll";
+        const isHover = event.kind === "hover";
+        const isDrag =
+          event.kind === "drag" &&
+          typeof event.toNx === "number" &&
+          typeof event.toNy === "number";
         const isRight = event.button === "right";
         const isMulti = (event.count ?? 1) > 1;
         const duration = Math.max(400, Math.min(2400, event.durationMs || 1100));
+
+        if (isDrag) {
+          const tx = Math.max(0.01, Math.min(0.99, event.toNx ?? nx));
+          const ty = Math.max(0.01, Math.min(0.99, event.toNy ?? ny));
+          return (
+            <svg
+              key={event.id}
+              className="overlay-drag-svg"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              style={{ animationDuration: `${duration}ms` }}
+            >
+              <defs>
+                <linearGradient
+                  id={`drag-grad-${event.id}`}
+                  x1={`${nx * 100}%`}
+                  y1={`${ny * 100}%`}
+                  x2={`${tx * 100}%`}
+                  y2={`${ty * 100}%`}
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" stopColor="rgba(56, 189, 248, 0.35)" />
+                  <stop offset="100%" stopColor="rgba(47, 209, 157, 0.92)" />
+                </linearGradient>
+              </defs>
+              <line
+                x1={nx * 100}
+                y1={ny * 100}
+                x2={tx * 100}
+                y2={ty * 100}
+                stroke={`url(#drag-grad-${event.id})`}
+                strokeWidth="0.32"
+                strokeLinecap="round"
+                strokeDasharray="1.1 0.7"
+              />
+              <circle cx={nx * 100} cy={ny * 100} r="0.55" fill="rgba(56, 189, 248, 0.75)" />
+              <circle cx={tx * 100} cy={ty * 100} r="0.72" fill="#ecfeff" stroke="rgba(47, 209, 157, 0.92)" strokeWidth="0.22" />
+            </svg>
+          );
+        }
 
         return (
           <div
             key={event.id}
             className={[
               "overlay-target-anchor",
-              isScroll ? "scroll" : "click",
+              isScroll ? "scroll" : isHover ? "hover" : "click",
               isRight ? "right-btn" : "",
               previewDemo === "preview" ? "preview-static" : "",
             ]
@@ -156,6 +206,8 @@ export function ActionOverlayWindow(): React.ReactElement {
                   {scrollGlyph(event.deltaX, event.deltaY)}
                 </span>
               </div>
+            ) : isHover ? (
+              <span className="overlay-hover-ring" />
             ) : (
               <>
                 <span className="overlay-ripple outer" />

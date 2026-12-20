@@ -17,6 +17,8 @@ export const API_NAME_TO_CANONICAL: Record<string, string> = {
   desktop_launch_app: "desktop.launch_app",
   desktop_open_url: "desktop.open_url",
   desktop_click: "desktop.click",
+  desktop_hover: "desktop.hover",
+  desktop_drag: "desktop.drag",
   desktop_type: "desktop.type",
   desktop_hotkey: "desktop.hotkey",
   desktop_scroll: "desktop.scroll",
@@ -164,7 +166,7 @@ const DESKTOP_TOOLS: LlmToolDefinition[] = [
   {
     name: "desktop_click",
     description:
-      "Move cursor and click normalized screen coords nx, ny in [0, 1] on the target display (supports multi-monitor setups).",
+      "Move cursor and click normalized screen coords nx, ny in [0, 1] on the target display (supports multi-monitor setups and modifier clicks like Cmd/Ctrl/Shift+Click).",
     parameters: {
       type: "object",
       properties: {
@@ -172,6 +174,11 @@ const DESKTOP_TOOLS: LlmToolDefinition[] = [
         ny: { type: "number", description: "Normalized Y coordinate in [0, 1]." },
         button: { type: "string", enum: ["left", "right", "middle"] },
         count: { type: "integer", description: "Click count (1-3)." },
+        modifiers: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional held modifiers during click, e.g. ['cmd'] to open link in new tab or ['shift'] to range-select.",
+        },
         targetApp: { type: "string", description: "Optional target app name." },
         displayId: {
           type: "string",
@@ -182,12 +189,66 @@ const DESKTOP_TOOLS: LlmToolDefinition[] = [
     },
   },
   {
+    name: "desktop_hover",
+    description:
+      "Smoothly move the cursor to normalized screen coords nx, ny in [0, 1] without clicking — use to reveal hover dropdown menus, tooltips, or hidden toolbar buttons.",
+    parameters: {
+      type: "object",
+      properties: {
+        nx: { type: "number", description: "Normalized X coordinate in [0, 1]." },
+        ny: { type: "number", description: "Normalized Y coordinate in [0, 1]." },
+        targetApp: { type: "string", description: "Optional target app name." },
+        displayId: {
+          type: "string",
+          description: "Optional display identifier (e.g. 'main' or 'display:2').",
+        },
+      },
+      required: ["nx", "ny"],
+    },
+  },
+  {
+    name: "desktop_drag",
+    description:
+      "Smoothly press, drag from (fromNx, fromNy) to (toNx, toNy), and release the mouse button — use for sliders/scrubbers, text selection, moving windows, or drag-and-drop.",
+    parameters: {
+      type: "object",
+      properties: {
+        fromNx: { type: "number", description: "Start normalized X in [0, 1]." },
+        fromNy: { type: "number", description: "Start normalized Y in [0, 1]." },
+        toNx: { type: "number", description: "End normalized X in [0, 1]." },
+        toNy: { type: "number", description: "End normalized Y in [0, 1]." },
+        button: { type: "string", enum: ["left", "right", "middle"] },
+        modifiers: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional held modifiers while dragging (e.g. ['alt'] to duplicate).",
+        },
+        durationMs: {
+          type: "integer",
+          description: "Drag duration in milliseconds (120-2000, default 360).",
+        },
+        targetApp: { type: "string", description: "Optional target app name." },
+        displayId: {
+          type: "string",
+          description: "Optional display identifier (e.g. 'main' or 'display:2').",
+        },
+      },
+      required: ["fromNx", "fromNy", "toNx", "toNy"],
+    },
+  },
+  {
     name: "desktop_type",
-    description: "Type Unicode text (Chinese/English/symbols) into the active window.",
+    description:
+      "Type Unicode text (Chinese/English/emoji/symbols) into the active window. In default 'auto' mode, CJK or long text (>16 chars) uses fast lossless clipboard paste while preserving the user's original clipboard.",
     parameters: {
       type: "object",
       properties: {
         text: { type: "string", description: "Text to type." },
+        mode: {
+          type: "string",
+          enum: ["auto", "paste", "keystroke"],
+          description: "Optional entry mode: 'auto' (default, fastest & IME-safe), 'paste' (force clipboard paste), or 'keystroke' (raw per-char keys, e.g. for terminals/games).",
+        },
         targetApp: { type: "string", description: "Optional target app to keep focused." },
       },
       required: ["text"],
@@ -196,7 +257,7 @@ const DESKTOP_TOOLS: LlmToolDefinition[] = [
   {
     name: "desktop_hotkey",
     description:
-      "Press a keyboard shortcut (e.g. modifiers: [\"cmd\"], key: \"l\" for browser URL bar, [\"cmd\"], \"n\" for new note, or [], \"return\" / \"space\").",
+      "Press a keyboard shortcut (e.g. modifiers: [\"cmd\"], key: \"l\" for browser URL bar, [\"cmd\"], \"n\" for new note, or [], \"return\" / \"space\" / \"pagedown\"). Supports repeat (1-20) for repeated arrows/backspaces.",
     parameters: {
       type: "object",
       properties: {
@@ -205,7 +266,11 @@ const DESKTOP_TOOLS: LlmToolDefinition[] = [
           items: { type: "string" },
           description: "Modifier keys: cmd, ctrl, alt, shift (empty array for single key).",
         },
-        key: { type: "string", description: "Key name e.g. n, l, c, v, return, space, escape, tab." },
+        key: { type: "string", description: "Key name e.g. n, l, c, v, return, space, escape, tab, pagedown, pageup, home, end, up, down, left, right." },
+        repeat: {
+          type: "integer",
+          description: "Optional repeat count (1-20, default 1) for repeated key presses.",
+        },
         targetApp: { type: "string", description: "Optional target app to keep focused." },
       },
       required: ["modifiers", "key"],
@@ -565,6 +630,8 @@ const TERMINAL_ACTION_TOOL_NAMES = new Set<string>([
   "desktop_launch_app",
   "desktop_focus_app",
   "desktop_click",
+  "desktop_hover",
+  "desktop_drag",
   "desktop_type",
   "desktop_hotkey",
   "desktop_scroll",

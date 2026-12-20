@@ -127,6 +127,25 @@
   line-height: 1;
 }
 
+.overlay-hover-ring {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(125, 235, 245, 0.72);
+  background: rgba(56, 189, 248, 0.12);
+  box-shadow: 0 0 14px rgba(97, 221, 230, 0.35);
+  animation: overlayScrollPop 0.28s ease-out forwards;
+}
+
+.overlay-drag-svg {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  animation: overlayAnchorLife 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @keyframes overlayRippleExpand {
   0% {
     opacity: 0.9;

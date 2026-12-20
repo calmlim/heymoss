@@ -134,6 +134,14 @@ export function normalizeActionParams(
               .filter(Boolean)
           : [];
     }
+    if (typeof p["repeat"] !== "number") {
+      const aliasRepeat = p["repeatCount"] ?? p["times"] ?? p["count"];
+      if (typeof aliasRepeat === "number" && Number.isFinite(aliasRepeat)) {
+        p["repeat"] = Math.max(1, Math.min(20, Math.round(aliasRepeat)));
+      }
+    } else if (Number.isFinite(p["repeat"])) {
+      p["repeat"] = Math.max(1, Math.min(20, Math.round(p["repeat"])));
+    }
     if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {
       p["targetApp"] = p["appName"];
     }
@@ -143,6 +151,57 @@ export function normalizeActionParams(
     }
     if (typeof p["ny"] !== "number" && typeof p["y"] === "number") {
       p["ny"] = p["y"];
+    }
+    if (typeof p["modifiers"] === "string" && p["modifiers"].trim()) {
+      p["modifiers"] = p["modifiers"]
+        .split("+")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {
+      p["targetApp"] = p["appName"];
+    }
+    if (typeof p["displayId"] !== "string" && typeof p["display_id"] === "string") {
+      p["displayId"] = p["display_id"];
+    }
+  } else if (canonicalTool === "desktop.hover") {
+    if (typeof p["nx"] !== "number" && typeof p["x"] === "number") {
+      p["nx"] = p["x"];
+    }
+    if (typeof p["ny"] !== "number" && typeof p["y"] === "number") {
+      p["ny"] = p["y"];
+    }
+    if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {
+      p["targetApp"] = p["appName"];
+    }
+    if (typeof p["displayId"] !== "string" && typeof p["display_id"] === "string") {
+      p["displayId"] = p["display_id"];
+    }
+  } else if (canonicalTool === "desktop.drag") {
+    if (typeof p["fromNx"] !== "number") {
+      const v = p["fromX"] ?? p["startX"] ?? p["startNx"] ?? p["nx"] ?? p["x"];
+      if (typeof v === "number") p["fromNx"] = v;
+    }
+    if (typeof p["fromNy"] !== "number") {
+      const v = p["fromY"] ?? p["startY"] ?? p["startNy"] ?? p["ny"] ?? p["y"];
+      if (typeof v === "number") p["fromNy"] = v;
+    }
+    if (typeof p["toNx"] !== "number") {
+      const v = p["toX"] ?? p["endX"] ?? p["endNx"];
+      if (typeof v === "number") p["toNx"] = v;
+    }
+    if (typeof p["toNy"] !== "number") {
+      const v = p["toY"] ?? p["endY"] ?? p["endNy"];
+      if (typeof v === "number") p["toNy"] = v;
+    }
+    if (typeof p["modifiers"] === "string" && p["modifiers"].trim()) {
+      p["modifiers"] = p["modifiers"]
+        .split("+")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    if (typeof p["durationMs"] !== "number" && typeof p["duration_ms"] === "number") {
+      p["durationMs"] = p["duration_ms"];
     }
     if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {
       p["targetApp"] = p["appName"];

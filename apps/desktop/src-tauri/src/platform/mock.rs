@@ -106,7 +106,41 @@ impl InputController for MockPlatform {
         coord.validate()
     }
 
+    fn click_with_modifiers(
+        &self,
+        coord: &DisplayNormalizedCoord,
+        _button: MouseButton,
+        _count: u8,
+        _modifiers: &[String],
+    ) -> PlatformResult<()> {
+        coord.validate()
+    }
+
+    fn hover(&self, coord: &DisplayNormalizedCoord) -> PlatformResult<()> {
+        coord.validate()
+    }
+
+    fn drag(
+        &self,
+        from: &DisplayNormalizedCoord,
+        to: &DisplayNormalizedCoord,
+        _button: MouseButton,
+        _modifiers: &[String],
+        _duration_ms: u64,
+    ) -> PlatformResult<()> {
+        from.validate()?;
+        to.validate()
+    }
+
     fn type_text(&self, _text: &str) -> PlatformResult<()> {
+        Ok(())
+    }
+
+    fn type_text_with_mode(
+        &self,
+        _text: &str,
+        _mode: crate::platform::traits::TypeTextMode,
+    ) -> PlatformResult<()> {
         Ok(())
     }
 
