@@ -649,7 +649,17 @@ pub fn execute_host_action(
                         .map(|tree| tree.nodes)
                         .unwrap_or_default();
 
-                        let ocr_blocks = if ui_nodes.len() < 8 {
+                        let in_region_ui_count = ui_nodes
+                            .iter()
+                            .filter(|n| {
+                                (n.bounds.display_id.is_empty() || n.bounds.display_id == disp)
+                                    && region_norm.is_none_or(|r| {
+                                        r.contains_point(n.bounds.nx, n.bounds.ny)
+                                    })
+                            })
+                            .count();
+
+                        let ocr_blocks = if in_region_ui_count < 6 {
                             ctx.platform
                                 .ocr_display_screen(
                                     req.language.as_deref().unwrap_or("zh-Hans"),
@@ -1560,6 +1570,7 @@ pub fn execute_host_action(
                     if let Ok(pos) = ctx.platform.get_cursor_position() {
                         ctx.takeover.record_ai_cursor(pos);
                     }
+                    let same_display = from_coord.display_id == to_coord.display_id;
                     emit_overlay(
                         ctx,
                         ActionOverlayEvent {
@@ -1568,8 +1579,8 @@ pub fn execute_host_action(
                             display_id: Some(target_disp.clone()),
                             nx: Some(fx),
                             ny: Some(fy),
-                            to_nx: Some(tx),
-                            to_ny: Some(ty),
+                            to_nx: if same_display { Some(tx) } else { None },
+                            to_ny: if same_display { Some(ty) } else { None },
                             label: "Drag".into(),
                             detail: req.target_app.clone(),
                             button: Some(btn_str.into()),

@@ -47,20 +47,19 @@ const FORBIDDEN_SHELL_PATTERNS: RegExp[] = [
   /\bformat-volume\b/i,
   /\bdd\s+if=/i,
   />\s*\/dev\/(?:disk|sd|nvme)/i,
-  /\bcurl\b[^|]*\|\s*(sh|bash|zsh)\b/i,
-  /\bwget\b[^|]*\|\s*(sh|bash|zsh)\b/i,
+  /\b(?:curl|wget)\b[^|]*\|\s*(?:sh|bash|zsh|python3?|perl|ruby|osascript)\b/i,
+  /\bsecurity\s+(?:find-(?:generic|internet)-password|dump-keychain)\b/i,
   /\bsudo\s+(?:rm|dd|mkfs|chmod\s+-R|chown\s+-R|shutdown|reboot)\b/i,
   /:\(\)\s*\{\s*:\|:&\s*\};:/,
 ];
 
 const FORBIDDEN_SENSITIVE_PATH_PATTERNS: RegExp[] = [
-  /(^|[/\\~])\.ssh([/\\]|$)/i,
-  /(^|[/\\~])\.aws[/\\]credentials/i,
-  /(^|[/\\])(Google[/\\]Chrome|Microsoft Edge|BraveSoftware|Safari)[/\\].*(Cookies|Login Data|Local State)/i,
-  /(^|[/\\])keychains[/\\]login\.keychain/i,
-  /(^|[/\\])credentials\.vault(\b|$)/i,
-  /^\/etc\/shadow$/i,
-  /\B\/etc\/shadow(\b|$)/i,
+  /(^|[\s"'`=/\\~])\.ssh([/\\'"`\s]|$)/i,
+  /(^|[\s"'`=/\\~])\.aws[/\\]credentials/i,
+  /(^|[\s"'`=/\\])(Google[/\\]Chrome|Microsoft Edge|BraveSoftware|Safari)[/\\].*(Cookies|Login Data|Local State)/i,
+  /(^|[\s"'`=/\\])keychains[/\\]login\.keychain/i,
+  /(^|[\s"'`=/\\])credentials\.vault([\s"'`]|$)/i,
+  /(^|[\s"'`=])\/etc\/shadow([\s"'`]|$)/i,
 ];
 
 const PAYMENT_OR_DESTRUCTIVE_KEYWORDS: RegExp[] = [

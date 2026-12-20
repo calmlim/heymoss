@@ -137,13 +137,41 @@
   animation: overlayScrollPop 0.28s ease-out forwards;
 }
 
+.overlay-drag-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  animation: overlayAnchorLife 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 .overlay-drag-svg {
   position: fixed;
   inset: 0;
   width: 100vw;
   height: 100vh;
   pointer-events: none;
-  animation: overlayAnchorLife 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.overlay-drag-dot {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.overlay-drag-dot.start {
+  width: 8px;
+  height: 8px;
+  background: rgba(56, 189, 248, 0.78);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+}
+
+.overlay-drag-dot.end {
+  width: 10px;
+  height: 10px;
+  background: #ecfeff;
+  border: 2px solid rgba(47, 209, 157, 0.92);
+  box-shadow: 0 0 12px rgba(47, 209, 157, 0.75);
 }
 
 @keyframes overlayRippleExpand {

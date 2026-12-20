@@ -147,39 +147,50 @@ export function ActionOverlayWindow(): React.ReactElement {
           const tx = Math.max(0.01, Math.min(0.99, event.toNx ?? nx));
           const ty = Math.max(0.01, Math.min(0.99, event.toNy ?? ny));
           return (
-            <svg
+            <div
               key={event.id}
-              className="overlay-drag-svg"
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
+              className="overlay-drag-layer"
               style={{ animationDuration: `${duration}ms` }}
             >
-              <defs>
-                <linearGradient
-                  id={`drag-grad-${event.id}`}
-                  x1={`${nx * 100}%`}
-                  y1={`${ny * 100}%`}
-                  x2={`${tx * 100}%`}
-                  y2={`${ty * 100}%`}
-                  gradientUnits="userSpaceOnUse"
-                >
-                  <stop offset="0%" stopColor="rgba(56, 189, 248, 0.35)" />
-                  <stop offset="100%" stopColor="rgba(47, 209, 157, 0.92)" />
-                </linearGradient>
-              </defs>
-              <line
-                x1={nx * 100}
-                y1={ny * 100}
-                x2={tx * 100}
-                y2={ty * 100}
-                stroke={`url(#drag-grad-${event.id})`}
-                strokeWidth="0.32"
-                strokeLinecap="round"
-                strokeDasharray="1.1 0.7"
+              <svg
+                className="overlay-drag-svg"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+              >
+                <defs>
+                  <linearGradient
+                    id={`drag-grad-${event.id}`}
+                    x1={`${nx * 100}%`}
+                    y1={`${ny * 100}%`}
+                    x2={`${tx * 100}%`}
+                    y2={`${ty * 100}%`}
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <stop offset="0%" stopColor="rgba(56, 189, 248, 0.35)" />
+                    <stop offset="100%" stopColor="rgba(47, 209, 157, 0.92)" />
+                  </linearGradient>
+                </defs>
+                <line
+                  x1={nx * 100}
+                  y1={ny * 100}
+                  x2={tx * 100}
+                  y2={ty * 100}
+                  stroke={`url(#drag-grad-${event.id})`}
+                  strokeWidth={2}
+                  vectorEffect="non-scaling-stroke"
+                  strokeLinecap="round"
+                  strokeDasharray="6 4"
+                />
+              </svg>
+              <span
+                className="overlay-drag-dot start"
+                style={{ left: `${nx * 100}%`, top: `${ny * 100}%` }}
               />
-              <circle cx={nx * 100} cy={ny * 100} r="0.55" fill="rgba(56, 189, 248, 0.75)" />
-              <circle cx={tx * 100} cy={ty * 100} r="0.72" fill="#ecfeff" stroke="rgba(47, 209, 157, 0.92)" strokeWidth="0.22" />
-            </svg>
+              <span
+                className="overlay-drag-dot end"
+                style={{ left: `${tx * 100}%`, top: `${ty * 100}%` }}
+              />
+            </div>
           );
         }
 

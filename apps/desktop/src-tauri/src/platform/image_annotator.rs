@@ -252,6 +252,7 @@ pub fn annotate_som_jpeg(
     }
 
     let reg = region.map(NormalizedRegion::normalized);
+    let mut placed_boxes: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(marks.len());
     for mark in marks {
         let (rel_x, rel_y) = match reg {
             Some(r) => {
@@ -276,7 +277,7 @@ pub fn annotate_som_jpeg(
         );
         blend_rect_fill(&mut canvas, cx - 2, cy - 2, 5, 5, Rgba([250, 204, 21, 240]));
 
-        // Crisp pill badge `[N]` placed slightly above-left of target, clamped inside frame
+        // Crisp pill badge `[N]` with simple collision avoidance across dense toolbars
         let digits = mark.id.to_string();
         let scale = if w >= 900 { 2 } else { 1 };
         let char_w = 5 * scale;
@@ -288,12 +289,24 @@ pub fn annotate_som_jpeg(
         let pill_w = text_w + pad_x * 2;
         let pill_h = char_h + pad_y * 2;
 
-        let bx = (cx - pill_w / 2).clamp(1, ((w as i32) - pill_w - 1).max(1));
-        let by = if cy - 12 - pill_h >= 1 {
-            cy - 12 - pill_h
-        } else {
-            (cy + 12).clamp(1, ((h as i32) - pill_h - 1).max(1))
+        let max_bx = ((w as i32) - pill_w - 1).max(1);
+        let max_by = ((h as i32) - pill_h - 1).max(1);
+        let candidates = [
+            ((cx - pill_w / 2).clamp(1, max_bx), (cy - 12 - pill_h).clamp(1, max_by)),
+            ((cx - pill_w / 2).clamp(1, max_bx), (cy + 12).clamp(1, max_by)),
+            ((cx + 12).clamp(1, max_bx), (cy - pill_h / 2).clamp(1, max_by)),
+            ((cx - 12 - pill_w).clamp(1, max_bx), (cy - pill_h / 2).clamp(1, max_by)),
+        ];
+        let overlaps = |x: i32, y: i32| -> bool {
+            placed_boxes.iter().any(|&(px, py, pw, ph)| {
+                x < px + pw + 2 && x + pill_w + 2 > px && y < py + ph + 2 && y + pill_h + 2 > py
+            })
         };
+        let (bx, by) = candidates
+            .into_iter()
+            .find(|&(x, y)| !overlaps(x, y))
+            .unwrap_or(candidates[0]);
+        placed_boxes.push((bx, by, pill_w, pill_h));
 
         blend_rect_fill(&mut canvas, bx, by, pill_w, pill_h, Rgba([12, 18, 28, 232]));
         draw_rect_outline(&mut canvas, bx, by, pill_w, pill_h, Rgba([56, 226, 214, 245]));

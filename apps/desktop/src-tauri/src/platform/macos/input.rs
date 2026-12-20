@@ -148,11 +148,11 @@ impl MacOsPlatform {
         if crate::security::kill_switch::is_input_injection_locked() {
             return Err(PlatformError::KillSwitchEngaged);
         }
-        let previous = self.read_clipboard().ok();
+        let mut previous = self.read_clipboard().ok().filter(|s| !s.is_empty());
         self.write_clipboard(text)?;
         thread::sleep(Duration::from_millis(28));
         if crate::security::kill_switch::is_input_injection_locked() {
-            if let Some(prev) = previous {
+            if let Some(prev) = previous.take() {
                 let _ = self.write_clipboard(&prev);
             }
             return Err(PlatformError::KillSwitchEngaged);
@@ -417,8 +417,17 @@ impl InputController for MacOsPlatform {
                 crate::platform::traits::should_prefer_clipboard_paste(text)
             }
         };
-        if use_paste && self.paste_text_preserving_clipboard(text).is_ok() {
-            return Ok(());
+        if use_paste {
+            match self.paste_text_preserving_clipboard(text) {
+                Ok(()) => return Ok(()),
+                Err(PlatformError::KillSwitchEngaged) => {
+                    return Err(PlatformError::KillSwitchEngaged);
+                }
+                Err(PlatformError::PermissionDenied(p)) => {
+                    return Err(PlatformError::PermissionDenied(p));
+                }
+                Err(_) => {}
+            }
         }
         self.type_text(text)
     }
