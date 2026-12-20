@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { UserMemoryCategory } from "@heymoss/shared";
 import {
   CheckIcon,
@@ -39,6 +39,19 @@ export function MemoryTab({
   const [historyQuery, setHistoryQuery] = useState("");
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const clearConfirmTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (clearConfirmTimerRef.current !== null) {
+        window.clearTimeout(clearConfirmTimerRef.current);
+      }
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   const categoryLabel = (cat: UserMemoryCategory | string): string => {
     switch (cat) {
@@ -105,8 +118,18 @@ export function MemoryTab({
   const handleClearHistory = async () => {
     if (!confirmClearHistory) {
       setConfirmClearHistory(true);
-      window.setTimeout(() => setConfirmClearHistory(false), 3500);
+      if (clearConfirmTimerRef.current !== null) {
+        window.clearTimeout(clearConfirmTimerRef.current);
+      }
+      clearConfirmTimerRef.current = window.setTimeout(() => {
+        clearConfirmTimerRef.current = null;
+        setConfirmClearHistory(false);
+      }, 3500);
       return;
+    }
+    if (clearConfirmTimerRef.current !== null) {
+      window.clearTimeout(clearConfirmTimerRef.current);
+      clearConfirmTimerRef.current = null;
     }
     setConfirmClearHistory(false);
     try {
@@ -122,7 +145,11 @@ export function MemoryTab({
     void navigator.clipboard?.writeText(text);
     setCopiedId(id);
     showToast(msg.memory.copiedToast, 1500);
-    window.setTimeout(() => {
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
       setCopiedId((cur) => (cur === id ? null : cur));
     }, 1500);
   };

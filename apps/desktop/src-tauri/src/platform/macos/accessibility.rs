@@ -66,7 +66,6 @@ fn is_likely_browser_app(app_name: &str) -> bool {
         || lower.contains("brave")
 }
 
-
 #[cfg(target_os = "macos")]
 impl AccessibilityProvider for MacOsPlatform {
     fn get_window_ui_tree(
@@ -475,4 +474,3 @@ impl AccessibilityProvider for MacOsPlatform {
         })
     }
 }
-

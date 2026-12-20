@@ -100,8 +100,9 @@ impl VadUtteranceGate {
                 self.pre_roll.push_back(s);
             }
             if speech_detected {
-                self.consecutive_voiced_samples =
-                    self.consecutive_voiced_samples.saturating_add(frame_16k.len());
+                self.consecutive_voiced_samples = self
+                    .consecutive_voiced_samples
+                    .saturating_add(frame_16k.len());
                 if self.consecutive_voiced_samples >= VAD_ARM_HOLD_SAMPLES {
                     self.armed_waiting_speech = false;
                     self.voiced_samples = self
@@ -500,10 +501,7 @@ fn open_default_mic_stream(
             .as_ref()
             .is_some_and(|flag| flag.load(Ordering::Relaxed));
         if media_suppressed {
-            let already_capturing = gate_ref
-                .lock()
-                .map(|g| g.is_capturing())
-                .unwrap_or(false);
+            let already_capturing = gate_ref.lock().map(|g| g.is_capturing()).unwrap_or(false);
             if !already_capturing {
                 // Suppress speaker media playback cleanly before wake-up while keeping UI calm
                 let _ = app.emit(
@@ -790,7 +788,7 @@ mod tests {
     fn vad_gate_discards_hours_of_silence_and_preserves_500ms_pre_roll_on_speech() {
         let mut gate = VadUtteranceGate::new(true);
         let silence_chunk = vec![0.001f32; 1600]; // 100ms
-        // Feed 120 seconds of silence (far beyond 60s max utterance cap)
+                                                  // Feed 120 seconds of silence (far beyond 60s max utterance cap)
         for _ in 0..1200 {
             let committed = gate.push_16k_frame(&silence_chunk, false);
             assert!(committed.is_empty());

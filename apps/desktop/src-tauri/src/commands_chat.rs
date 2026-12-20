@@ -94,6 +94,9 @@ fn handle_stream_side_effects(
                 );
             }
         }
+        "stage_stream_reset" => {
+            assistant_acc.clear();
+        }
         "delta" => {
             if let Some(txt) = json_val.get("text").and_then(|v| v.as_str()) {
                 assistant_acc.push_str(txt);

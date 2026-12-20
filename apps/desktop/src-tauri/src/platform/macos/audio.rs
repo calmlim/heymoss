@@ -1,11 +1,11 @@
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
 
+use super::MacOsPlatform;
 use crate::platform::traits::{
     AudioCaptureProvider, AudioSampleCallback, NativeAudioInputStream, PlatformError,
     PlatformResult,
 };
-use super::MacOsPlatform;
 
 type PcmCallbackFn = Box<dyn Fn(&[f32], u32) + Send + Sync>;
 
@@ -70,11 +70,7 @@ impl AudioCaptureProvider for MacOsPlatform {
         let cb_ptr = Box::into_raw(Box::new(on_samples));
         let mut err_ptr: *mut c_char = ptr::null_mut();
         let handle = unsafe {
-            heymoss_macos_aec_start(
-                rust_aec_pcm_trampoline,
-                cb_ptr as *mut c_void,
-                &mut err_ptr,
-            )
+            heymoss_macos_aec_start(rust_aec_pcm_trampoline, cb_ptr as *mut c_void, &mut err_ptr)
         };
         if handle.is_null() {
             unsafe {

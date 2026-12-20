@@ -1,8 +1,8 @@
 use std::ffi::c_void;
 use std::ptr;
 
-use crate::platform::traits::AudioCaptureProvider;
 use super::WindowsPlatform;
+use crate::platform::traits::AudioCaptureProvider;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

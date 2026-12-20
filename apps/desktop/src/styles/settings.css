@@ -2132,11 +2132,11 @@
 }
 
 .history-entry-card.role-user {
-  border-left: 2px solid rgba(56, 189, 248, 0.55);
+  border-inline-start: 2px solid rgba(56, 189, 248, 0.55);
 }
 
 .history-entry-card.role-assistant {
-  border-left: 2px solid rgba(52, 211, 153, 0.55);
+  border-inline-start: 2px solid rgba(52, 211, 153, 0.55);
 }
 
 .history-entry-meta {

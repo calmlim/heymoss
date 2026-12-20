@@ -297,4 +297,3 @@ impl SpeechRecognizerProvider for MacOsPlatform {
         native_speech::start_live_stream(language, on_partial)
     }
 }
-

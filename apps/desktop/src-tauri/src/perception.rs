@@ -172,7 +172,10 @@ impl PreCapturedScreenCache {
     }
 }
 
-fn is_foreground_blacklisted(fg: &crate::platform::traits::ForegroundAppInfo, blacklist: &[String]) -> bool {
+fn is_foreground_blacklisted(
+    fg: &crate::platform::traits::ForegroundAppInfo,
+    blacklist: &[String],
+) -> bool {
     let lower_name = fg.app_name.to_lowercase();
     let lower_id = fg.app_id.to_lowercase();
     let lower_title = fg.window_title.to_lowercase();

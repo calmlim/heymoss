@@ -452,17 +452,19 @@ mod tests {
         let path = dir.join("config.json");
 
         let mut cfg = HeyMossConfig::default();
-        cfg.model_routing.saved_profiles.push(super::SavedModelProfile {
-            id: "prof_custom_1".into(),
-            name: "Company Relay Claude".into(),
-            provider_id: "custom_openai".into(),
-            model: "claude-sonnet-4".into(),
-            base_url: Some("https://relay.example.com/v1".into()),
-            protocol: Some("anthropic".into()),
-            thinking_level: Some("low".into()),
-            secret_key: Some("profile:prof_custom_1".into()),
-            updated_at: Some(1_735_000_000_000),
-        });
+        cfg.model_routing
+            .saved_profiles
+            .push(super::SavedModelProfile {
+                id: "prof_custom_1".into(),
+                name: "Company Relay Claude".into(),
+                provider_id: "custom_openai".into(),
+                model: "claude-sonnet-4".into(),
+                base_url: Some("https://relay.example.com/v1".into()),
+                protocol: Some("anthropic".into()),
+                thinking_level: Some("low".into()),
+                secret_key: Some("profile:prof_custom_1".into()),
+                updated_at: Some(1_735_000_000_000),
+            });
         cfg.model_routing.active_profile_id = Some("prof_custom_1".into());
         cfg.model_routing.default_profile.secret_key = Some("profile:prof_custom_1".into());
 
@@ -502,7 +504,11 @@ mod tests {
         let legacy_loaded = load_config_from_path(&path);
         assert!(legacy_loaded.model_routing.saved_profiles.is_empty());
         assert!(legacy_loaded.model_routing.active_profile_id.is_none());
-        assert!(legacy_loaded.model_routing.default_profile.secret_key.is_none());
+        assert!(legacy_loaded
+            .model_routing
+            .default_profile
+            .secret_key
+            .is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

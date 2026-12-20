@@ -165,4 +165,3 @@ impl SecretProtectionProvider for MacOsPlatform {
             .map_err(|e| PlatformError::Internal(format!("failed setting 0600 on vault: {e}")))
     }
 }
-

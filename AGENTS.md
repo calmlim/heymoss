@@ -26,6 +26,8 @@
 ```bash
 pnpm -r typecheck
 pnpm -r test
-cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+pnpm --filter @heymoss/desktop build
+cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```

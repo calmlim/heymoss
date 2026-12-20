@@ -65,25 +65,63 @@ pub fn contains_secret_material(text: &str) -> bool {
     if lower.contains("-----begin ") && lower.contains("private key-----") {
         return true;
     }
-    for token in text.split(|c: char| {
+    text.split(|c: char| {
         c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ',' | ';' | '(' | ')' | '[' | ']')
-    }) {
-        let trimmed = token.trim_matches(|c: char| matches!(c, '=' | ':'));
-        if (trimmed.starts_with("sk-") && trimmed.len() >= 19)
-            || ((trimmed.starts_with("ghp_")
-                || trimmed.starts_with("gho_")
-                || trimmed.starts_with("ghu_")
-                || trimmed.starts_with("ghs_")
-                || trimmed.starts_with("ghr_"))
-                && trimmed.len() >= 24)
-            || (trimmed.starts_with("AKIA")
-                && trimmed.len() == 20
-                && trimmed[4..].chars().all(|c| c.is_ascii_alphanumeric()))
-        {
-            return true;
+    })
+    .any(looks_like_secret_token)
+}
+
+fn looks_like_secret_token(raw_token: &str) -> bool {
+    let trimmed = raw_token.trim_matches(|c: char| matches!(c, '=' | ':' | '.' | ','));
+    (trimmed.starts_with("sk-") && trimmed.len() >= 19)
+        || ((trimmed.starts_with("ghp_")
+            || trimmed.starts_with("gho_")
+            || trimmed.starts_with("ghu_")
+            || trimmed.starts_with("ghs_")
+            || trimmed.starts_with("ghr_"))
+            && trimmed.len() >= 24)
+        || (trimmed.starts_with("AKIA")
+            && trimmed.len() == 20
+            && trimmed[4..].chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
+/// Redacts accidental plaintext API keys or private key blocks before writing
+/// user/assistant conversation turns to `history.json` (Redline #5).
+pub fn redact_secret_tokens(text: &str) -> String {
+    let lower = text.to_lowercase();
+    if lower.contains("-----begin ") && lower.contains("private key-----") {
+        return "[REDACTED_PRIVATE_KEY]".into();
+    }
+    if !contains_secret_material(text) {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut start = 0usize;
+    for (idx, ch) in text.char_indices() {
+        let is_sep = ch.is_whitespace()
+            || matches!(ch, '"' | '\'' | '`' | ',' | ';' | '(' | ')' | '[' | ']');
+        if is_sep {
+            if idx > start {
+                let tok = &text[start..idx];
+                if looks_like_secret_token(tok) {
+                    out.push_str("[REDACTED_SECRET]");
+                } else {
+                    out.push_str(tok);
+                }
+            }
+            out.push(ch);
+            start = idx + ch.len_utf8();
         }
     }
-    false
+    if start < text.len() {
+        let tok = &text[start..];
+        if looks_like_secret_token(tok) {
+            out.push_str("[REDACTED_SECRET]");
+        } else {
+            out.push_str(tok);
+        }
+    }
+    out
 }
 
 fn app_data_dir() -> Result<PathBuf, String> {
@@ -130,9 +168,7 @@ pub fn load_chat_history_from_path(path: &Path) -> Vec<ChatHistoryEntry> {
     let Ok(mut items) = serde_json::from_str::<Vec<ChatHistoryEntry>>(&raw) else {
         return Vec::new();
     };
-    items.retain(|i| {
-        (i.role == "user" || i.role == "assistant") && !i.content.trim().is_empty()
-    });
+    items.retain(|i| (i.role == "user" || i.role == "assistant") && !i.content.trim().is_empty());
     if items.len() > MAX_PERSISTED_HISTORY_ITEMS {
         let drop_n = items.len() - MAX_PERSISTED_HISTORY_ITEMS;
         items.drain(..drop_n);
@@ -165,17 +201,19 @@ pub fn append_history_turn(
         .map(str::trim)
         .filter(|s| *s == "text" || *s == "voice")
         .map(ToOwned::to_owned);
+    let safe_u = redact_secret_tokens(u);
+    let safe_a = redact_secret_tokens(a);
     items.push(ChatHistoryEntry {
         id: next_id("msg-u"),
         role: "user".into(),
-        content: u.chars().take(MAX_HISTORY_CONTENT_CHARS).collect(),
+        content: safe_u.chars().take(MAX_HISTORY_CONTENT_CHARS).collect(),
         timestamp: ts,
         input_channel: ch,
     });
     items.push(ChatHistoryEntry {
         id: next_id("msg-a"),
         role: "assistant".into(),
-        content: a.chars().take(MAX_HISTORY_CONTENT_CHARS).collect(),
+        content: safe_a.chars().take(MAX_HISTORY_CONTENT_CHARS).collect(),
         timestamp: ts.saturating_add(1),
         input_channel: None,
     });
@@ -321,14 +359,31 @@ mod tests {
             reloaded[reloaded.len() - 2].input_channel.as_deref(),
             Some("voice")
         );
+
+        // Redline #5: accidental API keys in chat turns are redacted before persistence
+        let mut secret_hist = Vec::new();
+        assert!(append_history_turn(
+            &mut secret_hist,
+            "My token sk-live1234567890abcdef1234 failed",
+            "Please rotate sk-live1234567890abcdef1234 immediately",
+            Some("text"),
+        ));
+        assert!(!secret_hist[0].content.contains("sk-live"));
+        assert!(secret_hist[0].content.contains("[REDACTED_SECRET]"));
+        assert!(!secret_hist[1].content.contains("sk-live"));
     }
 
     #[test]
     fn user_memories_deduplicate_cap_and_delete_by_id_or_query() {
         let tmp = std::env::temp_dir().join(format!("heymoss-mem-test-{}.json", now_ms()));
         let mut mems = Vec::new();
-        let m1 = upsert_memory_item(&mut mems, None, "preference", "默认使用 Google Chrome 浏览器")
-            .unwrap();
+        let m1 = upsert_memory_item(
+            &mut mems,
+            None,
+            "preference",
+            "默认使用 Google Chrome 浏览器",
+        )
+        .unwrap();
         // Duplicate content refreshes existing item instead of duplicating
         let m1_dup =
             upsert_memory_item(&mut mems, None, "workflow", "默认使用 Google Chrome 浏览器")

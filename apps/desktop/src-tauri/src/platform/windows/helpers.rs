@@ -17,7 +17,11 @@ pub fn encode_powershell_utf16le_base64(script: &str) -> String {
 
 /// Computes aspect-ratio-preserving target dimensions bounded by `max_dimension_px`
 /// for full/LLM screen snapshots (`[256, 2048]`).
-pub fn compute_scaled_capture_dimensions(width: u32, height: u32, max_dimension_px: u32) -> (u32, u32) {
+pub fn compute_scaled_capture_dimensions(
+    width: u32,
+    height: u32,
+    max_dimension_px: u32,
+) -> (u32, u32) {
     compute_scaled_dimensions_with_min(width, height, max_dimension_px, 256)
 }
 
@@ -279,9 +283,18 @@ mod tests {
 
     #[test]
     fn scales_4k_display_preserving_aspect_ratio() {
-        assert_eq!(compute_scaled_capture_dimensions(3840, 2160, 1280), (1280, 720));
-        assert_eq!(compute_scaled_capture_dimensions(1080, 1920, 1280), (720, 1280));
-        assert_eq!(compute_scaled_capture_dimensions(1024, 768, 1280), (1024, 768));
+        assert_eq!(
+            compute_scaled_capture_dimensions(3840, 2160, 1280),
+            (1280, 720)
+        );
+        assert_eq!(
+            compute_scaled_capture_dimensions(1080, 1920, 1280),
+            (720, 1280)
+        );
+        assert_eq!(
+            compute_scaled_capture_dimensions(1024, 768, 1280),
+            (1024, 768)
+        );
     }
 
     #[test]
@@ -340,7 +353,10 @@ mod tests {
         assert_eq!(frame.display_id, "display:2");
 
         assert!(parse_win_capture_payload("", "main".into()).is_err());
-        assert!(parse_win_capture_payload(r#"{"base64":"","width":0,"height":0}"#, "main".into()).is_err());
+        assert!(
+            parse_win_capture_payload(r#"{"base64":"","width":0,"height":0}"#, "main".into())
+                .is_err()
+        );
     }
 
     #[test]
@@ -386,8 +402,14 @@ mod tests {
 
     #[test]
     fn scales_tiny_backdrop_thumbnail_without_256px_floor() {
-        assert_eq!(compute_scaled_thumbnail_dimensions(3840, 2160, 96), (96, 54));
-        assert_eq!(compute_scaled_thumbnail_dimensions(1080, 1920, 96), (54, 96));
+        assert_eq!(
+            compute_scaled_thumbnail_dimensions(3840, 2160, 96),
+            (96, 54)
+        );
+        assert_eq!(
+            compute_scaled_thumbnail_dimensions(1080, 1920, 96),
+            (54, 96)
+        );
     }
 
     #[test]
@@ -400,8 +422,8 @@ mod tests {
             ],
             "webTextExcerpt": "  Welcome to HeyMoss  "
         }"#;
-        let snap = parse_win_uia_payload(json, "Edge".into(), "display:2".into())
-            .expect("valid uia json");
+        let snap =
+            parse_win_uia_payload(json, "Edge".into(), "display:2".into()).expect("valid uia json");
         assert_eq!(snap.target_app, "Edge");
         assert_eq!(snap.display_id, "display:2");
         assert_eq!(snap.nodes.len(), 2);

@@ -5,7 +5,12 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::AppRuntimeState;
 
-pub(crate) fn ensure_pip_stream_pump(app: AppHandle, base_url: String, token: String, flag: Arc<AtomicBool>) {
+pub(crate) fn ensure_pip_stream_pump(
+    app: AppHandle,
+    base_url: String,
+    token: String,
+    flag: Arc<AtomicBool>,
+) {
     if flag.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -141,7 +146,9 @@ pub(crate) async fn pip_send_input(
 }
 
 #[tauri::command]
-pub(crate) async fn pip_snapshot(state: State<'_, AppRuntimeState>) -> Result<serde_json::Value, String> {
+pub(crate) async fn pip_snapshot(
+    state: State<'_, AppRuntimeState>,
+) -> Result<serde_json::Value, String> {
     let endpoint = state.sidecar.get_or_spawn().await?;
     let res = state
         .http
@@ -159,7 +166,10 @@ pub(crate) async fn pip_snapshot(state: State<'_, AppRuntimeState>) -> Result<se
 }
 
 #[tauri::command]
-pub(crate) async fn pip_stop(app: AppHandle, state: State<'_, AppRuntimeState>) -> Result<bool, String> {
+pub(crate) async fn pip_stop(
+    app: AppHandle,
+    state: State<'_, AppRuntimeState>,
+) -> Result<bool, String> {
     let endpoint = state.sidecar.get_or_spawn().await?;
     let res = state
         .http
@@ -178,7 +188,9 @@ pub(crate) async fn pip_stop(app: AppHandle, state: State<'_, AppRuntimeState>) 
 }
 
 #[tauri::command]
-pub(crate) async fn list_skills(state: State<'_, AppRuntimeState>) -> Result<serde_json::Value, String> {
+pub(crate) async fn list_skills(
+    state: State<'_, AppRuntimeState>,
+) -> Result<serde_json::Value, String> {
     let endpoint = state.sidecar.get_or_spawn().await?;
     let res = state
         .http
@@ -218,7 +230,10 @@ pub(crate) async fn save_skill(
 }
 
 #[tauri::command]
-pub(crate) async fn delete_skill(state: State<'_, AppRuntimeState>, id: String) -> Result<bool, String> {
+pub(crate) async fn delete_skill(
+    state: State<'_, AppRuntimeState>,
+    id: String,
+) -> Result<bool, String> {
     let endpoint = state.sidecar.get_or_spawn().await?;
     let res = state
         .http

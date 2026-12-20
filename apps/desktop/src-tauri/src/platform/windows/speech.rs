@@ -389,11 +389,7 @@ impl LiveSpeechStream for WindowsLiveSpeechStream {
         if let Some(handle) = self.reader_handle.take() {
             let _ = handle.join();
         }
-        let text = self
-            .acc
-            .lock()
-            .map(|g| g.combined())
-            .unwrap_or_default();
+        let text = self.acc.lock().map(|g| g.combined()).unwrap_or_default();
         Ok(if text.is_empty() { None } else { Some(text) })
     }
 

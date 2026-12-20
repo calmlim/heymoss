@@ -219,7 +219,11 @@ fn apply_window_rect_on_display(
     }
 }
 
-pub(crate) fn dispatch_action_overlay(app: &AppHandle, hide_gen: &Arc<AtomicU64>, event: ActionOverlayEvent) {
+pub(crate) fn dispatch_action_overlay(
+    app: &AppHandle,
+    hide_gen: &Arc<AtomicU64>,
+    event: ActionOverlayEvent,
+) {
     if event.kind == "clear" {
         hide_action_overlay(app, hide_gen);
         return;
@@ -448,7 +452,6 @@ pub(crate) fn toggle_window_visibility(app: &AppHandle, label: &str) -> Result<b
         Ok(true)
     }
 }
-
 
 #[tauri::command]
 pub(crate) fn sync_orb_window_layout(
@@ -683,13 +686,19 @@ pub(crate) fn trigger_voice_from_ui(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn show_ambient_stage(app: AppHandle, placement: AmbientStagePlacement) -> Result<(), String> {
+pub(crate) fn show_ambient_stage(
+    app: AppHandle,
+    placement: AmbientStagePlacement,
+) -> Result<(), String> {
     show_ambient_stage_window(&app, placement, false);
     Ok(())
 }
 
 #[tauri::command]
-pub(crate) fn resize_ambient_stage(app: AppHandle, placement: AmbientStagePlacement) -> Result<(), String> {
+pub(crate) fn resize_ambient_stage(
+    app: AppHandle,
+    placement: AmbientStagePlacement,
+) -> Result<(), String> {
     show_ambient_stage_window(&app, placement, true);
     Ok(())
 }

@@ -96,7 +96,6 @@ pub(super) fn macos_modifier_flags(modifiers: &[String]) -> u64 {
     flags
 }
 
-
 #[cfg(target_os = "macos")]
 fn glide_cursor_macos(
     platform: &MacOsPlatform,
@@ -125,7 +124,12 @@ fn glide_cursor_macos(
             }
         }
         if let Some(mv) = OwnedCf::from_raw(unsafe {
-            CGEventCreateMouseEvent(src_ptr, K_CG_EVENT_MOUSE_MOVED, CGPoint { x: wx, y: wy }, cg_btn)
+            CGEventCreateMouseEvent(
+                src_ptr,
+                K_CG_EVENT_MOUSE_MOVED,
+                CGPoint { x: wx, y: wy },
+                cg_btn,
+            )
         }) {
             unsafe { CGEventPost(K_CG_HID_EVENT_TAP, mv.as_ptr()) };
         }
@@ -341,12 +345,7 @@ impl InputController for MacOsPlatform {
 
         let release_at = |pt: (f64, f64)| {
             if let Some(up) = OwnedCf::from_raw(unsafe {
-                CGEventCreateMouseEvent(
-                    src_ptr,
-                    up_type,
-                    CGPoint { x: pt.0, y: pt.1 },
-                    cg_btn,
-                )
+                CGEventCreateMouseEvent(src_ptr, up_type, CGPoint { x: pt.0, y: pt.1 }, cg_btn)
             }) {
                 unsafe {
                     if mod_flags != 0 {
@@ -660,4 +659,3 @@ impl InputController for MacOsPlatform {
         }
     }
 }
-

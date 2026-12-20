@@ -91,6 +91,7 @@ mod native_win32 {
     pub const KEYEVENTF_KEYUP: u32 = 0x0002;
     pub const KEYEVENTF_UNICODE: u32 = 0x0004;
     pub const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x01;
+    pub const SW_RESTORE: i32 = 9;
 
     #[repr(C)]
     pub struct DataBlob {
@@ -162,6 +163,10 @@ mod native_win32 {
     extern "system" {
         pub fn GetForegroundWindow() -> Hwnd;
         pub fn SetForegroundWindow(hwnd: Hwnd) -> Bool;
+        pub fn BringWindowToTop(hwnd: Hwnd) -> Bool;
+        pub fn IsIconic(hwnd: Hwnd) -> Bool;
+        pub fn ShowWindow(hwnd: Hwnd, n_cmd_show: i32) -> Bool;
+        pub fn AttachThreadInput(id_attach: u32, id_attach_to: u32, f_attach: Bool) -> Bool;
         pub fn GetWindowTextW(hwnd: Hwnd, lp_string: *mut u16, n_max_count: i32) -> i32;
         pub fn GetWindowTextLengthW(hwnd: Hwnd) -> i32;
         pub fn GetWindowThreadProcessId(hwnd: Hwnd, lpdw_process_id: *mut u32) -> u32;
@@ -218,6 +223,7 @@ mod native_win32 {
     #[link(name = "kernel32")]
     extern "system" {
         pub fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
+        pub fn GetCurrentThreadId() -> u32;
     }
 
     pub fn window_title(hwnd: Hwnd) -> String {
@@ -451,7 +457,29 @@ impl FocusTracker for WindowsPlatform {
                 (&mut state as *mut FocusSearchState) as native_win32::Lparam,
             );
             if !state.found.is_null() {
-                native_win32::SetForegroundWindow(state.found);
+                let target_hwnd = state.found;
+                if native_win32::IsIconic(target_hwnd) != 0 {
+                    native_win32::ShowWindow(target_hwnd, native_win32::SW_RESTORE);
+                }
+                if native_win32::SetForegroundWindow(target_hwnd) == 0 {
+                    // Respect Windows Foreground Lock cleanly via transient thread-input attach
+                    // (standard Win32 API, zero hooks, AV-friendly).
+                    let fg_hwnd = native_win32::GetForegroundWindow();
+                    let cur_tid = native_win32::GetCurrentThreadId();
+                    let fg_tid = if fg_hwnd.is_null() {
+                        0
+                    } else {
+                        native_win32::GetWindowThreadProcessId(fg_hwnd, std::ptr::null_mut())
+                    };
+                    let attached = fg_tid != 0
+                        && fg_tid != cur_tid
+                        && native_win32::AttachThreadInput(cur_tid, fg_tid, 1) != 0;
+                    native_win32::BringWindowToTop(target_hwnd);
+                    native_win32::SetForegroundWindow(target_hwnd);
+                    if attached {
+                        native_win32::AttachThreadInput(cur_tid, fg_tid, 0);
+                    }
+                }
                 thread::sleep(Duration::from_millis(60));
             }
         }

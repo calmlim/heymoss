@@ -51,10 +51,7 @@ impl NormalizedRegion {
     }
 
     pub fn contains_point(self, px: f64, py: f64) -> bool {
-        px >= self.nx
-            && px <= self.nx + self.width
-            && py >= self.ny
-            && py <= self.ny + self.height
+        px >= self.nx && px <= self.nx + self.width && py >= self.ny && py <= self.ny + self.height
     }
 }
 
@@ -285,17 +282,30 @@ pub fn annotate_som_jpeg(
         let gap = scale;
         let pad_x = 3 * scale;
         let pad_y = 2 * scale;
-        let text_w = (digits.len() as i32) * char_w + ((digits.len().saturating_sub(1)) as i32) * gap;
+        let text_w =
+            (digits.len() as i32) * char_w + ((digits.len().saturating_sub(1)) as i32) * gap;
         let pill_w = text_w + pad_x * 2;
         let pill_h = char_h + pad_y * 2;
 
         let max_bx = ((w as i32) - pill_w - 1).max(1);
         let max_by = ((h as i32) - pill_h - 1).max(1);
         let candidates = [
-            ((cx - pill_w / 2).clamp(1, max_bx), (cy - 12 - pill_h).clamp(1, max_by)),
-            ((cx - pill_w / 2).clamp(1, max_bx), (cy + 12).clamp(1, max_by)),
-            ((cx + 12).clamp(1, max_bx), (cy - pill_h / 2).clamp(1, max_by)),
-            ((cx - 12 - pill_w).clamp(1, max_bx), (cy - pill_h / 2).clamp(1, max_by)),
+            (
+                (cx - pill_w / 2).clamp(1, max_bx),
+                (cy - 12 - pill_h).clamp(1, max_by),
+            ),
+            (
+                (cx - pill_w / 2).clamp(1, max_bx),
+                (cy + 12).clamp(1, max_by),
+            ),
+            (
+                (cx + 12).clamp(1, max_bx),
+                (cy - pill_h / 2).clamp(1, max_by),
+            ),
+            (
+                (cx - 12 - pill_w).clamp(1, max_bx),
+                (cy - pill_h / 2).clamp(1, max_by),
+            ),
         ];
         let overlaps = |x: i32, y: i32| -> bool {
             placed_boxes.iter().any(|&(px, py, pw, ph)| {
@@ -309,7 +319,14 @@ pub fn annotate_som_jpeg(
         placed_boxes.push((bx, by, pill_w, pill_h));
 
         blend_rect_fill(&mut canvas, bx, by, pill_w, pill_h, Rgba([12, 18, 28, 232]));
-        draw_rect_outline(&mut canvas, bx, by, pill_w, pill_h, Rgba([56, 226, 214, 245]));
+        draw_rect_outline(
+            &mut canvas,
+            bx,
+            by,
+            pill_w,
+            pill_h,
+            Rgba([56, 226, 214, 245]),
+        );
 
         let mut cursor_x = bx + pad_x;
         let text_y = by + pad_y;
@@ -376,16 +393,36 @@ fn draw_rect_outline(img: &mut RgbaImage, x: i32, y: i32, w: i32, h: i32, color:
 
 fn digit_bitmap_5x7(ch: u8) -> [u8; 7] {
     match ch {
-        b'0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-        b'1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        b'2' => [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
-        b'3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
-        b'4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-        b'5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-        b'6' => [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
-        b'7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-        b'8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-        b'9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
+        b'0' => [
+            0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
+        ],
+        b'1' => [
+            0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        b'2' => [
+            0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111,
+        ],
+        b'3' => [
+            0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        b'4' => [
+            0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
+        ],
+        b'5' => [
+            0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
+        ],
+        b'6' => [
+            0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110,
+        ],
+        b'7' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
+        ],
+        b'8' => [
+            0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
+        ],
+        b'9' => [
+            0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100,
+        ],
         _ => [0; 7],
     }
 }

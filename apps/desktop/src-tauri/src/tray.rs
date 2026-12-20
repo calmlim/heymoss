@@ -5,7 +5,9 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::config::resolve_effective_ui_language;
 use crate::platform::traits::TrayIconStyle;
-use crate::window_layout::{hide_action_overlay, hide_ambient_stage_window, toggle_window_visibility};
+use crate::window_layout::{
+    hide_action_overlay, hide_ambient_stage_window, toggle_window_visibility,
+};
 use crate::AppRuntimeState;
 
 pub(crate) const TRAY_ID: &str = "heymoss-main-tray";
@@ -84,7 +86,8 @@ pub(crate) fn resolve_tray_labels(language: &str) -> TrayLabels {
             quit: "Salir de HeyMoss",
             settings_title: "Configuración de HeyMoss",
             pip_title: "Navegador virtual HeyMoss",
-            emergency_stop_notice: "Parada de emergencia activada. Todas las tareas activas han sido detenidas.",
+            emergency_stop_notice:
+                "Parada de emergencia activada. Todas las tareas activas han sido detenidas.",
         }
     } else if lower.starts_with("fr") {
         TrayLabels {
@@ -96,7 +99,8 @@ pub(crate) fn resolve_tray_labels(language: &str) -> TrayLabels {
             quit: "Quitter HeyMoss",
             settings_title: "Paramètres HeyMoss",
             pip_title: "Navigateur virtuel HeyMoss",
-            emergency_stop_notice: "Arrêt d'urgence activé. Toutes les actions en cours ont été interrompues.",
+            emergency_stop_notice:
+                "Arrêt d'urgence activé. Toutes les actions en cours ont été interrompues.",
         }
     } else if lower.starts_with("de") {
         TrayLabels {
@@ -108,7 +112,8 @@ pub(crate) fn resolve_tray_labels(language: &str) -> TrayLabels {
             quit: "HeyMoss beenden",
             settings_title: "HeyMoss Einstellungen",
             pip_title: "HeyMoss Virtueller Browser",
-            emergency_stop_notice: "Not-Aus ausgelöst. Alle laufenden Aktionen wurden sofort gestoppt.",
+            emergency_stop_notice:
+                "Not-Aus ausgelöst. Alle laufenden Aktionen wurden sofort gestoppt.",
         }
     } else if lower.starts_with("pt") {
         TrayLabels {
@@ -120,7 +125,8 @@ pub(crate) fn resolve_tray_labels(language: &str) -> TrayLabels {
             quit: "Sair do HeyMoss",
             settings_title: "Configurações do HeyMoss",
             pip_title: "Navegador virtual HeyMoss",
-            emergency_stop_notice: "Parada de emergência acionada. Todas as tarefas ativas foram interrompidas.",
+            emergency_stop_notice:
+                "Parada de emergência acionada. Todas as tarefas ativas foram interrompidas.",
         }
     } else if lower.starts_with("ru") {
         TrayLabels {
@@ -157,7 +163,8 @@ pub(crate) fn resolve_tray_labels(language: &str) -> TrayLabels {
             quit: "Quit HeyMoss",
             settings_title: "HeyMoss Settings",
             pip_title: "HeyMoss Virtual Browser",
-            emergency_stop_notice: "Emergency stop triggered. All active actions and streams were halted.",
+            emergency_stop_notice:
+                "Emergency stop triggered. All active actions and streams were halted.",
         }
     }
 }
@@ -190,8 +197,13 @@ fn build_tray_menu<R: Runtime, M: Manager<R>>(
         None::<&str>,
     )?;
     let sep_top = PredefinedMenuItem::separator(manager)?;
-    let settings_item =
-        MenuItem::with_id(manager, "tray_settings", labels.settings, true, None::<&str>)?;
+    let settings_item = MenuItem::with_id(
+        manager,
+        "tray_settings",
+        labels.settings,
+        true,
+        None::<&str>,
+    )?;
     let stop_item = MenuItem::with_id(
         manager,
         "tray_emergency_stop",

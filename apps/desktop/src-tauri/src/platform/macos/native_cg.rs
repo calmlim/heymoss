@@ -76,11 +76,7 @@ extern "C" {
         buffer_size: isize,
         encoding: u32,
     ) -> u8;
-    pub fn CFNumberGetValue(
-        number: *const c_void,
-        the_type: isize,
-        value_ptr: *mut c_void,
-    ) -> u8;
+    pub fn CFNumberGetValue(number: *const c_void, the_type: isize, value_ptr: *mut c_void) -> u8;
     pub fn CFGetTypeID(cf: *const c_void) -> usize;
     pub fn CFStringGetTypeID() -> usize;
     pub fn CFArrayGetTypeID() -> usize;
@@ -161,8 +157,7 @@ extern "C" {
         attribute: *const c_void,
         value: *const c_void,
     ) -> i32;
-    pub fn AXValueGetValue(value: *const c_void, the_type: i32, value_ptr: *mut c_void)
-        -> bool;
+    pub fn AXValueGetValue(value: *const c_void, the_type: i32, value_ptr: *mut c_void) -> bool;
     pub fn AXUIElementGetTypeID() -> usize;
     pub fn AXValueGetTypeID() -> usize;
 }
@@ -518,9 +513,7 @@ pub fn find_window_bounds_cg(pid: u32, app_name: &str) -> Option<CGRect> {
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(0);
         let owner = dict_get_string(dict, &k_owner).unwrap_or_default();
-        if super::is_heymoss_process(&owner, "", win_pid)
-            || super::is_system_chrome_owner(&owner)
-        {
+        if super::is_heymoss_process(&owner, "", win_pid) || super::is_system_chrome_owner(&owner) {
             continue;
         }
 
