@@ -194,7 +194,7 @@ pub(crate) fn trigger_background_voice_precapture(
     cfg: HeyMossConfig,
     cache: Arc<PreCapturedScreenCache>,
 ) {
-    if cfg.execution_mode == "virtual_stage" {
+    if cfg.execution_mode == "virtual_stage" || cfg.screen_vision_paused {
         cache.clear();
         return;
     }
@@ -547,6 +547,24 @@ pub(crate) fn collect_desktop_context_and_optional_screen(
     let mut screen_capture_attached = false;
     let mut screen_capture_note: Option<String> = None;
 
+    if cfg.screen_vision_paused {
+        if let Some(cache) = precache {
+            cache.clear();
+        }
+        return DesktopContextSnapshot {
+            platform: platform.platform_name(),
+            captured_at,
+            privacy_locked: false,
+            active_window,
+            visible_windows,
+            permissions,
+            screen_capture_attached: false,
+            screen_capture_note: Some(
+                "Screen vision is paused by user No-Screen-Capture Privacy Shield; answer without taking screenshots or running OCR.".into(),
+            ),
+        };
+    }
+
     let wants_vision = turn.attachments.is_empty()
         && effective_mode != "virtual_stage"
         && intent_requests_screen_vision(&turn.text);
@@ -689,15 +707,16 @@ pub(crate) async fn sample_stage_backdrop_tone(
     nx: Option<f64>,
     ny: Option<f64>,
 ) -> Result<String, String> {
-    let blacklist = state
+    let (blacklist, vision_paused) = state
         .config
         .read()
-        .map(|c| c.privacy_blacklist_apps.clone())
-        .unwrap_or_default();
-    if state
-        .platform
-        .is_privacy_locked(&blacklist)
-        .unwrap_or(false)
+        .map(|c| (c.privacy_blacklist_apps.clone(), c.screen_vision_paused))
+        .unwrap_or_else(|_| (Vec::new(), false));
+    if vision_paused
+        || state
+            .platform
+            .is_privacy_locked(&blacklist)
+            .unwrap_or(false)
     {
         return Ok("mixed".into());
     }

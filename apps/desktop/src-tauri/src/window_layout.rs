@@ -13,7 +13,7 @@ use crate::AppRuntimeState;
 
 pub(crate) const ORB_CAPSULE_EXTRA_H: f64 = 52.0;
 pub(crate) const ORB_POPOVER_EXTRA_H: f64 = 236.0;
-pub(crate) const ORB_MENU_EXTRA_H: f64 = 368.0;
+pub(crate) const ORB_MENU_EXTRA_H: f64 = 424.0;
 
 pub(crate) fn resolve_overlay_extra_height(overlay_kind: &str) -> f64 {
     match overlay_kind {

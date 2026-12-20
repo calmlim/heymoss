@@ -262,6 +262,8 @@ pub struct HeyMossConfig {
     #[serde(default)]
     pub mcp_servers: Vec<McpServerConfig>,
     pub privacy_blacklist_apps: Vec<String>,
+    #[serde(default)]
+    pub screen_vision_paused: bool,
 }
 
 impl Default for HeyMossConfig {
@@ -326,6 +328,7 @@ impl Default for HeyMossConfig {
                 "Keychain Access".into(),
                 "KeePassXC".into(),
             ],
+            screen_vision_paused: false,
         }
     }
 }

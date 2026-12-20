@@ -153,6 +153,7 @@ export function PipStageWindow(): React.ReactElement {
       createdAt: Date.now(),
       updatedAt: Date.now(),
       replayCount: 0,
+      source: "manual",
     });
     setStatusMsg(msg.pip.savedSkill(host));
   };

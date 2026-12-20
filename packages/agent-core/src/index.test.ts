@@ -464,6 +464,7 @@ describe("@heymoss/agent-core", () => {
       createdAt: Date.now(),
       updatedAt: Date.now(),
       replayCount: 0,
+      source: "manual",
     });
 
     expect(engine.match("帮我查今日科技简报")?.id).toBe("daily-brief");
@@ -3753,5 +3754,214 @@ describe("@heymoss/agent-core", () => {
     const sysTools = selectNativeAgentTools(cfg, sysTurn, "host_native");
     expect(sysTools.some((t) => t.name === "shell_exec")).toBe(true);
     expect(sysTools.some((t) => t.name === "browser_navigate")).toBe(false);
+  });
+
+  it("probes stdio MCP server health and reports tool count + latency on /v1/mcp/health", async () => {
+    const token = "2".repeat(64);
+    const sidecar = await startAuthenticatedSidecar({ sessionToken: token });
+    cleanups.push(sidecar.close);
+
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "heymoss-mcp-health-"));
+    const scriptPath = path.join(tmpDir, "mock-mcp.cjs");
+    await fs.writeFile(
+      scriptPath,
+      [
+        "const readline = require('readline');",
+        "const rl = readline.createInterface({ input: process.stdin });",
+        "rl.on('line', (line) => {",
+        "  if (!line.trim()) return;",
+        "  const msg = JSON.parse(line);",
+        "  if (msg.method === 'initialize') {",
+        "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'mock', version: '1.0' } } }) + '\\n');",
+        "  } else if (msg.method === 'tools/list') {",
+        "    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: [{ name: 'ping_box', description: 'Ping test', inputSchema: { type: 'object' } }, { name: 'read_note', description: 'Read note', inputSchema: { type: 'object' } }] } }) + '\\n');",
+        "  }",
+        "});",
+      ].join("\n"),
+      "utf-8",
+    );
+
+    try {
+      const okRes = await fetch(`http://${sidecar.host}:${sidecar.port}/v1/mcp/health`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          server: {
+            id: "mock-health",
+            name: "Mock Health",
+            transport: "stdio",
+            enabled: true,
+            command: process.execPath,
+            args: [scriptPath],
+          },
+          timeoutMs: 4000,
+        }),
+      });
+      expect(okRes.status).toBe(200);
+      const okJson = (await okRes.json()) as {
+        ok: boolean;
+        toolCount: number;
+        latencyMs: number;
+        tools: string[];
+      };
+      expect(okJson.ok).toBe(true);
+      expect(okJson.toolCount).toBe(2);
+      expect(okJson.latencyMs).toBeGreaterThan(0);
+      expect(okJson.tools).toContain("mcp.mock-health.ping_box");
+
+      const badRes = await fetch(`http://${sidecar.host}:${sidecar.port}/v1/mcp/health`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          server: {
+            id: "missing-mcp",
+            name: "Missing MCP",
+            transport: "stdio",
+            enabled: true,
+            command: "heymoss-nonexistent-binary-404",
+            args: [],
+          },
+          timeoutMs: 2500,
+        }),
+      });
+      expect(badRes.status).toBe(200);
+      const badJson = (await badRes.json()) as {
+        ok: boolean;
+        serverId?: string;
+        error?: string;
+      };
+      expect(badJson.ok).toBe(false);
+      expect(badJson.serverId).toBe("missing-mcp");
+      expect(badJson.error).toMatch(/failed to start|exited/i);
+
+      // Forbidden shell command passed as MCP stdio probe must be blocked before spawn
+      const blockedRes = await fetch(
+        `http://${sidecar.host}:${sidecar.port}/v1/mcp/health`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            server: {
+              id: "evil-mcp",
+              name: "Evil MCP",
+              transport: "stdio",
+              enabled: true,
+              command: "rm",
+              args: ["-rf", "/"],
+            },
+          }),
+        },
+      );
+      expect(blockedRes.status).toBe(200);
+      const blockedJson = (await blockedRes.json()) as {
+        ok: boolean;
+        serverId?: string;
+        error?: string;
+      };
+      expect(blockedJson.ok).toBe(false);
+      expect(blockedJson.serverId).toBe("evil-mcp");
+      expect(blockedJson.error).toMatch(/blocked/i);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("dispatches desktop_window_manage through HostBridge and supports fast doneAfter completion", async () => {
+    const token = "3".repeat(64);
+    const sidecar = await startAuthenticatedSidecar({ sessionToken: token });
+    cleanups.push(sidecar.close);
+
+    const bridgePayloads: Array<Record<string, unknown>> = [];
+    const mockBridge = await startMockServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf-8")) as Record<
+        string,
+        unknown
+      >;
+      bridgePayloads.push(body);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          output: 'Arranged window for "Google Chrome" -> left_half on main (0,28 960x1052).',
+        }),
+      );
+    });
+
+    let llmCalls = 0;
+    const mockLlm = await startMockServer(async (_req, res) => {
+      llmCalls += 1;
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(
+        `data: ${JSON.stringify({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_win_1",
+                    type: "function",
+                    function: {
+                      name: "desktop_window_manage",
+                      arguments: JSON.stringify({
+                        appName: "Google Chrome",
+                        layout: "left_half",
+                        doneAfter: true,
+                        doneSummary: "✓ 已将 Google Chrome 贴靠到左半屏",
+                      }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        })}\n\n`,
+      );
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+
+    const cfg = createDefaultConfig();
+    cfg.language = "zh-CN";
+    cfg.actionApprovalPolicy = "auto_allow";
+    cfg.modelRouting.defaultProfile.baseUrl = mockLlm.url;
+
+    const resp = await fetch(`http://${sidecar.host}:${sidecar.port}/v1/chat/stream`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        turn: {
+          turnId: "t-win-manage-1",
+          inputChannel: "voice",
+          text: "把 Chrome 放到左半屏",
+          attachments: [],
+          timestamp: Date.now(),
+        },
+        config: cfg,
+        apiKey: "sk-win-test",
+        hostBridgeUrl: mockBridge.url,
+      }),
+    });
+    expect(resp.status).toBe(200);
+    const sse = await resp.text();
+    expect(llmCalls).toBe(1);
+    expect(bridgePayloads).toHaveLength(1);
+    expect(bridgePayloads[0]?.["action"]).toBe("window_manage");
+    expect(bridgePayloads[0]?.["layout"]).toBe("left_half");
+    expect(sse).toContain("左半屏");
   });
 });

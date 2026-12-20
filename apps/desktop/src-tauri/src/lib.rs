@@ -219,6 +219,9 @@ fn save_config(
     if !new_config.show_action_overlay {
         hide_action_overlay(&app, &state.overlay_hide_gen);
     }
+    if new_config.screen_vision_paused {
+        state.precaptured_screen.clear();
+    }
     let _ = app.emit("heymoss://config-updated", &new_config);
     Ok(new_config)
 }
@@ -839,6 +842,7 @@ pub fn run() {
             commands_pip_skills::save_skill,
             commands_pip_skills::delete_skill,
             commands_pip_skills::replay_skill,
+            commands_pip_skills::check_mcp_server_health,
             commands_chat::steer_autonomous_agent,
             commands_chat::submit_user_turn,
         ])

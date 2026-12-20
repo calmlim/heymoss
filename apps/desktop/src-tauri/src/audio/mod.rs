@@ -876,7 +876,10 @@ mod tests {
                 diff_sq += d * d;
                 prev = s;
             }
-            ((sum_sq / buf.len() as f32).sqrt(), (diff_sq / buf.len() as f32).sqrt())
+            (
+                (sum_sq / buf.len() as f32).sqrt(),
+                (diff_sq / buf.len() as f32).sqrt(),
+            )
         };
 
         // 1. Human vocal formants (220Hz fundamental + 880Hz harmonic) -> accepted

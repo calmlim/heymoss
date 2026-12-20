@@ -10,6 +10,7 @@ import {
   ChevronRightIcon,
   CommandIcon,
   CpuModelIcon,
+  EyeOffIcon,
   HistoryClockIcon,
   MicIcon,
   MoonSleepIcon,
@@ -29,6 +30,7 @@ interface Props {
   onClose: () => void;
   onToggleAutoListen: () => void;
   onToggleSilentMode: () => void;
+  onToggleVisionShield: () => void;
   onTogglePrivacyLock: () => void;
   onSwitchModel: (profileId: string, profileName: string) => void;
   onOpenCommandBar: () => void;
@@ -43,6 +45,7 @@ export function OrbContextMenu({
   onClose,
   onToggleAutoListen,
   onToggleSilentMode,
+  onToggleVisionShield,
   onTogglePrivacyLock,
   onSwitchModel,
   onOpenCommandBar,
@@ -53,6 +56,7 @@ export function OrbContextMenu({
 
   const isMuted = config.outputMode === "silent_hud";
   const isAutoListen = config.voiceEngine.startupMode === "auto_listen";
+  const isVisionShieldOn = Boolean(config.screenVisionPaused);
   const isPrivacyLocked = orbState === "privacy_locked";
 
   const normalizedRouting = useMemo(
@@ -150,6 +154,21 @@ export function OrbContextMenu({
       >
         <span>{isMuted ? msg.orb.ctxSilentOff : msg.orb.ctxSilentOn}</span>
         {isMuted ? <VolumeOnIcon size={13} /> : <VolumeOffIcon size={13} />}
+      </button>
+      <button
+        type="button"
+        className={`ctx-item ${isVisionShieldOn ? "selected" : ""}`}
+        onClick={() => {
+          onClose();
+          onToggleVisionShield();
+        }}
+      >
+        <span>
+          {isVisionShieldOn
+            ? msg.orb.ctxVisionShieldOff
+            : msg.orb.ctxVisionShieldOn}
+        </span>
+        <EyeOffIcon size={13} />
       </button>
       <button
         type="button"

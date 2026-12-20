@@ -287,6 +287,38 @@ impl ScreenPerceptionProvider for MockPlatform {
             .and_then(|mut q| q.pop_front()))
     }
 
+    fn manage_window_layout(
+        &self,
+        target: Option<&ExternalWindowRef>,
+        spec: &crate::platform::traits::WindowManageSpec,
+    ) -> PlatformResult<String> {
+        let displays = self.list_displays();
+        let target_disp = match spec.display_id.as_deref() {
+            Some("next") if displays.len() > 1 => &displays[1],
+            Some(did) => displays
+                .iter()
+                .find(|d| d.display_id == did)
+                .unwrap_or(&displays[0]),
+            None if spec.preset == crate::platform::traits::WindowLayoutPreset::NextDisplay
+                && displays.len() > 1 =>
+            {
+                &displays[1]
+            }
+            _ => &displays[0],
+        };
+        let (x, y, w, h) =
+            crate::platform::traits::compute_window_target_rect(target_disp, spec, 24.0, 0.0);
+        let label = target
+            .map(|t| t.app_name.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("active");
+        Ok(format!(
+            "Arranged window \"{label}\" to {} on display \"{}\" ({x:.0},{y:.0} {w:.0}x{h:.0})",
+            spec.preset.as_str(),
+            target_disp.display_id
+        ))
+    }
+
     fn ocr_active_screen(&self, _language: &str) -> PlatformResult<OcrScreenResult> {
         Ok(OcrScreenResult {
             blocks: vec![OcrTextBlock {

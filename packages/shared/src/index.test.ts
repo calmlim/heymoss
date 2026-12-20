@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   ActionOverlayEventSchema,
+  BUILTIN_MCP_PRESETS,
   ChatStreamEventSchema,
   DisplayNormalizedCoordSchema,
   HeyMossConfigSchema,
   HeyMossSkillSchema,
+  McpHealthCheckResultSchema,
   NormalizedRectSchema,
   PROVIDER_PRESETS,
   PipUserInputSchema,
@@ -464,5 +466,32 @@ describe("@heymoss/shared schemas", () => {
     expect(parsed.modelRouting.activeProfileId).toBe(secondId);
     expect(parsed.voiceEngine.echoCancellation).toBe(true);
     expect(parsed.voiceEngine.pauseListenOnSystemAudio).toBe(false);
+    expect(parsed.screenVisionPaused).toBe(false);
+  });
+
+  it("exposes zero-python community MCP presets and validates health probe & vision shield schemas", () => {
+    expect(BUILTIN_MCP_PRESETS.length).toBeGreaterThanOrEqual(5);
+    const ids = new Set(BUILTIN_MCP_PRESETS.map((p) => p.id));
+    expect(ids.size).toBe(BUILTIN_MCP_PRESETS.length);
+    for (const preset of BUILTIN_MCP_PRESETS) {
+      expect(preset.command).toBe("npx");
+      expect(preset.args.length).toBeGreaterThan(0);
+    }
+
+    const health = McpHealthCheckResultSchema.parse({
+      ok: true,
+      serverId: "filesystem",
+      latencyMs: 84,
+      toolCount: 6,
+      tools: ["mcp.filesystem.read_file"],
+    });
+    expect(health.ok).toBe(true);
+    expect(health.toolCount).toBe(6);
+
+    const shielded = HeyMossConfigSchema.parse({
+      ...createDefaultConfig(),
+      screenVisionPaused: true,
+    });
+    expect(shielded.screenVisionPaused).toBe(true);
   });
 });

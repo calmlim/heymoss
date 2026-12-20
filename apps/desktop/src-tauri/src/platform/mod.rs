@@ -292,4 +292,78 @@ mod tests {
         let ratio = compute_patch_change_ratio(&white_patch, &partial);
         assert!((ratio - 0.25).abs() < 0.001, "expected ~0.25, got {ratio}");
     }
+
+    #[test]
+    fn compute_window_target_rect_handles_presets_multi_monitor_and_insets() {
+        use super::traits::{
+            compute_window_target_rect, DisplayBoundsInfo, WindowLayoutPreset, WindowManageSpec,
+        };
+
+        let main = DisplayBoundsInfo {
+            display_id: "main".into(),
+            origin_x: 0.0,
+            origin_y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+            scale_factor: 2.0,
+            is_main: true,
+            physical_bounds: None,
+        };
+        let left_4k = DisplayBoundsInfo {
+            display_id: "display:2".into(),
+            origin_x: -2560.0,
+            origin_y: 0.0,
+            width: 2560.0,
+            height: 1440.0,
+            scale_factor: 2.0,
+            is_main: false,
+            physical_bounds: None,
+        };
+        let make_spec = |preset: WindowLayoutPreset| WindowManageSpec {
+            preset,
+            display_id: None,
+            rect: None,
+        };
+
+        let left =
+            compute_window_target_rect(&main, &make_spec(WindowLayoutPreset::LeftHalf), 28.0, 0.0);
+        assert_eq!(left, (0.0, 28.0, 960.0, 1052.0));
+
+        let right =
+            compute_window_target_rect(&main, &make_spec(WindowLayoutPreset::RightHalf), 0.0, 44.0);
+        assert_eq!(right, (960.0, 0.0, 960.0, 1036.0));
+
+        let top =
+            compute_window_target_rect(&main, &make_spec(WindowLayoutPreset::TopHalf), 28.0, 0.0);
+        assert_eq!(top, (0.0, 28.0, 1920.0, 526.0));
+
+        let bottom = compute_window_target_rect(
+            &main,
+            &make_spec(WindowLayoutPreset::BottomHalf),
+            28.0,
+            0.0,
+        );
+        assert_eq!(bottom, (0.0, 554.0, 1920.0, 526.0));
+
+        let max_rect =
+            compute_window_target_rect(&main, &make_spec(WindowLayoutPreset::Maximize), 28.0, 0.0);
+        assert_eq!(max_rect, (0.0, 28.0, 1920.0, 1052.0));
+
+        let center =
+            compute_window_target_rect(&left_4k, &make_spec(WindowLayoutPreset::Center), 0.0, 0.0);
+        assert!((center.0 - (-2560.0 + (2560.0 - (2560.0 * 0.72_f64).round()) * 0.5)).abs() < 1.0);
+        assert!((center.2 - (2560.0 * 0.72_f64).round()).abs() < 1.0);
+
+        let custom = compute_window_target_rect(
+            &left_4k,
+            &WindowManageSpec {
+                preset: WindowLayoutPreset::Custom,
+                display_id: None,
+                rect: Some((0.25, 0.25, 0.5, 0.5)),
+            },
+            0.0,
+            0.0,
+        );
+        assert_eq!(custom, (-1920.0, 360.0, 1280.0, 720.0));
+    }
 }

@@ -8,6 +8,8 @@ import {
   type ChatStreamEvent,
   type HeyMossConfig,
   type HeyMossSkill,
+  type McpHealthCheckResult,
+  type McpServerConfig,
   type ModelProfile,
   type OrbState,
   type PipFrameEvent,
@@ -481,6 +483,21 @@ export async function replaySkill(
 ): Promise<{ ok?: boolean; stepsExecuted?: number; tokensSpent?: number }> {
   if (!isTauriRuntime()) return { ok: true, stepsExecuted: 1, tokensSpent: 0 };
   return invoke("replay_skill", { id });
+}
+
+export async function checkMcpServerHealth(
+  server: McpServerConfig,
+): Promise<McpHealthCheckResult> {
+  if (!isTauriRuntime()) {
+    return {
+      ok: true,
+      serverId: server.id,
+      latencyMs: 42,
+      toolCount: 3,
+      tools: [`mcp.${server.id}.sample`],
+    };
+  }
+  return invoke<McpHealthCheckResult>("check_mcp_server_health", { server });
 }
 
 export interface RuntimeBootstrapInfo {

@@ -157,6 +157,7 @@ extern "C" {
         attribute: *const c_void,
         value: *const c_void,
     ) -> i32;
+    pub fn AXValueCreate(the_type: i32, value_ptr: *const c_void) -> *const c_void;
     pub fn AXValueGetValue(value: *const c_void, the_type: i32, value_ptr: *mut c_void) -> bool;
     pub fn AXUIElementGetTypeID() -> usize;
     pub fn AXValueGetTypeID() -> usize;
@@ -598,6 +599,36 @@ pub fn ax_get_point(elem: *const c_void, attr_name: &str) -> Option<CGPoint> {
             None
         }
     }
+}
+
+pub fn ax_set_point(elem: *const c_void, attr_name: &str, pt: CGPoint) -> bool {
+    let Some(attr_cf) = cf_str(attr_name) else {
+        return false;
+    };
+    let Some(val) = OwnedCf::from_raw(unsafe {
+        AXValueCreate(
+            K_AX_VALUE_TYPE_CGPOINT,
+            (&pt as *const CGPoint) as *const c_void,
+        )
+    }) else {
+        return false;
+    };
+    unsafe { AXUIElementSetAttributeValue(elem, attr_cf.as_ptr(), val.as_ptr()) == 0 }
+}
+
+pub fn ax_set_size(elem: *const c_void, attr_name: &str, sz: CGSize) -> bool {
+    let Some(attr_cf) = cf_str(attr_name) else {
+        return false;
+    };
+    let Some(val) = OwnedCf::from_raw(unsafe {
+        AXValueCreate(
+            K_AX_VALUE_TYPE_CGSIZE,
+            (&sz as *const CGSize) as *const c_void,
+        )
+    }) else {
+        return false;
+    };
+    unsafe { AXUIElementSetAttributeValue(elem, attr_cf.as_ptr(), val.as_ptr()) == 0 }
 }
 
 pub fn ax_get_size(elem: *const c_void, attr_name: &str) -> Option<CGSize> {

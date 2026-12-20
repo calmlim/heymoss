@@ -287,3 +287,25 @@ pub(crate) async fn replay_skill(
         .await
         .map_err(|e| format!("Invalid skill replay response: {e}"))
 }
+
+#[tauri::command]
+pub(crate) async fn check_mcp_server_health(
+    state: State<'_, AppRuntimeState>,
+    server: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let endpoint = state.sidecar.get_or_spawn().await?;
+    let res = state
+        .http
+        .post(format!("{}/v1/mcp/health", endpoint.base_url()))
+        .header(
+            "Authorization",
+            format!("Bearer {}", state.sidecar.session_token()),
+        )
+        .json(&serde_json::json!({ "server": server }))
+        .send()
+        .await
+        .map_err(|e| format!("Failed checking MCP server health: {e}"))?;
+    res.json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("Invalid MCP health payload: {e}"))
+}

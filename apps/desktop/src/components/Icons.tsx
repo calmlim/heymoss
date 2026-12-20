@@ -220,6 +220,21 @@ export const HistoryClockIcon = ({ size = 14, className }: IconProps) => (
   </svg>
 );
 
+export const EyeOffIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-6 0-9.5-5.5-10-8a15.3 15.3 0 0 1 4.06-5.94" />
+    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6 0 9.5 5.5 10 8a15.2 15.2 0 0 1-2.16 3.56" />
+    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+    <path d="m2 2 20 20" />
+  </svg>
+);
+
+export const ActivityPulseIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M22 12h-4l-3 7-6-14-3 7H2" />
+  </svg>
+);
+
 export const BrandWispMark = ({ size = 22 }: { size?: number }) => {
   const uid = useId().replace(/:/g, "");
   const bodyId = `heymoss-wisp-body-${uid}`;

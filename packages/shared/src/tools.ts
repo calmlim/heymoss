@@ -16,6 +16,66 @@ export const McpServerConfigSchema = z.object({
 });
 export type McpServerConfig = z.infer<typeof McpServerConfigSchema>;
 
+export const McpHealthCheckResultSchema = z.object({
+  ok: z.boolean(),
+  serverId: z.string(),
+  latencyMs: z.number().nonnegative(),
+  toolCount: z.number().int().nonnegative().default(0),
+  tools: z.array(z.string()).default([]),
+  error: z.string().optional(),
+});
+export type McpHealthCheckResult = z.infer<typeof McpHealthCheckResultSchema>;
+
+export interface McpPresetTemplate {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  description: string;
+}
+
+/**
+ * Curated open-source community MCP server presets requiring zero Python runtime
+ * (pure Node/npx standard Model Context Protocol servers, Red Lines #2 & #6).
+ */
+export const BUILTIN_MCP_PRESETS: readonly McpPresetTemplate[] = [
+  {
+    id: "filesystem",
+    name: "Filesystem",
+    command: "npx",
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "."],
+    description: "Structured workspace file search & edit tools",
+  },
+  {
+    id: "memory",
+    name: "Knowledge Graph",
+    command: "npx",
+    args: ["-y", "@modelcontextprotocol/server-memory"],
+    description: "Persistent entity & relation graph memory",
+  },
+  {
+    id: "sequential-thinking",
+    name: "Sequential Thinking",
+    command: "npx",
+    args: ["-y", "@modelcontextprotocol/server-sequential-thinking"],
+    description: "Step-by-step dynamic reasoning scratchpad",
+  },
+  {
+    id: "playwright",
+    name: "Playwright",
+    command: "npx",
+    args: ["-y", "@playwright/mcp@latest"],
+    description: "Official Playwright accessibility-tree browser tools",
+  },
+  {
+    id: "github",
+    name: "GitHub",
+    command: "npx",
+    args: ["-y", "@modelcontextprotocol/server-github"],
+    description: "Issues, PRs, code search & repository workflows",
+  },
+];
+
 export const ToolSourceSchema = z.enum([
   "tier0_local",
   "builtin_os",

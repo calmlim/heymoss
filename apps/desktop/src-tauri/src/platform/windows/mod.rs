@@ -91,6 +91,7 @@ mod native_win32 {
     pub const KEYEVENTF_KEYUP: u32 = 0x0002;
     pub const KEYEVENTF_UNICODE: u32 = 0x0004;
     pub const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x01;
+    pub const SW_SHOWNORMAL: i32 = 1;
     pub const SW_RESTORE: i32 = 9;
 
     #[repr(C)]
@@ -166,6 +167,14 @@ mod native_win32 {
         pub fn BringWindowToTop(hwnd: Hwnd) -> Bool;
         pub fn IsIconic(hwnd: Hwnd) -> Bool;
         pub fn ShowWindow(hwnd: Hwnd, n_cmd_show: i32) -> Bool;
+        pub fn MoveWindow(
+            hwnd: Hwnd,
+            x: i32,
+            y: i32,
+            width: i32,
+            height: i32,
+            repaint: Bool,
+        ) -> Bool;
         pub fn AttachThreadInput(id_attach: u32, id_attach_to: u32, f_attach: Bool) -> Bool;
         pub fn GetWindowTextW(hwnd: Hwnd, lp_string: *mut u16, n_max_count: i32) -> i32;
         pub fn GetWindowTextLengthW(hwnd: Hwnd) -> i32;

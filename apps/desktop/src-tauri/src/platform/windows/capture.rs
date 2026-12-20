@@ -130,6 +130,127 @@ impl ScreenPerceptionProvider for WindowsPlatform {
         self.capture_display_screen(max_dimension_px, None)
     }
 
+    fn manage_window_layout(
+        &self,
+        target: Option<&ExternalWindowRef>,
+        spec: &crate::platform::traits::WindowManageSpec,
+    ) -> PlatformResult<String> {
+        use crate::platform::traits::{compute_window_target_rect, WindowLayoutPreset};
+
+        let mut hwnd = std::ptr::null_mut();
+        let mut app_label = String::new();
+        if let Some(t) = target {
+            app_label = t.app_name.clone();
+            let mut state = FocusSearchState {
+                target_pid: t.pid,
+                target_name_lower: t.app_name.trim().to_lowercase(),
+                found: std::ptr::null_mut(),
+            };
+            unsafe {
+                native_win32::EnumWindows(
+                    find_focus_hwnd_cb,
+                    (&mut state as *mut FocusSearchState) as native_win32::Lparam,
+                );
+            }
+            hwnd = state.found;
+        }
+        if hwnd.is_null() {
+            let fg = unsafe { native_win32::GetForegroundWindow() };
+            if !fg.is_null() && native_win32::window_pid(fg) != std::process::id() {
+                hwnd = fg;
+                app_label = native_win32::window_title(fg);
+            }
+        }
+        if hwnd.is_null() {
+            return Err(PlatformError::Internal(
+                "No target external window found to reposition or resize.".into(),
+            ));
+        }
+
+        let geoms = win32_list_display_geoms();
+        if geoms.is_empty() {
+            return Err(PlatformError::Internal(
+                "No active Windows displays available".into(),
+            ));
+        }
+        let phys_bounds: Vec<DisplayBoundsInfo> = geoms
+            .iter()
+            .map(|g| g.to_physical_bounds_for_matching())
+            .collect();
+        let cur_disp_id = self.resolve_display_for_target(target);
+        let requested_disp = spec
+            .display_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let target_bounds = if spec.preset == WindowLayoutPreset::NextDisplay
+            || requested_disp.is_some_and(|d| d.eq_ignore_ascii_case("next"))
+        {
+            if phys_bounds.len() > 1 {
+                let idx = phys_bounds
+                    .iter()
+                    .position(|d| d.display_id == cur_disp_id)
+                    .unwrap_or(0);
+                phys_bounds[(idx + 1) % phys_bounds.len()].clone()
+            } else {
+                phys_bounds[0].clone()
+            }
+        } else if let Some(did) = requested_disp {
+            phys_bounds
+                .iter()
+                .find(|d| d.display_id == did)
+                .cloned()
+                .unwrap_or_else(|| phys_bounds[0].clone())
+        } else {
+            phys_bounds
+                .iter()
+                .find(|d| d.display_id == cur_disp_id)
+                .cloned()
+                .unwrap_or_else(|| phys_bounds[0].clone())
+        };
+
+        // Reserve DPI-scaled bottom taskbar inset (~44 logical px on primary monitor)
+        let bottom_inset = if target_bounds.is_main {
+            44.0 * target_bounds.scale_factor.clamp(1.0, 3.0)
+        } else {
+            0.0
+        };
+        let (tx, ty, tw, th) = compute_window_target_rect(&target_bounds, spec, 0.0, bottom_inset);
+
+        unsafe {
+            native_win32::ShowWindow(hwnd, native_win32::SW_SHOWNORMAL);
+            let ok = native_win32::MoveWindow(
+                hwnd,
+                tx.round() as i32,
+                ty.round() as i32,
+                tw.round().max(240.0) as i32,
+                th.round().max(180.0) as i32,
+                1,
+            );
+            if ok == 0 {
+                return Err(PlatformError::Internal(
+                    "Windows MoveWindow rejected the requested window geometry.".into(),
+                ));
+            }
+        }
+
+        Ok(format!(
+            "Arranged window \"{}\" to {} on display \"{}\" ({:.0},{:.0} {:.0}x{:.0})",
+            if app_label.is_empty() {
+                "active"
+            } else {
+                &app_label
+            },
+            spec.preset.as_str(),
+            target_bounds.display_id,
+            tx,
+            ty,
+            tw,
+            th
+        ))
+    }
+
     fn capture_display_screen(
         &self,
         max_dimension_px: u32,

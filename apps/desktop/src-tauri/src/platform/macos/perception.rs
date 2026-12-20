@@ -992,6 +992,170 @@ impl ScreenPerceptionProvider for MacOsPlatform {
         }
     }
 
+    fn manage_window_layout(
+        &self,
+        target: Option<&ExternalWindowRef>,
+        spec: &crate::platform::traits::WindowManageSpec,
+    ) -> PlatformResult<String> {
+        use crate::platform::traits::{compute_window_target_rect, WindowLayoutPreset};
+        use native_cg::*;
+
+        if !has_accessibility_permission() {
+            return Err(PlatformError::PermissionDenied("accessibility".into()));
+        }
+
+        let resolved_ref = target
+            .cloned()
+            .or_else(|| {
+                self.get_foreground_app().ok().and_then(|fg| {
+                    if !fg.is_heymoss_self && !fg.app_name.is_empty() {
+                        Some(ExternalWindowRef {
+                            app_id: fg.app_id,
+                            app_name: fg.app_name,
+                            window_title: fg.window_title,
+                            pid: fg.pid,
+                        })
+                    } else {
+                        None
+                    }
+                })
+            })
+            .or_else(|| self.get_last_external_target().ok());
+
+        let (pid, app_label) = if let Some(ref ext) = resolved_ref {
+            if ext.pid > 0 {
+                (ext.pid, ext.app_name.clone())
+            } else {
+                let want_lower = ext.app_name.trim().to_lowercase();
+                let want_canon = canonicalize_macos_app_name(&ext.app_name).to_lowercase();
+                let found = query_visible_cg_windows(16).into_iter().find(|w| {
+                    let wl = w.app_name.to_lowercase();
+                    let wc = canonicalize_macos_app_name(&w.app_name).to_lowercase();
+                    wl == want_lower
+                        || wl == want_canon
+                        || wc == want_lower
+                        || wc == want_canon
+                        || wl.contains(&want_lower)
+                        || wc.contains(&want_canon)
+                });
+                match found.and_then(|w| w.pid.map(|p| (p, w.app_name))) {
+                    Some(pair) => pair,
+                    None => (0, ext.app_name.clone()),
+                }
+            }
+        } else {
+            query_visible_cg_windows(8)
+                .into_iter()
+                .find_map(|w| w.pid.map(|p| (p, w.app_name)))
+                .unwrap_or((0, String::new()))
+        };
+
+        if pid == 0 {
+            return Err(PlatformError::Internal(
+                "No target external window found to reposition or resize.".into(),
+            ));
+        }
+
+        let app_elem = OwnedCf::from_raw(unsafe { AXUIElementCreateApplication(pid as i32) })
+            .ok_or_else(|| {
+                PlatformError::Internal("Failed opening AXUIElement for target app".into())
+            })?;
+        let win_elem = ax_copy_attr(app_elem.as_ptr(), "AXFocusedWindow")
+            .or_else(|| ax_copy_attr(app_elem.as_ptr(), "AXMainWindow"))
+            .or_else(|| {
+                let wins = ax_copy_attr(app_elem.as_ptr(), "AXWindows")?;
+                unsafe {
+                    if CFGetTypeID(wins.as_ptr()) != CFArrayGetTypeID()
+                        || CFArrayGetCount(wins.as_ptr()) <= 0
+                    {
+                        return None;
+                    }
+                    OwnedCf::retain_borrowed(CFArrayGetValueAtIndex(wins.as_ptr(), 0))
+                }
+            })
+            .ok_or_else(|| {
+                PlatformError::Internal(format!(
+                    "Target app '{}' has no accessible window to manage.",
+                    app_label
+                ))
+            })?;
+
+        let all_displays: Vec<DisplayBoundsInfo> = list_active_displays()
+            .into_iter()
+            .map(|(_, _, info)| info)
+            .collect();
+        if all_displays.is_empty() {
+            return Err(PlatformError::Internal(
+                "No active displays available".into(),
+            ));
+        }
+
+        let current_disp = self.resolve_target_display_info(resolved_ref.as_ref()).2;
+        let requested_disp = spec
+            .display_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+
+        let target_bounds = if spec.preset == WindowLayoutPreset::NextDisplay
+            || requested_disp.is_some_and(|d| d.eq_ignore_ascii_case("next"))
+        {
+            if all_displays.len() > 1 {
+                let cur_idx = all_displays
+                    .iter()
+                    .position(|d| d.display_id == current_disp.display_id)
+                    .unwrap_or(0);
+                all_displays[(cur_idx + 1) % all_displays.len()].clone()
+            } else {
+                current_disp
+            }
+        } else if let Some(did) = requested_disp {
+            all_displays
+                .iter()
+                .find(|d| d.display_id == did)
+                .cloned()
+                .unwrap_or(current_disp)
+        } else {
+            current_disp
+        };
+
+        let top_inset = if target_bounds.is_main { 25.0 } else { 24.0 };
+        let (tx, ty, tw, th) = compute_window_target_rect(&target_bounds, spec, top_inset, 6.0);
+        let pos = CGPoint { x: tx, y: ty };
+        let sz = CGSize {
+            width: tw,
+            height: th,
+        };
+
+        // Cross-display move reliability: set position -> size -> re-set position so apps
+        // constrained by a previous display's dimensions settle cleanly on the destination monitor.
+        let pos_ok = ax_set_point(win_elem.as_ptr(), "AXPosition", pos);
+        let size_ok = ax_set_size(win_elem.as_ptr(), "AXSize", sz);
+        let _ = ax_set_point(win_elem.as_ptr(), "AXPosition", pos);
+
+        if !pos_ok && !size_ok {
+            return Err(PlatformError::Internal(format!(
+                "Window '{}' refused AXPosition/AXSize updates (may be full-screen or non-resizable).",
+                app_label
+            )));
+        }
+
+        Ok(format!(
+            "Arranged window \"{}\" to {} on display \"{}\" ({:.0},{:.0} {:.0}x{:.0})",
+            if app_label.is_empty() {
+                "active"
+            } else {
+                &app_label
+            },
+            spec.preset.as_str(),
+            target_bounds.display_id,
+            tx,
+            ty,
+            tw,
+            th
+        ))
+    }
+
     fn capture_local_patch(
         &self,
         coord: &DisplayNormalizedCoord,

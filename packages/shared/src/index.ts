@@ -179,6 +179,7 @@ export const HeyMossConfigSchema = z.object({
   voiceEngine: VoiceEngineConfigSchema,
   mcpServers: z.array(McpServerConfigSchema).default([]),
   privacyBlacklistApps: z.array(z.string().min(1)),
+  screenVisionPaused: z.boolean().default(false),
 });
 export type HeyMossConfig = z.infer<typeof HeyMossConfigSchema>;
 
@@ -253,6 +254,7 @@ export function createDefaultConfig(): HeyMossConfig {
       "Keychain Access",
       "KeePassXC",
     ],
+    screenVisionPaused: false,
   };
 }
 

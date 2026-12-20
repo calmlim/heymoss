@@ -96,6 +96,38 @@ export function normalizeActionParams(
         p["appName"] = alias.trim();
       }
     }
+  } else if (canonicalTool === "desktop.window_manage") {
+    if (typeof p["appName"] !== "string" || !p["appName"].trim()) {
+      const alias = p["targetApp"] ?? p["app"] ?? p["name"] ?? p["window"];
+      if (typeof alias === "string" && alias.trim()) {
+        p["appName"] = alias.trim();
+      }
+    }
+    if (typeof p["layout"] !== "string" || !p["layout"].trim()) {
+      const alias = p["preset"] ?? p["position"] ?? p["mode"] ?? p["action"];
+      if (typeof alias === "string" && alias.trim()) {
+        p["layout"] = alias.trim();
+      }
+    }
+    if (typeof p["displayId"] !== "string" && typeof p["display_id"] === "string") {
+      p["displayId"] = p["display_id"];
+    }
+    const rawReg = p["region"] ?? p["rect"];
+    if (rawReg && typeof rawReg === "object" && !Array.isArray(rawReg)) {
+      const r = rawReg as Record<string, unknown>;
+      const nx = typeof r["nx"] === "number" ? r["nx"] : typeof r["x"] === "number" ? r["x"] : undefined;
+      const ny = typeof r["ny"] === "number" ? r["ny"] : typeof r["y"] === "number" ? r["y"] : undefined;
+      const width = typeof r["width"] === "number" ? r["width"] : typeof r["w"] === "number" ? r["w"] : undefined;
+      const height = typeof r["height"] === "number" ? r["height"] : typeof r["h"] === "number" ? r["h"] : undefined;
+      if (
+        typeof nx === "number" &&
+        typeof ny === "number" &&
+        typeof width === "number" &&
+        typeof height === "number"
+      ) {
+        p["region"] = { nx, ny, width, height };
+      }
+    }
   } else if (canonicalTool === "desktop.type") {
     if (typeof p["text"] !== "string" || p["text"].length === 0) {
       const alias = p["content"] ?? p["value"] ?? p["input"] ?? p["message"];

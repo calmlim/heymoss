@@ -109,6 +109,34 @@ export function SecurityTab({
                 <div className="control-row">
                   <div className="control-label-col">
                     <span className="control-title">
+                      {msg.security.visionShieldTitle}
+                    </span>
+                    <span className="control-sub">
+                      {msg.security.visionShieldSub}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(config.screenVisionPaused)}
+                    className={`obs-switch ${config.screenVisionPaused ? "on" : ""}`}
+                    onClick={() =>
+                      void persistConfig(
+                        {
+                          ...latestConfigRef.current,
+                          screenVisionPaused: !Boolean(
+                            latestConfigRef.current.screenVisionPaused,
+                          ),
+                        },
+                        msg.security.visionShieldTitle,
+                      )
+                    }
+                  />
+                </div>
+
+                <div className="control-row">
+                  <div className="control-label-col">
+                    <span className="control-title">
                       {msg.security.approvalPolicyTitle}
                     </span>
                     <span className="control-sub">

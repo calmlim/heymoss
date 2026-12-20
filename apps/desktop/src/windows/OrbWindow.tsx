@@ -1629,6 +1629,27 @@ export function OrbWindow(): React.ReactElement {
     });
   };
 
+  const toggleScreenVisionShield = async () => {
+    const nextPaused = !Boolean(configRef.current.screenVisionPaused);
+    const updated = await saveAppConfig({
+      ...configRef.current,
+      screenVisionPaused: nextPaused,
+    });
+    configRef.current = updated;
+    setConfig(updated);
+    presentSystemNotice(
+      nextPaused
+        ? msg.orb.visionShieldOnBody
+        : msg.orb.visionShieldOffBody,
+      {
+        kind: "info",
+        tone: nextPaused ? "amber" : "teal",
+        transient: true,
+        autoDismissMs: 2600,
+      },
+    );
+  };
+
   const togglePrivacyLock = () => {
     wakeCompanion();
     if (orbState === "privacy_locked") {
@@ -1927,6 +1948,7 @@ export function OrbWindow(): React.ReactElement {
           onClose={() => setContextMenu(null)}
           onToggleAutoListen={() => void toggleAutoListenPref()}
           onToggleSilentMode={() => void toggleSilentMode()}
+          onToggleVisionShield={() => void toggleScreenVisionShield()}
           onTogglePrivacyLock={togglePrivacyLock}
           onSwitchModel={(id, name) => void handleSwitchModel(id, name)}
           onOpenCommandBar={openTextCommandBar}

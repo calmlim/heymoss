@@ -1,7 +1,23 @@
-import React from "react";
-import type { ExecutionMode, McpServerConfig } from "@heymoss/shared";
-import { CloseIcon, PipIcon } from "../../components/Icons";
-import { deleteSkill, openDesktopWindow, replaySkill } from "../../bridge";
+import React, { useState } from "react";
+import {
+  BUILTIN_MCP_PRESETS,
+  type ExecutionMode,
+  type McpHealthCheckResult,
+  type McpServerConfig,
+} from "@heymoss/shared";
+import {
+  ActivityPulseIcon,
+  CheckIcon,
+  CloseIcon,
+  PipIcon,
+  PlusIcon,
+} from "../../components/Icons";
+import {
+  checkMcpServerHealth,
+  deleteSkill,
+  openDesktopWindow,
+  replaySkill,
+} from "../../bridge";
 import type { AutomationTabProps } from "./types";
 
 export function AutomationTab({
@@ -20,6 +36,43 @@ export function AutomationTab({
   setMcpArgs,
   refreshAuditAndSkills,
 }: AutomationTabProps): React.ReactElement {
+  const [testingMcpIds, setTestingMcpIds] = useState<Record<string, boolean>>(
+    {},
+  );
+  const [mcpHealthMap, setMcpHealthMap] = useState<
+    Record<string, McpHealthCheckResult>
+  >({});
+
+  const handleTestMcp = async (server: McpServerConfig) => {
+    setTestingMcpIds((prev) => ({ ...prev, [server.id]: true }));
+    try {
+      const result = await checkMcpServerHealth(server);
+      setMcpHealthMap((prev) => ({ ...prev, [server.id]: result }));
+      showToast(
+        result.ok
+          ? `${server.name}: ${msg.mcp.healthOk(result.toolCount, result.latencyMs)}`
+          : `${server.name}: ${result.error || msg.mcp.healthFail}`,
+        result.ok ? 2400 : 3800,
+      );
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      setMcpHealthMap((prev) => ({
+        ...prev,
+        [server.id]: {
+          ok: false,
+          serverId: server.id,
+          latencyMs: 0,
+          toolCount: 0,
+          tools: [],
+          error: errMsg,
+        },
+      }));
+      showToast(`${server.name}: ${errMsg}`, 3800);
+    } finally {
+      setTestingMcpIds((prev) => ({ ...prev, [server.id]: false }));
+    }
+  };
+
   return (
           <section className="panel">
             <div className="panel-header">
@@ -123,6 +176,55 @@ export function AutomationTab({
 
             <div className="obs-card">
               <div className="control-title">{msg.mcp.serverTitle}</div>
+
+              <div className="mcp-preset-section">
+                <span className="control-sub">{msg.mcp.presetsTitle}</span>
+                <div className="chip-wrap">
+                  {BUILTIN_MCP_PRESETS.map((preset) => {
+                    const exists = config.mcpServers.some(
+                      (s) => s.id === preset.id,
+                    );
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className={`mcp-preset-chip ${exists ? "installed" : ""}`}
+                        disabled={exists}
+                        title={`${preset.description} (${preset.command} ${preset.args.join(" ")})`}
+                        onClick={() => {
+                          if (exists) return;
+                          const server: McpServerConfig = {
+                            id: preset.id,
+                            name: preset.name,
+                            transport: "stdio",
+                            enabled: true,
+                            command: preset.command,
+                            args: [...preset.args],
+                          };
+                          void persistConfig(
+                            {
+                              ...latestConfigRef.current,
+                              mcpServers: [
+                                ...latestConfigRef.current.mcpServers,
+                                server,
+                              ],
+                            },
+                            msg.mcp.presetAddedToast(preset.name),
+                          );
+                        }}
+                      >
+                        {exists ? (
+                          <CheckIcon size={11} />
+                        ) : (
+                          <PlusIcon size={11} />
+                        )}
+                        <span>{preset.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="two-col-grid">
                 <input
                   className="obs-input"
@@ -151,8 +253,19 @@ export function AutomationTab({
                     const cleanName = mcpName.trim();
                     const cleanCmd = mcpCommand.trim();
                     if (!cleanName || !cleanCmd) return;
+                    const baseId =
+                      cleanName.toLowerCase().replace(/[^a-z0-9_-]+/g, "-") ||
+                      "mcp-server";
+                    const existingIds = new Set(
+                      latestConfigRef.current.mcpServers.map((s) => s.id),
+                    );
+                    let uniqueId = baseId;
+                    let suffix = 2;
+                    while (existingIds.has(uniqueId)) {
+                      uniqueId = `${baseId}-${suffix++}`;
+                    }
                     const server: McpServerConfig = {
-                      id: cleanName.toLowerCase().replace(/[^a-z0-9_-]+/g, "-"),
+                      id: uniqueId,
                       name: cleanName,
                       transport: "stdio",
                       enabled: true,
@@ -178,57 +291,100 @@ export function AutomationTab({
 
               {config.mcpServers.length > 0 && (
                 <div className="mcp-server-list">
-                  {config.mcpServers.map((s) => (
-                    <div key={s.id} className="mcp-server-row">
-                      <div className="mcp-server-info">
-                        <span
-                          className={`status-dot ${s.enabled ? "" : "amber"}`}
-                        />
-                        <span className="mcp-server-name">{s.name}</span>
-                        <span className="mcp-server-cmd mono">
-                          {s.command} {(s.args ?? []).join(" ")}
-                        </span>
-                      </div>
-                      <div className="perm-action-group">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={s.enabled}
-                          className={`obs-switch ${s.enabled ? "on" : ""}`}
-                          onClick={() =>
-                            void persistConfig({
-                              ...latestConfigRef.current,
-                              mcpServers: latestConfigRef.current.mcpServers.map(
-                                (item) =>
-                                  item.id === s.id
-                                    ? { ...item, enabled: !item.enabled }
-                                    : item,
-                              ),
-                            })
-                          }
-                        />
-                        <button
-                          type="button"
-                          className="icon-ghost-btn close-btn"
-                          title={msg.mcp.remove}
-                          onClick={() =>
-                            void persistConfig(
-                              {
+                  {config.mcpServers.map((s) => {
+                    const health = mcpHealthMap[s.id];
+                    const isTesting = Boolean(testingMcpIds[s.id]);
+                    return (
+                      <div key={s.id} className="mcp-server-row">
+                        <div className="mcp-server-info">
+                          <span
+                            className={`status-dot ${
+                              health
+                                ? health.ok
+                                  ? ""
+                                  : "rose"
+                                : s.enabled
+                                  ? ""
+                                  : "amber"
+                            }`}
+                          />
+                          <span className="mcp-server-name">{s.name}</span>
+                          <span className="mcp-server-cmd mono">
+                            {s.command} {(s.args ?? []).join(" ")}
+                          </span>
+                          {health && (
+                            <span
+                              className={`mcp-health-pill mono ${health.ok ? "ok" : "err"}`}
+                              title={
+                                health.ok
+                                  ? health.tools.join(", ")
+                                  : health.error || msg.mcp.healthFail
+                              }
+                            >
+                              {health.ok
+                                ? msg.mcp.healthOk(
+                                    health.toolCount,
+                                    health.latencyMs,
+                                  )
+                                : msg.mcp.healthFail}
+                            </span>
+                          )}
+                        </div>
+                        <div className="perm-action-group">
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={isTesting}
+                            onClick={() => void handleTestMcp(s)}
+                            title={msg.mcp.testHealth}
+                          >
+                            <ActivityPulseIcon size={11} />
+                            <span>
+                              {isTesting
+                                ? msg.mcp.testingHealth
+                                : msg.mcp.testHealth}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={s.enabled}
+                            className={`obs-switch ${s.enabled ? "on" : ""}`}
+                            onClick={() =>
+                              void persistConfig({
                                 ...latestConfigRef.current,
-                                mcpServers:
-                                  latestConfigRef.current.mcpServers.filter(
-                                    (x) => x.id !== s.id,
-                                  ),
-                              },
-                              `${s.name} · ${msg.mcp.remove}`,
-                            )
-                          }
-                        >
-                          <CloseIcon size={12} />
-                        </button>
+                                mcpServers: latestConfigRef.current.mcpServers.map(
+                                  (item) =>
+                                    item.id === s.id
+                                      ? { ...item, enabled: !item.enabled }
+                                      : item,
+                                ),
+                              })
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="icon-ghost-btn close-btn"
+                            title={msg.mcp.remove}
+                            onClick={() =>
+                              void persistConfig(
+                                {
+                                  ...latestConfigRef.current,
+                                  mcpServers:
+                                    latestConfigRef.current.mcpServers.filter(
+                                      (x) => x.id !== s.id,
+                                    ),
+                                },
+                                `${s.name} · ${msg.mcp.remove}`,
+                              )
+                            }
+                          >
+                            <CloseIcon size={12} />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -242,7 +398,14 @@ export function AutomationTab({
                       <div className="audit-line-left">
                         <span className="status-dot" />
                         <span className="audit-tool">{sk.name}</span>
-                        <span className="audit-detail">×{sk.replayCount}</span>
+                        {sk.source === "auto" && (
+                          <span className="skill-source-pill">
+                            {msg.mcp.autoSkillBadge}
+                          </span>
+                        )}
+                        <span className="audit-detail">
+                          {sk.steps.length}s · ×{sk.replayCount}
+                        </span>
                       </div>
                       <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
                         <button

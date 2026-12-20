@@ -20,6 +20,7 @@ import {
   DesktopContextSnapshotSchema,
   HeyMossConfigSchema,
   HeyMossSkillSchema,
+  McpServerConfigSchema,
   ModelProfileSchema,
   PipUserInputSchema,
   UserMemoryItemSchema,
@@ -155,6 +156,11 @@ const SkillIdBodySchema = z.object({
 const SteerBodySchema = z.object({
   disposition: z.enum(["steer", "abort"]),
   turn: UserTurnInputSchema,
+});
+
+const McpHealthBodySchema = z.object({
+  server: McpServerConfigSchema,
+  timeoutMs: z.number().int().min(1000).max(15_000).optional(),
 });
 
 function sanitizeMcpApiName(canonical: string): string {
@@ -587,6 +593,92 @@ export async function startAuthenticatedSidecar(options: {
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(
           JSON.stringify({
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      }
+      return;
+    }
+
+    if (req.method === "POST" && url === "/v1/mcp/health") {
+      const startedAt = Date.now();
+      let serverId = "unknown";
+      try {
+        const parsed = McpHealthBodySchema.parse(await readJsonBody(req));
+        const server = parsed.server;
+        serverId = server.id;
+        const timeoutMs = parsed.timeoutMs ?? 5500;
+        if (server.transport === "stdio") {
+          if (!server.command?.trim()) {
+            throw new Error("Missing stdio command for MCP server.");
+          }
+          const guardEval = securityGuard.evaluate({
+            actionId: `mcp-health-${Date.now()}`,
+            toolName: "shell.exec",
+            params: {
+              program: server.command,
+              args: server.args ?? [],
+            },
+          });
+          if (guardEval.riskLevel === "forbidden") {
+            throw new Error(
+              guardEval.blockedReason ??
+                "Blocked forbidden MCP stdio command by security policy.",
+            );
+          }
+          const probeClient = new McpStdioClient(server);
+          try {
+            await probeClient.connect(timeoutMs);
+            const tools = await probeClient.listTools();
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                ok: true,
+                serverId,
+                latencyMs: Math.max(1, Date.now() - startedAt),
+                toolCount: tools.length,
+                tools: tools.slice(0, 12).map((t) => t.name),
+              }),
+            );
+          } finally {
+            await probeClient.close().catch(() => {});
+          }
+        } else {
+          if (!server.url || !/^https?:\/\//i.test(server.url)) {
+            throw new Error("Invalid HTTP MCP server URL.");
+          }
+          const response = await fetch(server.url, {
+            method: "HEAD",
+            signal: AbortSignal.timeout(timeoutMs),
+          }).catch(() =>
+            fetch(server.url!, {
+              method: "GET",
+              signal: AbortSignal.timeout(timeoutMs),
+            }),
+          );
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              ok: response.status < 500,
+              serverId,
+              latencyMs: Math.max(1, Date.now() - startedAt),
+              toolCount: 0,
+              tools: [],
+              ...(response.status >= 500
+                ? { error: `HTTP ${response.status}` }
+                : {}),
+            }),
+          );
+        }
+      } catch (err) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            serverId,
+            latencyMs: Math.max(1, Date.now() - startedAt),
+            toolCount: 0,
+            tools: [],
             error: err instanceof Error ? err.message : String(err),
           }),
         );

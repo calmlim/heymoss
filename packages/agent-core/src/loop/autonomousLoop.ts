@@ -259,6 +259,7 @@ const FAST_FINISH_CANONICAL_TOOLS = new Set<string>([
   "desktop.open_url",
   "desktop.launch_app",
   "desktop.focus_app",
+  "desktop.window_manage",
   "desktop.click",
   "desktop.hover",
   "desktop.drag",
@@ -336,6 +337,9 @@ function buildFastFinishSummary(
       }
       return isDown ? "✓ 已向下翻页" : "✓ 已向上翻页";
     }
+    if (act.tool === "desktop.window_manage") {
+      return lang === "zh-TW" ? "✓ 已調整視窗佈局" : "✓ 已调整窗口布局";
+    }
     if (act.tool === "memory.save") {
       return lang === "zh-TW" ? "✓ 已記住這項偏好" : "✓ 已记住这项偏好";
     }
@@ -346,6 +350,7 @@ function buildFastFinishSummary(
   }
   if (lang === "ja") return "✓ 完了しました";
   if (lang === "ko") return "✓ 완료했습니다";
+  if (act.tool === "desktop.window_manage") return "✓ Window layout updated";
   if (act.tool === "memory.save") return "✓ Saved to memory";
   if (act.tool === "memory.delete") return "✓ Removed from memory";
   return "✓ Done";

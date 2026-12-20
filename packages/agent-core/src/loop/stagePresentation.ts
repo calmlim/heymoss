@@ -317,6 +317,11 @@ export function formatStageNarration(
       const app = str("appName") || (zh ? "目标窗口" : "window");
       return zh ? `正在切换到 ${app}…` : `Switching to ${app}…`;
     }
+    case "desktop.window_manage": {
+      const app = str("appName") || (zh ? "当前窗口" : "window");
+      const layout = str("layout") || "layout";
+      return zh ? `正在调整 ${app} 窗口布局 (${layout})…` : `Arranging ${app} (${layout})…`;
+    }
     case "desktop.list_apps": {
       const q = str("query");
       return zh

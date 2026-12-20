@@ -292,11 +292,18 @@ export interface UiMessages {
   };
   mcp: {
     serverTitle: string;
+    presetsTitle: string;
+    presetAddedToast: (name: string) => string;
     namePlaceholder: string;
     cmdPlaceholder: string;
     argsPlaceholder: string;
     add: string;
+    testHealth: string;
+    testingHealth: string;
+    healthOk: (count: number, ms: number) => string;
+    healthFail: string;
     skillsTitle: string;
+    autoSkillBadge: string;
     noSkills: string;
     replay: string;
     remove: string;
@@ -316,6 +323,8 @@ export interface UiMessages {
     screenPurpose: string;
     accessPurpose: string;
     grantTip: string;
+    visionShieldTitle: string;
+    visionShieldSub: string;
     approvalPolicyTitle: string;
     approvalPolicySub: string;
     approvalAlwaysAsk: string;
@@ -364,6 +373,8 @@ export interface UiMessages {
     ctxAutoListenOff: string;
     ctxSilentOn: string;
     ctxSilentOff: string;
+    ctxVisionShieldOn: string;
+    ctxVisionShieldOff: string;
     ctxPrivacyOn: string;
     ctxPrivacyOff: string;
     ctxHistory: string;
@@ -378,6 +389,8 @@ export interface UiMessages {
     privacyLockedBody: string;
     silentEnabledBody: string;
     smartFollowBody: string;
+    visionShieldOnBody: string;
+    visionShieldOffBody: string;
     privacyOnBody: string;
     privacyOffBody: string;
     nativeAudioReadyBody: (secs: string) => string;

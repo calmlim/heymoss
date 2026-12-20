@@ -15,7 +15,8 @@ use crate::platform::image_annotator::{
 };
 use crate::platform::traits::{
     compute_patch_change_ratio, validate_http_url, DesktopPlatform, DisplayNormalizedCoord,
-    ExternalWindowRef, MediaAction, MouseButton, PlatformError, TypeTextMode,
+    ExternalWindowRef, MediaAction, MouseButton, PlatformError, TypeTextMode, WindowLayoutPreset,
+    WindowManageSpec,
 };
 use crate::security::kill_switch::KillSwitch;
 
@@ -28,6 +29,13 @@ const POST_ACTION_VERIFY_MIN_RATIO: f32 = 0.004;
 /// Compares pre- and post-action local RGB patches around the target coordinate and
 /// returns an optional self-healing hint when the UI barely changed visually.
 /// Never turns a completed click/drag into a hard error so legitimate focus clicks still succeed.
+fn is_screen_vision_paused(ctx: &HostBridgeContext) -> bool {
+    ctx.config
+        .read()
+        .map(|c| c.screen_vision_paused)
+        .unwrap_or(false)
+}
+
 fn verify_post_action_visual_change(
     ctx: &HostBridgeContext,
     coord: &DisplayNormalizedCoord,
@@ -38,6 +46,9 @@ fn verify_post_action_visual_change(
     let Some(before) = before_patch else {
         return String::new();
     };
+    if is_screen_vision_paused(ctx) {
+        return String::new();
+    }
     if ctx.platform.platform_name() != "mock" {
         std::thread::sleep(Duration::from_millis(70));
     }
@@ -153,6 +164,8 @@ pub struct HostDesktopActionRequest {
     pub content: Option<String>,
     #[serde(default)]
     pub memory_id: Option<String>,
+    #[serde(default)]
+    pub layout: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -636,6 +649,12 @@ pub fn execute_host_action(
             }
         }
         "screenshot" => {
+            if is_screen_vision_paused(ctx) {
+                return HostDesktopActionResponse::err_text(
+                    "screen_vision_paused",
+                    "Screen vision is currently paused (No-Screen-Capture Privacy Shield). Turn it off from the orb menu or Settings -> Security to allow screenshots.",
+                );
+            }
             if ctx.platform.is_privacy_locked(&blacklist).unwrap_or(false) {
                 return HostDesktopActionResponse::err_text(
                     "privacy_locked",
@@ -911,6 +930,12 @@ pub fn execute_host_action(
             Err(e) => format_platform_err(e),
         },
         "ocr_screen" => {
+            if is_screen_vision_paused(ctx) {
+                return HostDesktopActionResponse::err_text(
+                    "screen_vision_paused",
+                    "Screen vision is currently paused (No-Screen-Capture Privacy Shield). Turn it off from the orb menu or Settings -> Security to allow screen OCR.",
+                );
+            }
             if ctx.platform.is_privacy_locked(&blacklist).unwrap_or(false) {
                 return HostDesktopActionResponse::err_text(
                     "privacy_locked",
@@ -1417,7 +1442,11 @@ pub fn execute_host_action(
                 (_, 3) => "Triple Click",
                 _ => "Click",
             };
-            let before_patch = ctx.platform.capture_local_patch(&coord, 48).ok().flatten();
+            let before_patch = if is_screen_vision_paused(ctx) {
+                None
+            } else {
+                ctx.platform.capture_local_patch(&coord, 48).ok().flatten()
+            };
             ctx.kill_switch.arm_for_acting();
             let res = ctx
                 .platform
@@ -1608,11 +1637,14 @@ pub fn execute_host_action(
                 _ => MouseButton::Left,
             };
             let duration_ms = req.duration_ms.unwrap_or(360).clamp(120, 2000);
-            let before_patch = ctx
-                .platform
-                .capture_local_patch(&to_coord, 56)
-                .ok()
-                .flatten();
+            let before_patch = if is_screen_vision_paused(ctx) {
+                None
+            } else {
+                ctx.platform
+                    .capture_local_patch(&to_coord, 56)
+                    .ok()
+                    .flatten()
+            };
             ctx.kill_switch.arm_for_acting();
             let res = ctx
                 .platform
@@ -1849,6 +1881,54 @@ pub fn execute_host_action(
                         },
                     );
                     HostDesktopActionResponse::ok_text(format!("Scrolled dx={dx}, dy={dy}"))
+                }
+                Err(e) => format_platform_err(e),
+            }
+        }
+        "window_manage" => {
+            let target_hint = req.app_name.as_deref().or(req.target_app.as_deref());
+            if let Err((code, msg)) = ensure_safe_for_injection(ctx, target_hint) {
+                return HostDesktopActionResponse::err_text(code, msg);
+            }
+            let target_ref =
+                resolve_target_window(&*ctx.platform, target_hint, req.app_id.as_deref());
+            let preset = req
+                .layout
+                .as_deref()
+                .map(WindowLayoutPreset::from_str_loose)
+                .unwrap_or_else(|| {
+                    if req.region.is_some() {
+                        WindowLayoutPreset::Custom
+                    } else if req
+                        .display_id
+                        .as_deref()
+                        .is_some_and(|d| !d.trim().is_empty())
+                    {
+                        WindowLayoutPreset::NextDisplay
+                    } else {
+                        WindowLayoutPreset::Maximize
+                    }
+                });
+            let rect = req.region.map(|r| {
+                let n = r.normalized();
+                (n.nx, n.ny, n.width, n.height)
+            });
+            let spec = WindowManageSpec {
+                preset,
+                display_id: req.display_id.clone(),
+                rect,
+            };
+            ctx.kill_switch.arm_for_acting();
+            let res = ctx
+                .platform
+                .manage_window_layout(target_ref.as_ref(), &spec);
+            ctx.kill_switch.disarm_when_idle();
+            match res {
+                Ok(summary) => {
+                    if let Some(ref did) = req.display_id {
+                        remember_display_id(ctx, did);
+                    }
+                    HostDesktopActionResponse::ok_text(summary)
                 }
                 Err(e) => format_platform_err(e),
             }
@@ -2723,5 +2803,61 @@ mod tests {
         assert!(drag_stuck
             .output
             .contains("[verify: minimal visual change near drag destination"));
+    }
+
+    #[test]
+    fn window_manage_arranges_layouts_and_vision_shield_blocks_captures() {
+        let ctx = make_ctx(ForegroundAppInfo {
+            app_id: "com.google.Chrome".into(),
+            app_name: "Google Chrome".into(),
+            window_title: "Banking".into(),
+            is_heymoss_self: false,
+            pid: 930,
+        });
+
+        let snap_left = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "window_manage".into(),
+                app_name: Some("Google Chrome".into()),
+                layout: Some("left_half".into()),
+                ..Default::default()
+            },
+        );
+        assert!(snap_left.ok, "window_manage failed: {}", snap_left.output);
+        assert!(snap_left.output.contains("left_half"));
+        assert!(snap_left.output.contains("960x1056"));
+
+        let move_next = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "window_manage".into(),
+                layout: Some("next_display".into()),
+                ..Default::default()
+            },
+        );
+        assert!(move_next.ok);
+        assert!(move_next.output.contains("display:2"));
+
+        ctx.config.write().unwrap().screen_vision_paused = true;
+        let shot = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "screenshot".into(),
+                ..Default::default()
+            },
+        );
+        assert!(!shot.ok);
+        assert_eq!(shot.error_code.as_deref(), Some("screen_vision_paused"));
+
+        let ocr = execute_host_action(
+            &ctx,
+            HostDesktopActionRequest {
+                action: "ocr_screen".into(),
+                ..Default::default()
+            },
+        );
+        assert!(!ocr.ok);
+        assert_eq!(ocr.error_code.as_deref(), Some("screen_vision_paused"));
     }
 }

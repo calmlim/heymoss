@@ -810,6 +810,110 @@ pub fn compute_patch_change_ratio(before_rgb: &[u8], after_rgb: &[u8]) -> f32 {
     (changed as f32) / (total_pixels as f32)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowLayoutPreset {
+    LeftHalf,
+    RightHalf,
+    TopHalf,
+    BottomHalf,
+    Maximize,
+    Center,
+    NextDisplay,
+    Custom,
+}
+
+impl WindowLayoutPreset {
+    pub fn from_str_loose(raw: &str) -> Self {
+        match raw.trim().to_lowercase().as_str() {
+            "left" | "left_half" | "left-half" | "snap_left" | "左半屏" | "左屏" => {
+                Self::LeftHalf
+            }
+            "right" | "right_half" | "right-half" | "snap_right" | "右半屏" | "右屏" => {
+                Self::RightHalf
+            }
+            "top" | "top_half" | "top-half" | "上半屏" => Self::TopHalf,
+            "bottom" | "bottom_half" | "bottom-half" | "下半屏" => Self::BottomHalf,
+            "max" | "maximize" | "maximized" | "full" | "fullscreen" | "fill" | "最大化"
+            | "全屏" => Self::Maximize,
+            "center" | "centered" | "middle" | "居中" => Self::Center,
+            "next_display" | "next-display" | "other_display" | "move_display"
+            | "move_to_display" | "跨屏" | "下一屏" => Self::NextDisplay,
+            "custom" | "rect" | "move" | "resize" => Self::Custom,
+            _ => Self::Maximize,
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::LeftHalf => "left_half",
+            Self::RightHalf => "right_half",
+            Self::TopHalf => "top_half",
+            Self::BottomHalf => "bottom_half",
+            Self::Maximize => "maximize",
+            Self::Center => "center",
+            Self::NextDisplay => "next_display",
+            Self::Custom => "custom",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct WindowManageSpec {
+    pub preset: WindowLayoutPreset,
+    pub display_id: Option<String>,
+    /// Optional normalized `(nx, ny, width, height)` in `[0, 1]` when `preset == Custom`.
+    pub rect: Option<(f64, f64, f64, f64)>,
+}
+
+/// Computes exact `(x, y, width, height)` target window geometry inside `bounds`,
+/// reserving OS menu-bar (`top_inset`) and dock/taskbar (`bottom_inset`) safe margins.
+pub fn compute_window_target_rect(
+    bounds: &DisplayBoundsInfo,
+    spec: &WindowManageSpec,
+    top_inset: f64,
+    bottom_inset: f64,
+) -> (f64, f64, f64, f64) {
+    let usable_x = bounds.origin_x;
+    let usable_y = bounds.origin_y + top_inset.max(0.0);
+    let usable_w = bounds.width.max(320.0);
+    let usable_h = (bounds.height - top_inset.max(0.0) - bottom_inset.max(0.0)).max(240.0);
+
+    match spec.preset {
+        WindowLayoutPreset::LeftHalf => (usable_x, usable_y, (usable_w * 0.5).floor(), usable_h),
+        WindowLayoutPreset::RightHalf => {
+            let half = (usable_w * 0.5).floor();
+            (usable_x + half, usable_y, usable_w - half, usable_h)
+        }
+        WindowLayoutPreset::TopHalf => (usable_x, usable_y, usable_w, (usable_h * 0.5).floor()),
+        WindowLayoutPreset::BottomHalf => {
+            let half = (usable_h * 0.5).floor();
+            (usable_x, usable_y + half, usable_w, usable_h - half)
+        }
+        WindowLayoutPreset::Maximize => (usable_x, usable_y, usable_w, usable_h),
+        WindowLayoutPreset::Center | WindowLayoutPreset::NextDisplay => {
+            let w = (usable_w * 0.72).round().max(320.0);
+            let h = (usable_h * 0.78).round().max(240.0);
+            let x = usable_x + ((usable_w - w) * 0.5).round();
+            let y = usable_y + ((usable_h - h) * 0.5).round();
+            (x, y, w, h)
+        }
+        WindowLayoutPreset::Custom => {
+            let (nx, ny, nw, nh) = spec.rect.unwrap_or((0.1, 0.1, 0.8, 0.8));
+            let cnx = nx.clamp(0.0, 0.92);
+            let cny = ny.clamp(0.0, 0.92);
+            let cnw = nw.clamp(0.08, 1.0 - cnx);
+            let cnh = nh.clamp(0.08, 1.0 - cny);
+            (
+                usable_x + (cnx * usable_w).round(),
+                usable_y + (cny * usable_h).round(),
+                (cnw * usable_w).round().max(240.0),
+                (cnh * usable_h).round().max(180.0),
+            )
+        }
+    }
+}
+
 pub trait ScreenPerceptionProvider: Send + Sync {
     /// Returns visible top-level external windows ordered front-to-back (Z-order),
     /// strictly excluding HeyMoss's own windows.
@@ -896,6 +1000,17 @@ pub trait ScreenPerceptionProvider: Send + Sync {
 
     /// Non-blocking optional startup warmup for OS screen capture sessions (e.g. macOS ScreenCaptureKit).
     fn warmup_screen_capture(&self) {}
+
+    /// Repositions, resizes, snaps, or moves the target external window across displays.
+    fn manage_window_layout(
+        &self,
+        _target: Option<&ExternalWindowRef>,
+        _spec: &WindowManageSpec,
+    ) -> PlatformResult<String> {
+        Err(PlatformError::Internal(
+            "window_manage is not supported on this platform".into(),
+        ))
+    }
 
     /// Captures a lightweight downsampled RGB24 patch centered around `coord`
     /// (covering `+/- radius_px` logical pixels) for post-action visual diff verification.
