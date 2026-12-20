@@ -67,7 +67,6 @@ pub struct AppRuntimeState {
     pub precaptured_screen: Arc<PreCapturedScreenCache>,
 }
 
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeBootstrapInfo {
@@ -128,7 +127,6 @@ pub struct ModelListResponse {
     pub models: Vec<String>,
     pub message: String,
 }
-
 
 #[tauri::command]
 fn get_active_target_app(state: State<'_, AppRuntimeState>) -> ActiveTargetAppInfo {
@@ -225,7 +223,6 @@ fn save_config(
     Ok(new_config)
 }
 
-
 #[tauri::command]
 async fn trigger_emergency_stop(
     app: AppHandle,
@@ -299,7 +296,6 @@ fn list_configured_providers(state: State<'_, AppRuntimeState>) -> Vec<String> {
     let mode = active_secret_mode(&state);
     security::secret_store::list_configured_provider_ids(&*state.platform, mode)
 }
-
 
 #[tauri::command]
 async fn fetch_provider_models(
@@ -454,7 +450,6 @@ async fn get_audit_timeline(
         .map_err(|e| format!("Invalid audit payload: {e}"))
 }
 
-
 #[tauri::command]
 async fn clear_audit_timeline(state: State<'_, AppRuntimeState>) -> Result<bool, String> {
     let endpoint = state.sidecar.get_or_spawn().await?;
@@ -481,10 +476,7 @@ fn get_chat_history(state: State<'_, AppRuntimeState>) -> Vec<ChatHistoryEntry> 
 }
 
 #[tauri::command]
-fn clear_chat_history(
-    app: AppHandle,
-    state: State<'_, AppRuntimeState>,
-) -> Result<(), String> {
+fn clear_chat_history(app: AppHandle, state: State<'_, AppRuntimeState>) -> Result<(), String> {
     {
         let mut guard = state.chat_history.write().map_err(|e| e.to_string())?;
         guard.clear();
@@ -575,7 +567,6 @@ fn delete_user_memory(
     }
     Ok(removed)
 }
-
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -726,6 +717,11 @@ pub fn run() {
                 let _ = ov.set_visible_on_all_workspaces(true);
                 let _ = ov.hide();
             }
+
+            // Non-blocking startup warmup for OS native screen capture (e.g. macOS ScreenCaptureKit XPC)
+            app.state::<AppRuntimeState>()
+                .platform
+                .warmup_screen_capture();
 
             // Spawn loopback-only authenticated Rust Host Desktop Bridge
             let bridge_app_handle = app.handle().clone();
@@ -878,7 +874,9 @@ mod perception_tests {
         // Spatial & UI element cues should attach a lightweight first-turn frame
         assert!(intent_requests_screen_vision("点一下右上角的登录图标"));
         assert!(intent_requests_screen_vision("帮我把这个弹窗关掉"));
-        assert!(intent_requests_screen_vision("Click the submit button on the top right"));
+        assert!(intent_requests_screen_vision(
+            "Click the submit button on the top right"
+        ));
         assert!(intent_requests_screen_vision("把进度条滑块拖到右边"));
 
         // Non-visual chat / pure scroll / pure commands must stay 0 vision tokens
@@ -911,12 +909,19 @@ mod perception_tests {
         // Matching display + app returns cached frame and clears slot
         cache.store(make_frame("cached-frame-1", "main"), "Google Chrome");
         let hit = cache.take_fresh(Some("main"), Some("Google Chrome"));
-        assert_eq!(hit.as_ref().map(|f| f.base64_data.as_str()), Some("cached-frame-1"));
-        assert!(cache.take_fresh(Some("main"), Some("Google Chrome")).is_none());
+        assert_eq!(
+            hit.as_ref().map(|f| f.base64_data.as_str()),
+            Some("cached-frame-1")
+        );
+        assert!(cache
+            .take_fresh(Some("main"), Some("Google Chrome"))
+            .is_none());
 
         // App or display mismatch invalidates cached frame
         cache.store(make_frame("cached-frame-2", "display:2"), "Google Chrome");
-        assert!(cache.take_fresh(Some("main"), Some("Google Chrome")).is_none());
+        assert!(cache
+            .take_fresh(Some("main"), Some("Google Chrome"))
+            .is_none());
         cache.store(make_frame("cached-frame-3", "main"), "Google Chrome");
         assert!(cache.take_fresh(Some("main"), Some("Notes")).is_none());
 
@@ -946,7 +951,9 @@ mod perception_tests {
         );
         assert!(!snap_nv.screen_capture_attached);
         assert!(non_visual_turn.attachments.is_empty());
-        assert!(cache.take_fresh(Some("main"), Some("Google Chrome")).is_none());
+        assert!(cache
+            .take_fresh(Some("main"), Some("Google Chrome"))
+            .is_none());
 
         // Visual turn reuses precaptured frame directly with zero re-capture
         cache.store(make_frame("pre-captured-fast", "main"), "Google Chrome");
@@ -975,7 +982,9 @@ mod perception_tests {
             stale_gen,
             Some((make_frame("stale-after-cancel", "main"), "Google Chrome")),
         );
-        assert!(cache.take_fresh(Some("main"), Some("Google Chrome")).is_none());
+        assert!(cache
+            .take_fresh(Some("main"), Some("Google Chrome"))
+            .is_none());
 
         // Fast streaming STT consumer waits briefly for an in-flight background capture instead of double-capturing
         let cache_arc = Arc::new(PreCapturedScreenCache::new());
@@ -985,7 +994,10 @@ mod perception_tests {
             std::thread::sleep(std::time::Duration::from_millis(35));
             producer_cache.finish_capture(
                 bg_gen,
-                Some((make_frame("awaited-inflight-frame", "main"), "Google Chrome")),
+                Some((
+                    make_frame("awaited-inflight-frame", "main"),
+                    "Google Chrome",
+                )),
             );
         });
         let waited = cache_arc.take_fresh_or_wait(
@@ -1112,7 +1124,7 @@ mod perception_tests {
             &provider_id,
             secret_key.as_deref(),
         )
-            .expect("vault read should succeed");
+        .expect("vault read should succeed");
         eprintln!(
             "[E2E] provider_id={}, model={}, protocol={:?}, api_key_present={}",
             provider_id,
@@ -1362,7 +1374,10 @@ mod perception_tests {
         for line in vis_body.lines().filter(|l| {
             l.contains("stage_present") || l.contains("tool_call") || l.contains("error")
         }) {
-            eprintln!("   [VIS-EVT] {}", line.chars().take(260).collect::<String>());
+            eprintln!(
+                "   [VIS-EVT] {}",
+                line.chars().take(260).collect::<String>()
+            );
         }
         assert!(vis_body.contains("stage_present") || vis_body.contains("\"delta\""));
 
@@ -1415,7 +1430,10 @@ mod perception_tests {
         for line in shell_body.lines().filter(|l| {
             l.contains("stage_present") || l.contains("tool_call") || l.contains("error")
         }) {
-            eprintln!("   [SHL-EVT] {}", line.chars().take(260).collect::<String>());
+            eprintln!(
+                "   [SHL-EVT] {}",
+                line.chars().take(260).collect::<String>()
+            );
         }
         sidecar.emergency_stop().await;
         assert!(shell_body.contains("stage_present") || shell_body.contains("\"delta\""));

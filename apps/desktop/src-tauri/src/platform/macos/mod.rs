@@ -40,7 +40,6 @@ use super::traits::{
     SpeechTranscriptionResult, SystemPermissionCheck, TrayIconStyle, UiTreeNode, UiTreeSnapshot,
 };
 
-
 #[cfg(target_os = "macos")]
 mod accessibility;
 #[cfg(target_os = "macos")]
@@ -303,7 +302,6 @@ impl PermissionManager for MacOsPlatform {
     }
 }
 
-
 #[cfg(target_os = "macos")]
 impl DesktopPlatform for MacOsPlatform {
     fn platform_name(&self) -> &'static str {
@@ -322,12 +320,17 @@ impl DesktopPlatform for MacOsPlatform {
             if out.status.success() {
                 let text = String::from_utf8_lossy(&out.stdout);
                 for line in text.lines() {
-                    let trimmed = line.trim().trim_matches(|c| c == '"' || c == ',' || c == '(' || c == ')');
+                    let trimmed = line
+                        .trim()
+                        .trim_matches(|c| c == '"' || c == ',' || c == '(' || c == ')');
                     if trimmed.is_empty() {
                         continue;
                     }
                     let lower = trimmed.to_ascii_lowercase();
-                    if lower.starts_with("zh-hant") || lower.starts_with("zh-tw") || lower.starts_with("zh-hk") {
+                    if lower.starts_with("zh-hant")
+                        || lower.starts_with("zh-tw")
+                        || lower.starts_with("zh-hk")
+                    {
                         return "zh-TW".into();
                     }
                     if lower.starts_with("zh") {
@@ -564,5 +567,96 @@ mod tests {
         } else {
             println!("No visible Google Chrome window found in CGWindowList.");
         }
+    }
+
+    #[test]
+    #[ignore = "live local diagnostic measuring native ScreenCaptureKit in-memory JPEG & local patch latency"]
+    fn macos_live_screencapturekit_latency_diagnostic() {
+        let platform = MacOsPlatform::new();
+        if !platform.check_permissions().screen_recording {
+            eprintln!("[SCK-DIAG] screen_recording permission not granted, skipping");
+            return;
+        }
+        let t0 = Instant::now();
+        let cold_frame = platform
+            .capture_display_screen(960, Some("main"))
+            .expect("cold ScreenCaptureKit 960px capture");
+        let cold_ms = t0.elapsed().as_millis();
+
+        let t1 = Instant::now();
+        let warm_frame = platform
+            .capture_display_screen(960, Some("main"))
+            .expect("warm ScreenCaptureKit 960px capture");
+        let warm_ms = t1.elapsed().as_millis();
+        assert!(
+            warm_ms < 250,
+            "expected fast warm ScreenCaptureKit capture (<250ms), got {warm_ms}ms"
+        );
+
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(&warm_frame.base64_data)
+            .expect("valid base64");
+        assert!(
+            decoded.len() > 2 && decoded[0] == 0xFF && decoded[1] == 0xD8,
+            "valid JPEG SOI"
+        );
+        assert!(warm_frame.width.max(warm_frame.height) <= 962);
+
+        let t2 = Instant::now();
+        let region_frame = platform
+            .capture_display_region(
+                1024,
+                Some("main"),
+                crate::platform::image_annotator::NormalizedRegion {
+                    nx: 0.25,
+                    ny: 0.25,
+                    width: 0.35,
+                    height: 0.35,
+                },
+            )
+            .expect("native region capture");
+        let region_ms = t2.elapsed().as_millis();
+
+        let coord = DisplayNormalizedCoord {
+            display_id: "main".into(),
+            nx: 0.5,
+            ny: 0.5,
+        };
+        let t3 = Instant::now();
+        let patch_a = platform
+            .capture_local_patch(&coord, 48)
+            .expect("patch_a")
+            .expect("expected RGB patch on macOS 14+");
+        let patch1_ms = t3.elapsed().as_millis();
+        let t4 = Instant::now();
+        let patch_b = platform
+            .capture_local_patch(&coord, 48)
+            .expect("patch_b")
+            .expect("expected second RGB patch");
+        let patch2_ms = t4.elapsed().as_millis();
+        assert_eq!(patch_a.len(), 32 * 32 * 3);
+        assert_eq!(patch_b.len(), 32 * 32 * 3);
+        let static_diff = crate::platform::traits::compute_patch_change_ratio(&patch_a, &patch_b);
+
+        let t5 = Instant::now();
+        let tone = platform.sample_region_backdrop_tone((0.25, 0.36, 0.75, 0.64));
+        let tone_ms = t5.elapsed().as_millis();
+
+        eprintln!(
+            "[SCK-DIAG] cold_960px={}ms ({}x{}, {:.1}KB), warm_960px={}ms, region_zoom={}ms ({}x{}), patch1={}ms, patch2={}ms (static_diff={:.4}), backdrop_tone={:?} ({}ms)",
+            cold_ms,
+            cold_frame.width,
+            cold_frame.height,
+            decoded.len() as f64 / 1024.0,
+            warm_ms,
+            region_ms,
+            region_frame.width,
+            region_frame.height,
+            patch1_ms,
+            patch2_ms,
+            static_diff,
+            tone,
+            tone_ms
+        );
     }
 }

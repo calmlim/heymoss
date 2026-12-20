@@ -123,12 +123,10 @@ pub fn compute_smooth_cursor_path(start: (f64, f64), end: (f64, f64)) -> Vec<(f6
         // Cubic ease-out: crisp start, precise deceleration onto the target button
         let t = 1.0 - (1.0 - u).powi(3);
         let one_minus_t = 1.0 - t;
-        let px = one_minus_t * one_minus_t * start.0
-            + 2.0 * one_minus_t * t * ctrl_x
-            + t * t * end.0;
-        let py = one_minus_t * one_minus_t * start.1
-            + 2.0 * one_minus_t * t * ctrl_y
-            + t * t * end.1;
+        let px =
+            one_minus_t * one_minus_t * start.0 + 2.0 * one_minus_t * t * ctrl_x + t * t * end.0;
+        let py =
+            one_minus_t * one_minus_t * start.1 + 2.0 * one_minus_t * t * ctrl_y + t * t * end.1;
         path.push((px, py));
     }
     path
@@ -755,6 +753,63 @@ pub fn classify_png_backdrop_tone(png_bytes: &[u8], roi: (f64, f64, f64, f64)) -
     classify_rgba_backdrop_tone(img.rgba(), img.width(), img.height(), roi)
 }
 
+/// Classifies an already-cropped RGB24 patch buffer (`width * height * 3` bytes) into
+/// `Light`, `Dark`, or `Mixed` using the same Rec.709 luminance criteria as `classify_rgba_backdrop_tone`.
+pub fn classify_rgb_backdrop_tone(rgb: &[u8], width: u32, height: u32) -> BackdropTone {
+    let pixel_count = (width as usize).saturating_mul(height as usize);
+    if pixel_count == 0 || rgb.len() < pixel_count * 3 {
+        return BackdropTone::Mixed;
+    }
+    let mut lumas = Vec::with_capacity(pixel_count);
+    let mut sum = 0.0_f64;
+    for chunk in rgb[..pixel_count * 3].chunks_exact(3) {
+        let r = chunk[0] as f64 / 255.0;
+        let g = chunk[1] as f64 / 255.0;
+        let b = chunk[2] as f64 / 255.0;
+        let y_luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        lumas.push(y_luma);
+        sum += y_luma;
+    }
+    let n = lumas.len() as f64;
+    let mean = sum / n;
+    let var = lumas.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n;
+    let stddev = var.sqrt();
+    lumas.sort_by(|a, b| a.total_cmp(b));
+    let p10 = lumas[(lumas.len() * 10) / 100];
+    let p90 = lumas[((lumas.len() * 90) / 100).min(lumas.len() - 1)];
+
+    if stddev > 0.20 || (p90 - p10) > 0.52 {
+        return BackdropTone::Mixed;
+    }
+    if mean >= 0.60 {
+        BackdropTone::Light
+    } else if mean <= 0.44 {
+        BackdropTone::Dark
+    } else {
+        BackdropTone::Mixed
+    }
+}
+
+/// Computes the fraction `[0.0, 1.0]` of pixels that meaningfully changed between two
+/// equal-sized RGB24 screen patches captured before and after a UI action.
+/// A pixel counts as changed when its average per-channel absolute delta is >= 14.
+pub fn compute_patch_change_ratio(before_rgb: &[u8], after_rgb: &[u8]) -> f32 {
+    if before_rgb.is_empty() || before_rgb.len() != after_rgb.len() || before_rgb.len() % 3 != 0 {
+        return 1.0;
+    }
+    let total_pixels = before_rgb.len() / 3;
+    let mut changed = 0usize;
+    for (b, a) in before_rgb.chunks_exact(3).zip(after_rgb.chunks_exact(3)) {
+        let diff_sum = (b[0] as i32 - a[0] as i32).abs()
+            + (b[1] as i32 - a[1] as i32).abs()
+            + (b[2] as i32 - a[2] as i32).abs();
+        if diff_sum >= 42 {
+            changed += 1;
+        }
+    }
+    (changed as f32) / (total_pixels as f32)
+}
+
 pub trait ScreenPerceptionProvider: Send + Sync {
     /// Returns visible top-level external windows ordered front-to-back (Z-order),
     /// strictly excluding HeyMoss's own windows.
@@ -837,6 +892,20 @@ pub trait ScreenPerceptionProvider: Send + Sync {
             height: h,
             display_id: full.display_id,
         })
+    }
+
+    /// Non-blocking optional startup warmup for OS screen capture sessions (e.g. macOS ScreenCaptureKit).
+    fn warmup_screen_capture(&self) {}
+
+    /// Captures a lightweight downsampled RGB24 patch centered around `coord`
+    /// (covering `+/- radius_px` logical pixels) for post-action visual diff verification.
+    /// Platforms without fast in-memory capture return `Ok(None)`.
+    fn capture_local_patch(
+        &self,
+        _coord: &DisplayNormalizedCoord,
+        _radius_px: u32,
+    ) -> PlatformResult<Option<Vec<u8>>> {
+        Ok(None)
     }
 
     /// Runs zero-Python OS-native OCR (macOS Vision.framework / Windows.Media.Ocr) over the

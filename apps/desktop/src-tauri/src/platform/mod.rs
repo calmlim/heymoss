@@ -250,12 +250,46 @@ mod tests {
         assert!(!should_prefer_clipboard_paste(""));
         assert!(!should_prefer_clipboard_paste("hello world"));
         assert!(should_prefer_clipboard_paste("你好世界"));
-        assert!(should_prefer_clipboard_paste("this sentence is longer than sixteen chars"));
-        assert_eq!(TypeTextMode::from_opt_str(Some("paste")), TypeTextMode::Paste);
+        assert!(should_prefer_clipboard_paste(
+            "this sentence is longer than sixteen chars"
+        ));
+        assert_eq!(
+            TypeTextMode::from_opt_str(Some("paste")),
+            TypeTextMode::Paste
+        );
         assert_eq!(
             TypeTextMode::from_opt_str(Some("keystroke")),
             TypeTextMode::Keystroke
         );
         assert_eq!(TypeTextMode::from_opt_str(None), TypeTextMode::Auto);
+    }
+
+    #[test]
+    fn patch_change_ratio_and_rgb_backdrop_tone_behave_accurately() {
+        use super::traits::{classify_rgb_backdrop_tone, compute_patch_change_ratio, BackdropTone};
+
+        let white_patch = vec![245_u8; 32 * 32 * 3];
+        let dark_patch = vec![20_u8; 32 * 32 * 3];
+        assert_eq!(
+            classify_rgb_backdrop_tone(&white_patch, 32, 32),
+            BackdropTone::Light
+        );
+        assert_eq!(
+            classify_rgb_backdrop_tone(&dark_patch, 32, 32),
+            BackdropTone::Dark
+        );
+
+        // Identical patches -> 0.0 change
+        assert_eq!(compute_patch_change_ratio(&white_patch, &white_patch), 0.0);
+
+        // Sub-threshold noise (+/- 4 per channel) -> 0.0 change
+        let noisy_patch = vec![241_u8; 32 * 32 * 3];
+        assert_eq!(compute_patch_change_ratio(&white_patch, &noisy_patch), 0.0);
+
+        // Flip 25% of pixels -> 0.25 change ratio
+        let mut partial = white_patch.clone();
+        partial[..(256 * 3)].fill(30);
+        let ratio = compute_patch_change_ratio(&white_patch, &partial);
+        assert!((ratio - 0.25).abs() < 0.001, "expected ~0.25, got {ratio}");
     }
 }

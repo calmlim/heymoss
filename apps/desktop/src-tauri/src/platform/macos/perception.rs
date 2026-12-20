@@ -143,7 +143,6 @@ pub(super) fn sanitize_app_arg(raw: &str) -> PlatformResult<String> {
     Ok(trimmed.to_string())
 }
 
-
 #[cfg(target_os = "macos")]
 pub(super) mod native_vision {
     use super::{
@@ -272,6 +271,171 @@ pub(super) mod native_vision {
                 "failed posting macOS media key ({nx_key_type})"
             )))
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) mod native_screen_capture {
+    use super::{c_char, CStr, PlatformError, PlatformResult};
+
+    extern "C" {
+        fn heymoss_macos_capture_display_jpeg(
+            cg_display_id: u32,
+            src_nx: f64,
+            src_ny: f64,
+            src_nw: f64,
+            src_nh: f64,
+            max_dimension_px: u32,
+            jpeg_quality: f32,
+            out_bytes: *mut *mut u8,
+            out_len: *mut usize,
+            out_width: *mut u32,
+            out_height: *mut u32,
+            out_error: *mut *mut c_char,
+        ) -> i32;
+        fn heymoss_macos_capture_patch_rgb(
+            cg_display_id: u32,
+            src_nx: f64,
+            src_ny: f64,
+            src_nw: f64,
+            src_nh: f64,
+            out_w: u32,
+            out_h: u32,
+            out_rgb: *mut *mut u8,
+            out_len: *mut usize,
+            out_error: *mut *mut c_char,
+        ) -> i32;
+        fn heymoss_macos_capture_free_bytes(ptr: *mut u8);
+        fn heymoss_macos_capture_free_cstr(ptr: *mut c_char);
+        fn heymoss_macos_capture_warmup();
+    }
+
+    pub fn warmup() {
+        unsafe { heymoss_macos_capture_warmup() };
+    }
+
+    struct OwnedCapBytes(*mut u8, usize);
+
+    impl OwnedCapBytes {
+        fn to_vec(&self) -> Vec<u8> {
+            if self.0.is_null() || self.1 == 0 {
+                return Vec::new();
+            }
+            unsafe { std::slice::from_raw_parts(self.0, self.1).to_vec() }
+        }
+    }
+
+    impl Drop for OwnedCapBytes {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { heymoss_macos_capture_free_bytes(self.0) };
+            }
+        }
+    }
+
+    struct OwnedCapStr(*mut c_char);
+
+    impl OwnedCapStr {
+        fn into_string(self) -> String {
+            if self.0.is_null() {
+                return String::new();
+            }
+            unsafe { CStr::from_ptr(self.0).to_string_lossy().into_owned() }
+        }
+    }
+
+    impl Drop for OwnedCapStr {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { heymoss_macos_capture_free_cstr(self.0) };
+            }
+        }
+    }
+
+    pub fn capture_display_jpeg(
+        cg_display_id: u32,
+        src_nx: f64,
+        src_ny: f64,
+        src_nw: f64,
+        src_nh: f64,
+        max_dimension_px: u32,
+        jpeg_quality: f32,
+    ) -> PlatformResult<(Vec<u8>, u32, u32)> {
+        let mut raw_bytes: *mut u8 = std::ptr::null_mut();
+        let mut raw_len: usize = 0;
+        let mut out_w: u32 = 0;
+        let mut out_h: u32 = 0;
+        let mut raw_err: *mut c_char = std::ptr::null_mut();
+
+        let code = unsafe {
+            heymoss_macos_capture_display_jpeg(
+                cg_display_id,
+                src_nx,
+                src_ny,
+                src_nw,
+                src_nh,
+                max_dimension_px,
+                jpeg_quality,
+                &mut raw_bytes,
+                &mut raw_len,
+                &mut out_w,
+                &mut out_h,
+                &mut raw_err,
+            )
+        };
+        let owned_bytes = OwnedCapBytes(raw_bytes, raw_len);
+        let owned_err = OwnedCapStr(raw_err);
+
+        if code != 0 || raw_len == 0 {
+            let msg = owned_err.into_string();
+            return Err(PlatformError::Internal(if msg.is_empty() {
+                format!("ScreenCaptureKit JPEG capture failed (code={code})")
+            } else {
+                msg
+            }));
+        }
+        Ok((owned_bytes.to_vec(), out_w, out_h))
+    }
+
+    pub fn capture_patch_rgb(
+        cg_display_id: u32,
+        src_nx: f64,
+        src_ny: f64,
+        src_nw: f64,
+        src_nh: f64,
+        out_w: u32,
+        out_h: u32,
+    ) -> PlatformResult<Vec<u8>> {
+        let mut raw_rgb: *mut u8 = std::ptr::null_mut();
+        let mut raw_len: usize = 0;
+        let mut raw_err: *mut c_char = std::ptr::null_mut();
+
+        let code = unsafe {
+            heymoss_macos_capture_patch_rgb(
+                cg_display_id,
+                src_nx,
+                src_ny,
+                src_nw,
+                src_nh,
+                out_w,
+                out_h,
+                &mut raw_rgb,
+                &mut raw_len,
+                &mut raw_err,
+            )
+        };
+        let owned_rgb = OwnedCapBytes(raw_rgb, raw_len);
+        let owned_err = OwnedCapStr(raw_err);
+
+        if code != 0 || raw_len == 0 {
+            let msg = owned_err.into_string();
+            return Err(PlatformError::Internal(if msg.is_empty() {
+                format!("ScreenCaptureKit patch capture failed (code={code})")
+            } else {
+                msg
+            }));
+        }
+        Ok(owned_rgb.to_vec())
     }
 }
 
@@ -631,6 +795,37 @@ impl ScreenPerceptionProvider for MacOsPlatform {
             return Err(PlatformError::PermissionDenied("screen_recording".into()));
         }
 
+        let max_dim = max_dimension_px.clamp(640, 1600);
+        let (cg_id, _disp_index, disp_info) =
+            match display_id.map(str::trim).filter(|s| !s.is_empty()) {
+                Some(did) => native_cg::resolve_display_by_id(did),
+                None => self.resolve_target_display_info(None),
+            };
+
+        // Fast native path (macOS 14+): in-memory ScreenCaptureKit + ImageIO JPEG (~25-70ms,
+        // zero child processes, zero temp files). Automatically falls back below on macOS < 14
+        // or headless CI runners.
+        let quality_f32 = if max_dim <= 960 { 0.65 } else { 0.74 };
+        if let Ok((bytes, width, height)) = native_screen_capture::capture_display_jpeg(
+            cg_id,
+            0.0,
+            0.0,
+            1.0,
+            1.0,
+            max_dim,
+            quality_f32,
+        ) {
+            if !bytes.is_empty() && width > 0 && height > 0 {
+                return Ok(CapturedScreenFrame {
+                    mime_type: "image/jpeg".into(),
+                    base64_data: base64::engine::general_purpose::STANDARD.encode(bytes),
+                    width,
+                    height,
+                    display_id: disp_info.display_id,
+                });
+            }
+        }
+
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
@@ -641,7 +836,6 @@ impl ScreenPerceptionProvider for MacOsPlatform {
 
         let captured_disp = self.capture_display_to_file(display_id, "jpg", &raw_path)?;
 
-        let max_dim = max_dimension_px.clamp(640, 1600);
         let quality = if max_dim <= 960 { "65" } else { "74" };
         let scale_ok = Command::new("/usr/bin/sips")
             .args([
@@ -694,13 +888,28 @@ impl ScreenPerceptionProvider for MacOsPlatform {
             return Err(PlatformError::PermissionDenied("screen_recording".into()));
         }
         let reg = region.normalized();
-        let (_cg_id, _disp_idx, disp_info) = match display_id
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            Some(did) => native_cg::resolve_display_by_id(did),
-            None => self.resolve_target_display_info(None),
-        };
+        let (cg_id, _disp_idx, disp_info) =
+            match display_id.map(str::trim).filter(|s| !s.is_empty()) {
+                Some(did) => native_cg::resolve_display_by_id(did),
+                None => self.resolve_target_display_info(None),
+            };
+        let max_dim = max_dimension_px.clamp(320, 1600);
+
+        // Fast native Retina region zoom directly from GPU framebuffer via ScreenCaptureKit
+        if let Ok((bytes, width, height)) = native_screen_capture::capture_display_jpeg(
+            cg_id, reg.nx, reg.ny, reg.width, reg.height, max_dim, 0.78,
+        ) {
+            if !bytes.is_empty() && width > 0 && height > 0 {
+                return Ok(CapturedScreenFrame {
+                    mime_type: "image/jpeg".into(),
+                    base64_data: base64::engine::general_purpose::STANDARD.encode(bytes),
+                    width,
+                    height,
+                    display_id: disp_info.display_id,
+                });
+            }
+        }
+
         let rx = (disp_info.origin_x + reg.nx * disp_info.width).round() as i64;
         let ry = (disp_info.origin_y + reg.ny * disp_info.height).round() as i64;
         let rw = (reg.width * disp_info.width).round().max(16.0) as i64;
@@ -742,7 +951,6 @@ impl ScreenPerceptionProvider for MacOsPlatform {
             });
         }
 
-        let max_dim = max_dimension_px.clamp(320, 1600);
         let scale_ok = Command::new("/usr/bin/sips")
             .args([
                 "-Z",
@@ -778,13 +986,53 @@ impl ScreenPerceptionProvider for MacOsPlatform {
         })
     }
 
+    fn warmup_screen_capture(&self) {
+        if native_cg::has_screen_recording_permission() {
+            native_screen_capture::warmup();
+        }
+    }
+
+    fn capture_local_patch(
+        &self,
+        coord: &DisplayNormalizedCoord,
+        radius_px: u32,
+    ) -> PlatformResult<Option<Vec<u8>>> {
+        if !native_cg::has_screen_recording_permission() {
+            return Ok(None);
+        }
+        coord.validate()?;
+        let (cg_id, _idx, disp_info) = native_cg::resolve_display_by_id(&coord.display_id);
+        let rad = (radius_px.clamp(16, 160)) as f64;
+        let nw = ((rad * 2.0) / disp_info.width.max(1.0)).clamp(0.015, 0.5);
+        let nh = ((rad * 2.0) / disp_info.height.max(1.0)).clamp(0.015, 0.5);
+        let nx = (coord.nx - nw * 0.5).clamp(0.0, 1.0 - nw);
+        let ny = (coord.ny - nh * 0.5).clamp(0.0, 1.0 - nh);
+
+        match native_screen_capture::capture_patch_rgb(cg_id, nx, ny, nw, nh, 32, 32) {
+            Ok(rgb) if rgb.len() == 32 * 32 * 3 => Ok(Some(rgb)),
+            _ => Ok(None),
+        }
+    }
+
     fn sample_region_backdrop_tone(
         &self,
         roi: (f64, f64, f64, f64),
     ) -> crate::platform::traits::BackdropTone {
-        use crate::platform::traits::{classify_png_backdrop_tone, BackdropTone};
+        use crate::platform::traits::{
+            classify_png_backdrop_tone, classify_rgb_backdrop_tone, BackdropTone,
+        };
         if !native_cg::has_screen_recording_permission() {
             return BackdropTone::Mixed;
+        }
+        let (cg_id, _idx, _disp) = self.resolve_target_display_info(None);
+        let rx = roi.0.clamp(0.0, 0.98);
+        let ry = roi.1.clamp(0.0, 0.98);
+        let rw = (roi.2 - roi.0).clamp(0.02, 1.0 - rx);
+        let rh = (roi.3 - roi.1).clamp(0.02, 1.0 - ry);
+        if let Ok(rgb) = native_screen_capture::capture_patch_rgb(cg_id, rx, ry, rw, rh, 32, 24) {
+            if rgb.len() == 32 * 24 * 3 {
+                return classify_rgb_backdrop_tone(&rgb, 32, 24);
+            }
         }
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -793,7 +1041,10 @@ impl ScreenPerceptionProvider for MacOsPlatform {
         let pid = std::process::id();
         let raw_path = std::env::temp_dir().join(format!("heymoss-luma-{pid}-{stamp}.png"));
         let tiny_path = std::env::temp_dir().join(format!("heymoss-luma-{pid}-{stamp}-t.png"));
-        if self.capture_display_to_file(None, "png", &raw_path).is_err() {
+        if self
+            .capture_display_to_file(None, "png", &raw_path)
+            .is_err()
+        {
             let _ = fs::remove_file(&raw_path);
             return BackdropTone::Mixed;
         }
@@ -850,4 +1101,3 @@ impl ScreenPerceptionProvider for MacOsPlatform {
         })
     }
 }
-

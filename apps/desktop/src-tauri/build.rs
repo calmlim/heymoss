@@ -13,11 +13,14 @@ fn main() {
         let vision_obj = out_dir.join("heymoss_macos_vision.o");
         let audio_aec_src = manifest_dir.join("src/platform/macos/audio_aec_bridge.m");
         let audio_aec_obj = out_dir.join("heymoss_macos_audio_aec.o");
+        let screen_cap_src = manifest_dir.join("src/platform/macos/screen_capture_bridge.m");
+        let screen_cap_obj = out_dir.join("heymoss_macos_screen_capture.o");
         let speech_lib = out_dir.join("libheymoss_macos_speech.a");
 
         println!("cargo:rerun-if-changed={}", speech_src.display());
         println!("cargo:rerun-if-changed={}", vision_src.display());
         println!("cargo:rerun-if-changed={}", audio_aec_src.display());
+        println!("cargo:rerun-if-changed={}", screen_cap_src.display());
         println!(
             "cargo:rerun-if-changed={}",
             manifest_dir.join("Info.plist").display()
@@ -54,6 +57,7 @@ fn main() {
         compile_objc(&speech_src, &speech_obj);
         compile_objc(&vision_src, &vision_obj);
         compile_objc(&audio_aec_src, &audio_aec_obj);
+        compile_objc(&screen_cap_src, &screen_cap_obj);
 
         let ar_status = Command::new("ar")
             .args(["rcs"])
@@ -61,6 +65,7 @@ fn main() {
             .arg(&speech_obj)
             .arg(&vision_obj)
             .arg(&audio_aec_obj)
+            .arg(&screen_cap_obj)
             .status()
             .expect("Failed to archive libheymoss_macos_speech.a");
         assert!(
@@ -80,6 +85,9 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rustc-link-lib=framework=Speech");
         println!("cargo:rustc-link-lib=framework=Vision");
+        println!("cargo:rustc-link-lib=framework=ScreenCaptureKit");
+        println!("cargo:rustc-link-lib=framework=ImageIO");
+        println!("cargo:rustc-link-lib=framework=UniformTypeIdentifiers");
         println!("cargo:rustc-link-lib=dylib=objc");
 
         // Embed Info.plist directly into the debug/dev binary so macOS TCC reads
