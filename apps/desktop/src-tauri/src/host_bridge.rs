@@ -433,7 +433,13 @@ fn ensure_safe_for_injection(
     };
     if should_refocus {
         if let Some(target) = resolve_target_window(&*ctx.platform, target_app, None) {
-            let _ = ctx.platform.restore_focus(&target);
+            if ctx.platform.restore_focus(&target).is_ok()
+                && ctx.platform.platform_name() != "mock"
+            {
+                // Brief settle pause so the OS compositor raises the target window above
+                // overlapping windows before cursor glide / scroll / keystrokes arrive.
+                std::thread::sleep(std::time::Duration::from_millis(90));
+            }
         }
     }
 
@@ -1385,9 +1391,9 @@ pub fn execute_host_action(
                             } else if dy > 0 {
                                 "Scroll Up".into()
                             } else if dx < 0 {
-                                "Scroll Left".into()
-                            } else {
                                 "Scroll Right".into()
+                            } else {
+                                "Scroll Left".into()
                             },
                             detail: req.target_app.clone(),
                             button: None,

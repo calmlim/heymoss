@@ -155,6 +155,26 @@ export function normalizeActionParams(
       typeof p["direction"] === "string"
         ? p["direction"].trim().toLowerCase()
         : "";
+    const normalizedDir =
+      rawDir === "down" ||
+      rawDir === "page_down" ||
+      rawDir === "pagedown" ||
+      rawDir.includes("向下") ||
+      rawDir.includes("往下") ||
+      rawDir.includes("下翻")
+        ? "down"
+        : rawDir === "up" ||
+            rawDir === "page_up" ||
+            rawDir === "pageup" ||
+            rawDir.includes("向上") ||
+            rawDir.includes("往上") ||
+            rawDir.includes("上翻")
+          ? "up"
+          : rawDir === "left" || rawDir.includes("向左") || rawDir.includes("往左")
+            ? "left"
+            : rawDir === "right" || rawDir.includes("向右") || rawDir.includes("往右")
+              ? "right"
+              : "";
     const rawAmount = p["amount"];
     let presetMagnitude: number | null = null;
     if (typeof rawAmount === "string") {
@@ -172,20 +192,27 @@ export function normalizeActionParams(
       }
     }
 
-    if (rawDir === "down" || rawDir === "up") {
-      const sign = rawDir === "down" ? -1 : 1;
+    // If a model passes pixel-scale deltaY (e.g. -600) instead of line units, convert gracefully
+    // so clamping at 40 doesn't overshoot 2.5 screens.
+    const normalizeMagnitude = (val: number): number => {
+      const abs = Math.abs(val);
+      return abs > 60 ? Math.max(6, Math.min(40, Math.round(abs / 38))) : Math.min(Math.round(abs), 40);
+    };
+
+    if (normalizedDir === "down" || normalizedDir === "up") {
+      const sign = normalizedDir === "down" ? -1 : 1;
       const numericMag =
         typeof p["deltaY"] === "number" && Number.isFinite(p["deltaY"]) && p["deltaY"] !== 0
-          ? Math.abs(Math.round(p["deltaY"]))
+          ? normalizeMagnitude(p["deltaY"])
           : null;
       // Default semantic page scroll to a full page (18 units ~ 680px); never let tiny 1-line values stall paging
       const mag = presetMagnitude ?? (numericMag !== null ? Math.max(numericMag, 6) : 18);
       p["deltaY"] = sign * Math.min(mag, 40);
-    } else if (rawDir === "left" || rawDir === "right") {
-      const sign = rawDir === "right" ? -1 : 1;
+    } else if (normalizedDir === "left" || normalizedDir === "right") {
+      const sign = normalizedDir === "right" ? -1 : 1;
       const numericMag =
         typeof p["deltaX"] === "number" && Number.isFinite(p["deltaX"]) && p["deltaX"] !== 0
-          ? Math.abs(Math.round(p["deltaX"]))
+          ? normalizeMagnitude(p["deltaX"])
           : null;
       const mag = presetMagnitude ?? (numericMag !== null ? Math.max(numericMag, 5) : 10);
       p["deltaX"] = sign * Math.min(mag, 40);
@@ -194,9 +221,21 @@ export function normalizeActionParams(
       }
     } else if (typeof p["deltaY"] !== "number" && typeof p["deltaX"] !== "number") {
       p["deltaY"] = -(presetMagnitude ?? 16);
-    } else if (presetMagnitude !== null && typeof p["deltaY"] === "number") {
-      const sign = p["deltaY"] > 0 ? 1 : -1;
-      p["deltaY"] = sign * presetMagnitude;
+    } else {
+      if (typeof p["deltaY"] === "number" && Number.isFinite(p["deltaY"])) {
+        const sign = p["deltaY"] > 0 ? 1 : p["deltaY"] < 0 ? -1 : 0;
+        if (presetMagnitude !== null) {
+          p["deltaY"] = (sign || -1) * presetMagnitude;
+        } else if (Math.abs(p["deltaY"]) > 60) {
+          p["deltaY"] = sign * normalizeMagnitude(p["deltaY"]);
+        }
+      }
+      if (typeof p["deltaX"] === "number" && Number.isFinite(p["deltaX"])) {
+        const sign = p["deltaX"] > 0 ? 1 : p["deltaX"] < 0 ? -1 : 0;
+        if (Math.abs(p["deltaX"]) > 60) {
+          p["deltaX"] = sign * normalizeMagnitude(p["deltaX"]);
+        }
+      }
     }
 
     if (typeof p["targetApp"] !== "string" && typeof p["appName"] === "string") {

@@ -3175,6 +3175,18 @@ describe("@heymoss/agent-core", () => {
           config: cfg,
           apiKey: "sk-scroll-test",
           hostBridgeUrl: mockBridge.url,
+          desktopContext: {
+            platform: "macos",
+            capturedAt: Date.now(),
+            privacyLocked: false,
+            activeWindow: { appName: "Antigravity", appId: "com.google.antigravity", windowTitle: "Editor" },
+            visibleWindows: [
+              { appName: "Antigravity", appId: "com.google.antigravity", windowTitle: "Editor" },
+              { appName: "Google Chrome", appId: "com.google.Chrome", windowTitle: "News" },
+            ],
+            permissions: { microphone: true, screenRecording: true, accessibility: true },
+            screenCaptureAttached: false,
+          },
         }),
       });
 
@@ -3192,5 +3204,15 @@ describe("@heymoss/agent-core", () => {
     expect(body2).toContain("已向下翻页");
     expect(bridgeCalls[1]?.action).toBe("scroll");
     expect(Number(bridgeCalls[1]?.params["deltaY"])).toBe(-18);
+    expect(bridgeCalls[1]?.params["targetApp"]).toBe("Google Chrome");
+
+    // Verify Chinese direction aliases and pixel-scale deltaY/deltaX normalization
+    const zhDown = normalizeActionParams("desktop.scroll", { direction: "往下翻", amount: "半屏" });
+    expect(zhDown["deltaY"]).toBe(-10);
+    const pxY = normalizeActionParams("desktop.scroll", { deltaY: -600 });
+    expect(pxY["deltaY"]).toBe(-16);
+    const pxX = normalizeActionParams("desktop.scroll", { deltaX: -500, deltaY: 0 });
+    expect(pxX["deltaX"]).toBe(-13);
+    expect(pxX["deltaY"]).toBe(0);
   });
 });

@@ -66,6 +66,19 @@ describe("@heymoss/drivers", () => {
     );
     expect(localRes.target).toBe("host_native");
     expect(localRes.requirePipVisible).toBe(false);
+
+    for (const spoken of ["帮我下翻一点", "网页往下拉", "回到顶部", "scroll down"]) {
+      const turn = {
+        turnId: `t-scroll-${spoken}`,
+        inputChannel: "voice" as const,
+        text: spoken,
+        attachments: [],
+        timestamp: Date.now(),
+      };
+      const decision = router.route(turn, "auto");
+      expect(decision.target).toBe("host_native");
+      expect(shouldAutoEscalateToAgentLoop(turn, decision)).toBe(true);
+    }
   });
 
   it("intercepts high-frequency commands at Tier 0 with 0 LLM tokens", () => {

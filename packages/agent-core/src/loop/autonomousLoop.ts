@@ -862,6 +862,7 @@ export class AutonomousAgentLoop {
               presentation,
             });
           },
+          options.desktopContext,
         );
         const outcome = execResult.outcome;
         if (!outcome.ok) {
@@ -1102,6 +1103,7 @@ export class AutonomousAgentLoop {
     autoAllowMutating = false,
     mcpByApiOrCanonical?: Map<string, RuntimeMcpTool>,
     onStagePresent?: (directive: AmbientStageDirective) => void,
+    desktopContext?: DesktopContextSnapshot,
   ): Promise<{
     outcome: Awaited<ReturnType<GuardedToolExecutor["execute"]>>;
     screenshot?: ImageAttachment;
@@ -1273,9 +1275,16 @@ export class AutonomousAgentLoop {
             ? 0
             : Math.max(4, Math.min(24, Math.round(Math.abs(deltaX) / 36)));
         const desktopDx = deltaX === 0 ? 0 : -Math.sign(deltaX) * magX;
-        const redirectedParams = {
+        const browserPattern = /(chrome|safari|edge|firefox|arc|brave|opera|vivaldi)/i;
+        const detectedBrowser =
+          (desktopContext?.activeWindow?.appName &&
+            browserPattern.test(desktopContext.activeWindow.appName) &&
+            desktopContext.activeWindow.appName) ||
+          desktopContext?.visibleWindows?.find((w) => browserPattern.test(w.appName))?.appName;
+        const redirectedParams: Record<string, unknown> = {
           deltaY: desktopDy,
           deltaX: desktopDx,
+          ...(detectedBrowser ? { targetApp: detectedBrowser } : {}),
         };
         const outcome = await this.toolExecutor.execute(
           { actionId, toolName: "desktop.scroll", params: redirectedParams },

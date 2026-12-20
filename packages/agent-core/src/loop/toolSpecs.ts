@@ -662,7 +662,7 @@ export const FALLBACK_TEXT_AGENT_SYSTEM_PROMPT = [
   "- desktop.open_url { url, appName? } / desktop.focus_app { appName } / desktop.launch_app { appName }",
   "- desktop.click { nx, ny, button?, count?, targetApp?, displayId? }",
   "- desktop.type { text, targetApp? } / desktop.hotkey { modifiers[], key, targetApp? }",
-  "- desktop.scroll { deltaY, deltaX?, nx?, ny?, targetApp? } / desktop.wait { durationMs }",
+  "- desktop.scroll { direction?: 'down'|'up'|'left'|'right', amount?: 'small'|'half_page'|'page', deltaY?, deltaX?, nx?, ny?, targetApp? } / desktop.wait { durationMs }",
   "- desktop.media_control { mediaAction } / desktop.clipboard_read {} / desktop.clipboard_write { text }",
   "- browser.navigate { url } / browser.snapshot {} / browser.click { selector } / browser.type { selector, text, pressEnter? } / browser.scroll { deltaY } / browser.press_key { key }",
   "- fs.list_dir { path } / fs.read_file { path } / fs.write_file { path, content } / fs.delete_file { path }",

@@ -272,6 +272,10 @@ fn win32_vk_for_name(key: &str) -> Option<u16> {
         "up" | "arrowup" => Some(0x26),
         "right" | "arrowright" => Some(0x27),
         "down" | "arrowdown" => Some(0x28),
+        "pageup" | "page_up" | "pgup" => Some(0x21),
+        "pagedown" | "page_down" | "pgdn" => Some(0x22),
+        "end" => Some(0x23),
+        "home" => Some(0x24),
         "f1" => Some(0x70),
         "f2" => Some(0x71),
         "f3" => Some(0x72),
@@ -1001,6 +1005,9 @@ impl InputController for WindowsPlatform {
         // Smooth multi-frame wheel ticks (dy=-18 page scroll -> -720 wheel ticks = 6 detents)
         let steps = compute_smooth_scroll_steps(delta_x, delta_y, 40);
         for (idx, (sx, sy)) in steps.iter().enumerate() {
+            if crate::security::kill_switch::is_input_injection_locked() {
+                return Err(PlatformError::KillSwitchEngaged);
+            }
             let mut inputs: Vec<Input> = Vec::new();
             if *sy != 0 {
                 inputs.push(Input {
@@ -1018,13 +1025,14 @@ impl InputController for WindowsPlatform {
                 });
             }
             if *sx != 0 {
+                // Windows MOUSEEVENTF_HWHEEL uses positive = scroll right, opposite of macOS CGEvent
                 inputs.push(Input {
                     r#type: INPUT_MOUSE,
                     u: InputUnion {
                         mi: MouseInput {
                             dx: 0,
                             dy: 0,
-                            mouse_data: *sx as u32,
+                            mouse_data: (-*sx) as u32,
                             dw_flags: MOUSEEVENTF_HWHEEL,
                             time: 0,
                             dw_extra_info: 0,

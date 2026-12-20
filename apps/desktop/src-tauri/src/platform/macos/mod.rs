@@ -393,6 +393,10 @@ mod tests {
         assert_eq!(macos_keycode_for_name("c"), Some(0x08));
         assert_eq!(macos_keycode_for_name("return"), Some(0x24));
         assert_eq!(macos_keycode_for_name("escape"), Some(0x35));
+        assert_eq!(macos_keycode_for_name("pagedown"), Some(0x79));
+        assert_eq!(macos_keycode_for_name("page_up"), Some(0x74));
+        assert_eq!(macos_keycode_for_name("home"), Some(0x73));
+        assert_eq!(macos_keycode_for_name("end"), Some(0x77));
         assert!(macos_modifier_flags(&["cmd".into(), "shift".into()]) != 0);
     }
 

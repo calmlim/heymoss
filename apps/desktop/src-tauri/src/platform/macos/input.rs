@@ -71,6 +71,11 @@ pub(super) fn macos_keycode_for_name(key: &str) -> Option<u16> {
         "right" | "arrowright" => Some(0x7C),
         "down" | "arrowdown" => Some(0x7D),
         "up" | "arrowup" => Some(0x7E),
+        "home" => Some(0x73),
+        "pageup" | "page_up" | "pgup" => Some(0x74),
+        "forwarddelete" => Some(0x75),
+        "end" => Some(0x77),
+        "pagedown" | "page_down" | "pgdn" => Some(0x79),
         _ => None,
     }
 }
@@ -354,6 +359,9 @@ impl InputController for MacOsPlatform {
         // (e.g. dy=-18 page scroll -> ~684px over 8 eased frames, ~112ms total).
         let steps = compute_smooth_scroll_steps(delta_x, delta_y, 38);
         for (idx, (sx, sy)) in steps.iter().enumerate() {
+            if crate::security::kill_switch::is_input_injection_locked() {
+                return Err(PlatformError::KillSwitchEngaged);
+            }
             let scroll_evt = if *sx == 0 {
                 // Single-axis fixed-arg call avoids variadic stack slots on Apple Silicon ARM64
                 OwnedCf::from_raw(unsafe {
