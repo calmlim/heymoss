@@ -134,6 +134,20 @@ export function ModelsTab({
 
   const getProviderDisplayName = (providerId: LlmProviderId): string => {
     if (providerId === "custom_openai") return msg.models.customName;
+    if (locale !== "zh-CN" && locale !== "zh-TW") {
+      switch (providerId) {
+        case "qwen":
+          return "Qwen (DashScope)";
+        case "glm":
+          return "Zhipu GLM";
+        case "siliconflow":
+          return "SiliconFlow";
+        case "ollama":
+          return "Ollama (Local)";
+        default:
+          break;
+      }
+    }
     return getProviderPreset(providerId).name;
   };
 
