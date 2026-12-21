@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::usage_store::TurnTokenUsage;
+
 pub const MAX_PERSISTED_HISTORY_ITEMS: usize = 100;
 pub const MAX_LLM_HISTORY_ITEMS: usize = 10;
 pub const MAX_USER_MEMORIES: usize = 40;
@@ -33,6 +35,8 @@ pub struct ChatHistoryEntry {
     pub timestamp: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_channel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_usage: Option<TurnTokenUsage>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -124,7 +128,7 @@ pub fn redact_secret_tokens(text: &str) -> String {
     out
 }
 
-fn app_data_dir() -> Result<PathBuf, String> {
+pub(crate) fn app_data_dir() -> Result<PathBuf, String> {
     let base = dirs::config_dir()
         .or_else(dirs::home_dir)
         .ok_or_else(|| "Unable to locate user config directory".to_string())?;
@@ -139,7 +143,7 @@ pub fn memory_file_path() -> Result<PathBuf, String> {
     Ok(app_data_dir()?.join("memory.json"))
 }
 
-fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed creating data directory: {e}"))?;
     }
@@ -190,6 +194,7 @@ pub fn append_history_turn(
     user_text: &str,
     assistant_text: &str,
     input_channel: Option<&str>,
+    token_usage: Option<TurnTokenUsage>,
 ) -> bool {
     let u = user_text.trim();
     let a = assistant_text.trim();
@@ -209,6 +214,7 @@ pub fn append_history_turn(
         content: safe_u.chars().take(MAX_HISTORY_CONTENT_CHARS).collect(),
         timestamp: ts,
         input_channel: ch,
+        token_usage: None,
     });
     items.push(ChatHistoryEntry {
         id: next_id("msg-a"),
@@ -216,6 +222,7 @@ pub fn append_history_turn(
         content: safe_a.chars().take(MAX_HISTORY_CONTENT_CHARS).collect(),
         timestamp: ts.saturating_add(1),
         input_channel: None,
+        token_usage,
     });
     if items.len() > MAX_PERSISTED_HISTORY_ITEMS {
         let drop_n = items.len() - MAX_PERSISTED_HISTORY_ITEMS;
@@ -342,11 +349,25 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("heymoss-hist-test-{}.json", now_ms()));
         let mut items = Vec::new();
         for i in 0..60 {
+            let usage = if i == 59 {
+                Some(TurnTokenUsage {
+                    input_tokens: 900,
+                    output_tokens: 200,
+                    cached_input_tokens: 300,
+                    total_tokens: 1100,
+                    provider_used: Some("deepseek".into()),
+                    model_used: Some("deepseek-chat".into()),
+                    zero_token_hit: None,
+                })
+            } else {
+                None
+            };
             assert!(append_history_turn(
                 &mut items,
                 &format!("Question {i}"),
                 &format!("Answer {i}"),
                 Some("voice"),
+                usage,
             ));
         }
         assert_eq!(items.len(), MAX_PERSISTED_HISTORY_ITEMS);
@@ -355,6 +376,15 @@ mod tests {
         let _ = fs::remove_file(&tmp);
         assert_eq!(reloaded.len(), MAX_PERSISTED_HISTORY_ITEMS);
         assert_eq!(reloaded.last().unwrap().content, "Answer 59");
+        assert_eq!(
+            reloaded
+                .last()
+                .unwrap()
+                .token_usage
+                .as_ref()
+                .map(|u| u.total_tokens),
+            Some(1100)
+        );
         assert_eq!(
             reloaded[reloaded.len() - 2].input_channel.as_deref(),
             Some("voice")
@@ -367,6 +397,7 @@ mod tests {
             "My token sk-live1234567890abcdef1234 failed",
             "Please rotate sk-live1234567890abcdef1234 immediately",
             Some("text"),
+            None,
         ));
         assert!(!secret_hist[0].content.contains("sk-live"));
         assert!(secret_hist[0].content.contains("[REDACTED_SECRET]"));

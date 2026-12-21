@@ -654,24 +654,32 @@ export class AutonomousAgentLoop {
 
       const effectiveProtocol =
         profile.protocol ?? getProviderPreset(profile.providerId).protocol;
+      const cachedIncludedInInput = effectiveProtocol !== "anthropic";
       const effectiveUsageTokens = computeEffectiveBudgetTokens({
         inputTokens: completion.inputTokens,
         outputTokens: completion.outputTokens,
         cachedInputTokens: completion.cachedInputTokens,
-        cachedIncludedInInput: effectiveProtocol !== "anthropic",
+        cachedIncludedInInput,
       });
-      const usedTokens =
+      let usedTokens =
         effectiveUsageTokens > 0
           ? effectiveUsageTokens
           : Math.ceil((turn.text.length + completion.text.length) / 3);
 
-      if (completion.inputTokens > 0 || completion.outputTokens > 0) {
+      if (
+        completion.inputTokens > 0 ||
+        completion.outputTokens > 0 ||
+        completion.cachedInputTokens > 0
+      ) {
         emit({
           type: "usage",
           turnId: turn.turnId,
           inputTokens: completion.inputTokens,
           outputTokens: completion.outputTokens,
           cachedInputTokens: completion.cachedInputTokens,
+          providerId: profile.providerId,
+          model: profile.model,
+          cachedIncludedInInput,
         });
       }
 
@@ -769,6 +777,28 @@ export class AutonomousAgentLoop {
                 turnId: turn.turnId,
                 text: synthTail,
                 streaming: true,
+              });
+            }
+            if (
+              synth.inputTokens > 0 ||
+              synth.outputTokens > 0 ||
+              synth.cachedInputTokens > 0
+            ) {
+              usedTokens += computeEffectiveBudgetTokens({
+                inputTokens: synth.inputTokens,
+                outputTokens: synth.outputTokens,
+                cachedInputTokens: synth.cachedInputTokens,
+                cachedIncludedInInput,
+              });
+              emit({
+                type: "usage",
+                turnId: turn.turnId,
+                inputTokens: synth.inputTokens,
+                outputTokens: synth.outputTokens,
+                cachedInputTokens: synth.cachedInputTokens,
+                providerId: profile.providerId,
+                model: profile.model,
+                cachedIncludedInInput,
               });
             }
             streamedLive = streamedLive || synthGate.didEmit();

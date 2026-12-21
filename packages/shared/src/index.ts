@@ -8,11 +8,13 @@ import {
   createDefaultVoiceEngineConfig,
 } from "./voice.js";
 import { McpServerConfigSchema } from "./tools.js";
+import { TurnTokenUsageSchema } from "./usage.js";
 
 export * from "./providers.js";
 export * from "./voice.js";
 export * from "./tools.js";
 export * from "./browserAndSkills.js";
+export * from "./usage.js";
 
 export const OrbStateSchema = z.enum([
   "idle",
@@ -368,6 +370,7 @@ export const ChatHistoryEntrySchema = z.object({
   content: z.string(),
   timestamp: z.number().nonnegative(),
   inputChannel: z.enum(["text", "voice"]).optional(),
+  tokenUsage: TurnTokenUsageSchema.optional(),
 });
 export type ChatHistoryEntry = z.infer<typeof ChatHistoryEntrySchema>;
 

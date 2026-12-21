@@ -3,12 +3,14 @@ import { getSharedOrbRegistry } from "@heymoss/orb-engine";
 import {
   createBudgetPolicyForPreset,
   createDefaultConfig,
+  createEmptyTokenUsageSummary,
   type AppLanguage,
   type AuditEntry,
   type ChatHistoryEntry,
   type CostPreset,
   type HeyMossConfig,
   type HeyMossSkill,
+  type TokenUsageSummary,
   type UserMemoryItem,
 } from "@heymoss/shared";
 import {
@@ -41,6 +43,7 @@ import {
   getChatHistory,
   getRuntimeBootstrap,
   getSystemPermissions,
+  getTokenUsageSummary,
   isTauriRuntime,
   listConfiguredProviders,
   listSkills,
@@ -49,9 +52,11 @@ import {
   listenHistoryUpdated,
   listenMemoriesUpdated,
   listenSettingsTab,
+  listenUsageUpdated,
   loadAppConfig,
   openExternalUrl,
   openPermissionSettings,
+  resetTokenUsage,
   saveAppConfig,
   saveProviderSecret,
   subscribeAsync,
@@ -120,6 +125,9 @@ export function SettingsWindow(): React.ReactElement {
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
   const [chatHistory, setChatHistory] = useState<ChatHistoryEntry[]>([]);
   const [userMemories, setUserMemories] = useState<UserMemoryItem[]>([]);
+  const [tokenUsage, setTokenUsage] = useState<TokenUsageSummary>(() =>
+    createEmptyTokenUsageSummary(),
+  );
   const [showOnboarding, setShowOnboarding] = useState(false);
   const previewPlayer = useMemo(() => new StreamingSpeechPlayer(), []);
 
@@ -202,6 +210,25 @@ export function SettingsWindow(): React.ReactElement {
     setUserMemories(memories);
   }, []);
 
+  const refreshTokenUsage = useCallback(async () => {
+    try {
+      const summary = await getTokenUsageSummary();
+      setTokenUsage(summary);
+    } catch {
+      // keep previous snapshot
+    }
+  }, []);
+
+  const handleResetTokenUsage = useCallback(async () => {
+    try {
+      const next = await resetTokenUsage();
+      setTokenUsage(next);
+      showToast(msg.usage.resetDoneToast);
+    } catch {
+      // ignore
+    }
+  }, [msg.usage.resetDoneToast, showToast]);
+
   const refreshPermissions = useCallback(
     async (announce = false) => {
       const [boot, perms] = await Promise.all([
@@ -240,9 +267,11 @@ export function SettingsWindow(): React.ReactElement {
     void refreshPermissions();
     void refreshAuditAndSkills().catch(() => {});
     void refreshHistoryAndMemories().catch(() => {});
+    void refreshTokenUsage();
 
     const onWindowFocus = () => {
       void refreshPermissions();
+      void refreshTokenUsage();
     };
     const unlistenCfg = subscribeAsync(() =>
       listenConfigUpdated((updated) => {
@@ -265,6 +294,11 @@ export function SettingsWindow(): React.ReactElement {
         void refreshHistoryAndMemories();
       }),
     );
+    const unlistenUsage = subscribeAsync(() =>
+      listenUsageUpdated(() => {
+        void refreshTokenUsage();
+      }),
+    );
     window.addEventListener("focus", onWindowFocus);
     return () => {
       window.removeEventListener("focus", onWindowFocus);
@@ -272,6 +306,7 @@ export function SettingsWindow(): React.ReactElement {
       unlistenTab();
       unlistenHistory();
       unlistenMemories();
+      unlistenUsage();
       if (bannerTimerRef.current !== null) {
         window.clearTimeout(bannerTimerRef.current);
       }
@@ -280,9 +315,17 @@ export function SettingsWindow(): React.ReactElement {
         void saveAppConfig(latestConfigRef.current);
       }
     };
-  }, [refreshAuditAndSkills, refreshHistoryAndMemories, refreshPermissions]);
+  }, [
+    refreshAuditAndSkills,
+    refreshHistoryAndMemories,
+    refreshPermissions,
+    refreshTokenUsage,
+  ]);
 
   useEffect(() => {
+    if (tab === "models") {
+      void refreshTokenUsage();
+    }
     if (tab === "security") {
       void refreshPermissions();
     }
@@ -292,7 +335,13 @@ export function SettingsWindow(): React.ReactElement {
     if (tab === "memory") {
       void refreshHistoryAndMemories().catch(() => {});
     }
-  }, [tab, refreshAuditAndSkills, refreshHistoryAndMemories, refreshPermissions]);
+  }, [
+    tab,
+    refreshAuditAndSkills,
+    refreshHistoryAndMemories,
+    refreshPermissions,
+    refreshTokenUsage,
+  ]);
 
   const isSystemKeychain =
     (config.secretStorageMode ?? "local_encrypted") === "system_keychain";
@@ -539,6 +588,8 @@ export function SettingsWindow(): React.ReactElement {
             activeVaultBadgeLabel={activeVaultBadgeLabel}
             activeVaultSavedLabel={activeVaultSavedLabel}
             handleCostPresetChange={handleCostPresetChange}
+            tokenUsage={tokenUsage}
+            handleResetTokenUsage={handleResetTokenUsage}
           />
         )}
 

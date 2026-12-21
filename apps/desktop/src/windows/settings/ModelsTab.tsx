@@ -37,6 +37,7 @@ import {
   type ModelListResponse,
 } from "../../bridge";
 import type { ModelsTabProps } from "./types";
+import { TokenUsageCard } from "./TokenUsageCard";
 
 interface ProfileEditorDraft {
   mode: "create" | "edit";
@@ -87,6 +88,8 @@ export function ModelsTab({
   activeVaultBadgeLabel,
   activeVaultSavedLabel,
   handleCostPresetChange,
+  tokenUsage,
+  handleResetTokenUsage,
 }: ModelsTabProps): React.ReactElement {
   const normalizedRouting = useMemo(
     () =>
@@ -571,6 +574,13 @@ export function ModelsTab({
           <span>{msg.models.addModel}</span>
         </button>
       </div>
+
+      {/* Token Usage Overview (Today / This Week / This Month) */}
+      <TokenUsageCard
+        summary={tokenUsage}
+        msg={msg}
+        onReset={handleResetTokenUsage}
+      />
 
       {/* Saved Models Warehouse */}
       <div className="obs-card saved-models-card">

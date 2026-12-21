@@ -137,6 +137,21 @@ pub struct Input {
     pub u: InputUnion,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SystemTimeWin {
+    pub w_year: u16,
+    pub w_month: u16,
+    pub w_day_of_week: u16,
+    pub w_day: u16,
+    pub w_hour: u16,
+    pub w_minute: u16,
+    pub w_second: u16,
+    pub w_milliseconds: u16,
+}
+
+const _: () = assert!(std::mem::size_of::<SystemTimeWin>() == 16);
+
 #[link(name = "user32")]
 extern "system" {
     pub fn GetForegroundWindow() -> Hwnd;
@@ -234,6 +249,7 @@ extern "system" {
 extern "system" {
     pub fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
     pub fn GetCurrentThreadId() -> u32;
+    pub fn GetLocalTime(lp_system_time: *mut SystemTimeWin);
 }
 
 pub fn window_title(hwnd: Hwnd) -> String {

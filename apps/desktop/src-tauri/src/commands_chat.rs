@@ -9,8 +9,64 @@ use crate::memory_store::{
 use crate::perception::collect_desktop_context_and_optional_screen;
 use crate::security;
 use crate::security::secret_store::SecretStorageMode;
+use crate::usage_store::{
+    record_llm_usage, record_zero_token_hit, save_token_usage_to_path, token_usage_file_path,
+    LlmUsageSample, TurnTokenUsage,
+};
 use crate::window_layout::hide_ambient_stage_window;
 use crate::{AppRuntimeState, HistoryItem, UserTurnPayload};
+
+struct TurnUsageTracker {
+    provider_used: String,
+    model_used: String,
+    input_tokens: u64,
+    output_tokens: u64,
+    cached_input_tokens: u64,
+    had_llm_usage: bool,
+    had_zero_token_hit: bool,
+}
+
+impl TurnUsageTracker {
+    fn new(default_provider: String, default_model: String) -> Self {
+        Self {
+            provider_used: default_provider,
+            model_used: default_model,
+            input_tokens: 0,
+            output_tokens: 0,
+            cached_input_tokens: 0,
+            had_llm_usage: false,
+            had_zero_token_hit: false,
+        }
+    }
+
+    fn into_turn_usage(self) -> Option<TurnTokenUsage> {
+        if self.had_llm_usage {
+            let total = self.input_tokens.saturating_add(self.output_tokens);
+            Some(TurnTokenUsage {
+                input_tokens: self.input_tokens,
+                output_tokens: self.output_tokens,
+                cached_input_tokens: self.cached_input_tokens,
+                total_tokens: total,
+                provider_used: (!self.provider_used.trim().is_empty())
+                    .then_some(self.provider_used),
+                model_used: (!self.model_used.trim().is_empty()).then_some(self.model_used),
+                zero_token_hit: None,
+            })
+        } else if self.had_zero_token_hit {
+            Some(TurnTokenUsage {
+                input_tokens: 0,
+                output_tokens: 0,
+                cached_input_tokens: 0,
+                total_tokens: 0,
+                provider_used: None,
+                model_used: None,
+                zero_token_hit: Some(true),
+            })
+        } else {
+            None
+        }
+    }
+}
 
 fn append_chat_history(
     app: &AppHandle,
@@ -18,9 +74,16 @@ fn append_chat_history(
     user_text: &str,
     assistant_text: &str,
     input_channel: &str,
+    token_usage: Option<TurnTokenUsage>,
 ) {
     let updated = if let Ok(mut guard) = state.chat_history.write() {
-        let added = append_history_turn(&mut guard, user_text, assistant_text, Some(input_channel));
+        let added = append_history_turn(
+            &mut guard,
+            user_text,
+            assistant_text,
+            Some(input_channel),
+            token_usage,
+        );
         if added {
             if let Ok(path) = history_file_path() {
                 if let Err(err) = save_chat_history_to_path(&path, &guard) {
@@ -43,6 +106,7 @@ fn handle_stream_side_effects(
     endpoint_base: &str,
     json_val: &serde_json::Value,
     assistant_acc: &mut String,
+    turn_usage: &mut TurnUsageTracker,
 ) {
     let evt_type = json_val.get("type").and_then(|v| v.as_str()).unwrap_or("");
     match evt_type {
@@ -85,6 +149,16 @@ fn handle_stream_side_effects(
             }
         }
         "route" => {
+            if let Some(pid) = json_val.get("providerUsed").and_then(|v| v.as_str()) {
+                if !pid.trim().is_empty() {
+                    turn_usage.provider_used = pid.trim().to_string();
+                }
+            }
+            if let Some(mdl) = json_val.get("modelUsed").and_then(|v| v.as_str()) {
+                if !mdl.trim().is_empty() {
+                    turn_usage.model_used = mdl.trim().to_string();
+                }
+            }
             if json_val.get("target").and_then(|v| v.as_str()) == Some("virtual_browser") {
                 ensure_pip_stream_pump(
                     app.clone(),
@@ -93,6 +167,80 @@ fn handle_stream_side_effects(
                     state.pip_stream_active.clone(),
                 );
             }
+        }
+        "usage" => {
+            let raw_in = json_val
+                .get("inputTokens")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            let raw_out = json_val
+                .get("outputTokens")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            let raw_cached = json_val
+                .get("cachedInputTokens")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            let provider = json_val
+                .get("providerId")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&turn_usage.provider_used)
+                .to_string();
+            let model = json_val
+                .get("model")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&turn_usage.model_used)
+                .to_string();
+            let cached_included = json_val
+                .get("cachedIncludedInInput")
+                .and_then(|v| v.as_bool())
+                .unwrap_or_else(|| provider != "anthropic");
+
+            if raw_in > 0 || raw_out > 0 || raw_cached > 0 {
+                let today = state.platform.local_calendar_date();
+                if let Ok(mut guard) = state.token_usage.write() {
+                    let (norm_in, norm_out, norm_cached) = record_llm_usage(
+                        &mut guard,
+                        today,
+                        LlmUsageSample {
+                            provider_id: &provider,
+                            model: &model,
+                            input_tokens: raw_in,
+                            output_tokens: raw_out,
+                            cached_input_tokens: raw_cached,
+                            cached_included_in_input: cached_included,
+                        },
+                    );
+                    turn_usage.provider_used = provider;
+                    turn_usage.model_used = model;
+                    turn_usage.input_tokens = turn_usage.input_tokens.saturating_add(norm_in);
+                    turn_usage.output_tokens = turn_usage.output_tokens.saturating_add(norm_out);
+                    turn_usage.cached_input_tokens =
+                        turn_usage.cached_input_tokens.saturating_add(norm_cached);
+                    turn_usage.had_llm_usage = true;
+                    if let Ok(path) = token_usage_file_path() {
+                        if let Err(err) = save_token_usage_to_path(&path, &guard) {
+                            tracing::warn!("Failed persisting token usage ledger: {err}");
+                        }
+                    }
+                }
+                let _ = app.emit("heymoss://usage-updated", ());
+            }
+        }
+        "tier0_hit" => {
+            let today = state.platform.local_calendar_date();
+            if let Ok(mut guard) = state.token_usage.write() {
+                record_zero_token_hit(&mut guard, today);
+                turn_usage.had_zero_token_hit = true;
+                if let Ok(path) = token_usage_file_path() {
+                    if let Err(err) = save_token_usage_to_path(&path, &guard) {
+                        tracing::warn!("Failed persisting zero-token usage hit: {err}");
+                    }
+                }
+            }
+            let _ = app.emit("heymoss://usage-updated", ());
         }
         "stage_stream_reset" => {
             assistant_acc.clear();
@@ -395,6 +543,10 @@ async fn submit_user_turn_inner(
     let mut stream = response.bytes_stream();
     let mut buffer = String::new();
     let mut assistant_acc = String::new();
+    let mut turn_usage = TurnUsageTracker::new(
+        provider_id.clone(),
+        cfg.model_routing.default_profile.model.clone(),
+    );
 
     while let Some(chunk_res) = stream.next().await {
         let bytes = chunk_res.map_err(|e| format!("Stream read failed: {e}"))?;
@@ -412,6 +564,7 @@ async fn submit_user_turn_inner(
                         &endpoint_base,
                         &json_val,
                         &mut assistant_acc,
+                        &mut turn_usage,
                     );
                     let _ = app.emit("heymoss://chat-stream", json_val);
                 }
@@ -425,6 +578,7 @@ async fn submit_user_turn_inner(
         &user_text_snapshot,
         &assistant_acc,
         &input_channel_snapshot,
+        turn_usage.into_turn_usage(),
     );
     if state.active_turn_gen.load(Ordering::SeqCst) == my_turn_gen {
         state.kill_switch.disarm_when_idle();

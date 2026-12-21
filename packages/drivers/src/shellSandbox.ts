@@ -119,7 +119,13 @@ export function buildMacOsSeatbeltProfile(
       `(literal "${h}/Library/Application Support/heymoss/chat_history.json")`,
     );
     rules.push(
+      `(literal "${h}/Library/Application Support/heymoss/history.json")`,
+    );
+    rules.push(
       `(literal "${h}/Library/Application Support/heymoss/memory.json")`,
+    );
+    rules.push(
+      `(literal "${h}/Library/Application Support/heymoss/token_usage.json")`,
     );
     rules.push(
       `(literal "${h}/Library/Application Support/mingor/credentials.vault")`,

@@ -15,6 +15,7 @@ import {
   upsertUserMemory,
 } from "../../bridge";
 import type { MemoryTabProps } from "./types";
+import { formatCompactTokens, formatExactTokens } from "./tokenUsageFormat";
 
 const MEMORY_CATEGORIES: UserMemoryCategory[] = [
   "preference",
@@ -299,6 +300,29 @@ export function MemoryTab({
                     <span className="history-time mono">
                       {formatTimestamp(entry.timestamp)}
                     </span>
+                    {entry.role === "assistant" && entry.tokenUsage && (
+                      <span
+                        className={`history-usage-badge mono ${entry.tokenUsage.zeroTokenHit ? "zero-tok" : ""}`}
+                        title={
+                          entry.tokenUsage.zeroTokenHit
+                            ? "0 Token"
+                            : [
+                                entry.tokenUsage.modelUsed ?? "",
+                                `${formatExactTokens(entry.tokenUsage.totalTokens)} tok`,
+                                `${msg.usage.inputShort} ${formatExactTokens(entry.tokenUsage.inputTokens)} · ${msg.usage.outputShort} ${formatExactTokens(entry.tokenUsage.outputTokens)}`,
+                                entry.tokenUsage.cachedInputTokens > 0
+                                  ? `${msg.usage.cachedShort} ${formatExactTokens(entry.tokenUsage.cachedInputTokens)}`
+                                  : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" | ")
+                        }
+                      >
+                        {entry.tokenUsage.zeroTokenHit
+                          ? "0 tok ⚡"
+                          : `${formatCompactTokens(entry.tokenUsage.totalTokens)} tok`}
+                      </span>
+                    )}
                   </div>
                   <div className="history-entry-tools">
                     <button

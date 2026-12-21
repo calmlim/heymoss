@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   createDefaultConfig,
+  createEmptyTokenUsageSummary,
   type ActionOverlayEvent,
   type AuditEntry,
   type ChatHistoryEntry,
@@ -16,6 +17,7 @@ import {
   type PipUserInput,
   type PrunedDomSnapshot,
   type SteerAgentResponse,
+  type TokenUsageSummary,
   type UserMemoryCategory,
   type UserMemoryItem,
   type UserTurnInput,
@@ -92,6 +94,7 @@ let browserFallbackConfig: HeyMossConfig = createDefaultConfig();
 const browserFallbackSecrets = new Set<string>(["ollama"]);
 let browserFallbackHistory: ChatHistoryEntry[] = [];
 let browserFallbackMemories: UserMemoryItem[] = [];
+let browserFallbackUsage: TokenUsageSummary = createEmptyTokenUsageSummary();
 
 export async function loadAppConfig(): Promise<HeyMossConfig> {
   if (!isTauriRuntime()) return browserFallbackConfig;
@@ -758,6 +761,26 @@ export async function listenMemoriesUpdated(
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
   return listen("heymoss://memories-updated", () => cb());
+}
+
+export async function getTokenUsageSummary(): Promise<TokenUsageSummary> {
+  if (!isTauriRuntime()) return browserFallbackUsage;
+  return invoke<TokenUsageSummary>("get_token_usage_summary");
+}
+
+export async function resetTokenUsage(): Promise<TokenUsageSummary> {
+  if (!isTauriRuntime()) {
+    browserFallbackUsage = createEmptyTokenUsageSummary();
+    return browserFallbackUsage;
+  }
+  return invoke<TokenUsageSummary>("reset_token_usage");
+}
+
+export async function listenUsageUpdated(
+  cb: () => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen("heymoss://usage-updated", () => cb());
 }
 
 export async function listenSettingsTab(

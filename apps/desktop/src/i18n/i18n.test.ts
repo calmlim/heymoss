@@ -29,6 +29,12 @@ describe("desktop i18n (11 locales + English default + RTL)", () => {
       expect(m.pip.runningDesc.length).toBeGreaterThan(0);
       expect(m.voiceRuntime.recognizing.length).toBeGreaterThan(0);
       expect(m.stage.readAloud.length).toBeGreaterThan(0);
+      expect(m.usage.title.length).toBeGreaterThan(0);
+      expect(m.usage.today.length).toBeGreaterThan(0);
+      expect(m.usage.thisWeek.length).toBeGreaterThan(0);
+      expect(m.usage.thisMonth.length).toBeGreaterThan(0);
+      expect(m.usage.cacheHitRate(42).length).toBeGreaterThan(0);
+      expect(m.usage.zeroTokenSaved(3).length).toBeGreaterThan(0);
     }
     expect(getMessages("ru-RU").nav.models).toBe("Модели");
     expect(getMessages("ar-SA").nav.models).toBe("النماذج");

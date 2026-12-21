@@ -167,6 +167,25 @@ export interface UiMessages {
     keyPendingSave: string;
     emptySavedList: string;
   };
+  usage: {
+    title: string;
+    today: string;
+    thisWeek: string;
+    thisMonth: string;
+    allTime: string;
+    inputShort: string;
+    outputShort: string;
+    cachedShort: string;
+    cacheHitRate: (pct: number) => string;
+    zeroTokenSaved: (count: number) => string;
+    requestsCount: (count: number) => string;
+    last7Days: string;
+    byModel: string;
+    noUsageYet: string;
+    reset: string;
+    confirmReset: string;
+    resetDoneToast: string;
+  };
   execution: {
     title: string;
     openPip: string;

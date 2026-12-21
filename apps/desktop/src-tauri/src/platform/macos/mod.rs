@@ -342,6 +342,25 @@ impl DesktopPlatform for MacOsPlatform {
         }
         "en-US".into()
     }
+
+    fn local_calendar_date(&self) -> (i32, u8, u8) {
+        let utc_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let offset_secs = unsafe {
+            let tz = native_cg::CFTimeZoneCopySystem();
+            if tz.is_null() {
+                0
+            } else {
+                let now_cf = native_cg::CFAbsoluteTimeGetCurrent();
+                let off = native_cg::CFTimeZoneGetSecondsFromGMT(tz, now_cf).round() as i64;
+                native_cg::CFRelease(tz);
+                off
+            }
+        };
+        crate::usage_store::civil_from_unix_secs(utc_secs.saturating_add(offset_secs))
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -368,6 +387,10 @@ mod tests {
         // Verify CFDictionaryCreate + AXIsProcessTrustedWithOptions FFI path never crashes
         let ax_direct = native_cg::has_accessibility_permission();
         let ax_opts = native_cg::check_accessibility_with_options(false);
+        let (ly, lm, ld) = platform.local_calendar_date();
+        assert!((2024..=2100).contains(&ly));
+        assert!((1..=12).contains(&lm));
+        assert!((1..=31).contains(&ld));
         assert_eq!(ax_direct, ax_opts);
 
         let (cx, cy) = platform

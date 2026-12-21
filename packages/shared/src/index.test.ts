@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ActionOverlayEventSchema,
   BUILTIN_MCP_PRESETS,
+  ChatHistoryEntrySchema,
   ChatStreamEventSchema,
   DisplayNormalizedCoordSchema,
   HeyMossConfigSchema,
@@ -14,11 +15,14 @@ import {
   SentenceChunker,
   SidecarMessageSchema,
   ThinkingLevelSchema,
+  TokenUsageSummarySchema,
+  TurnTokenUsageSchema,
   activateSavedModelProfile,
   buildSecretKeyForProfile,
   classifySteeringIntent,
   classifySystemNoticeKind,
   createDefaultConfig,
+  createEmptyTokenUsageSummary,
   ensureSavedModelProfiles,
   getProviderPreset,
   resolveProfileSecretKey,
@@ -493,5 +497,49 @@ describe("@heymoss/shared schemas", () => {
       screenVisionPaused: true,
     });
     expect(shielded.screenVisionPaused).toBe(true);
+  });
+
+  it("validates token usage summary, extended usage SSE events, and optional history turn usage", () => {
+    const empty = TokenUsageSummarySchema.parse(
+      createEmptyTokenUsageSummary(new Date(2026, 11, 21)),
+    );
+    expect(empty.todayDate).toBe("2026-12-21");
+    expect(empty.weekStartDate).toBe("2026-12-21");
+    expect(empty.monthStartDate).toBe("2026-12-01");
+    expect(empty.dailyTrend).toHaveLength(7);
+
+    const usageEvt = ChatStreamEventSchema.parse({
+      type: "usage",
+      turnId: "turn-1",
+      inputTokens: 1200,
+      outputTokens: 340,
+      cachedInputTokens: 600,
+      providerId: "deepseek",
+      model: "deepseek-chat",
+      cachedIncludedInInput: true,
+    });
+    expect(usageEvt.type).toBe("usage");
+
+    const legacyHistory = ChatHistoryEntrySchema.parse({
+      id: "msg-1",
+      role: "assistant",
+      content: "hello",
+      timestamp: 1700000000000,
+    });
+    expect(legacyHistory.tokenUsage).toBeUndefined();
+
+    const turnUsage = TurnTokenUsageSchema.parse({
+      inputTokens: 1500,
+      outputTokens: 250,
+      cachedInputTokens: 500,
+      totalTokens: 1750,
+      providerUsed: "anthropic",
+      modelUsed: "claude-sonnet-4",
+    });
+    const enrichedHistory = ChatHistoryEntrySchema.parse({
+      ...legacyHistory,
+      tokenUsage: turnUsage,
+    });
+    expect(enrichedHistory.tokenUsage?.totalTokens).toBe(1750);
   });
 });

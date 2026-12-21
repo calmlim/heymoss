@@ -460,6 +460,10 @@ export const ChatStreamEventSchema = z.discriminatedUnion("type", [
     inputTokens: z.number().int().nonnegative(),
     outputTokens: z.number().int().nonnegative(),
     cachedInputTokens: z.number().int().nonnegative().default(0),
+    providerId: LlmProviderIdSchema.optional(),
+    model: z.string().optional(),
+    /** True when `inputTokens` already includes `cachedInputTokens` (OpenAI/DeepSeek/Gemini); false for Anthropic. */
+    cachedIncludedInInput: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("tier0_hit"),

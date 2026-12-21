@@ -6,6 +6,7 @@ import type {
   CostPreset,
   HeyMossConfig,
   HeyMossSkill,
+  TokenUsageSummary,
   UserMemoryItem,
 } from "@heymoss/shared";
 import type { OrbThemeMetadata } from "@heymoss/orb-engine";
@@ -44,6 +45,8 @@ export interface ModelsTabProps extends SettingsSharedProps {
   activeVaultBadgeLabel: string;
   activeVaultSavedLabel: string;
   handleCostPresetChange: (preset: CostPreset, label: string) => Promise<void>;
+  tokenUsage: TokenUsageSummary;
+  handleResetTokenUsage: () => Promise<void>;
 }
 
 export interface AppearanceTabProps extends SettingsSharedProps {

@@ -1167,4 +1167,14 @@ pub trait DesktopPlatform:
         }
         "en-US".into()
     }
+
+    /// Returns the host OS's current local calendar date as `(year, month, day)`
+    /// (`month` in `1..=12`, `day` in `1..=31`). Defaults to UTC civil date fallback.
+    fn local_calendar_date(&self) -> (i32, u8, u8) {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        crate::usage_store::civil_from_unix_secs(secs)
+    }
 }

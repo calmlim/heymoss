@@ -96,6 +96,9 @@ extern "C" {
     pub static kCFBooleanFalse: *const c_void;
     pub fn CFRetain(cf: *const c_void) -> *const c_void;
     pub fn CFRelease(cf: *const c_void);
+    pub fn CFAbsoluteTimeGetCurrent() -> f64;
+    pub fn CFTimeZoneCopySystem() -> *const c_void;
+    pub fn CFTimeZoneGetSecondsFromGMT(tz: *const c_void, at: f64) -> f64;
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]

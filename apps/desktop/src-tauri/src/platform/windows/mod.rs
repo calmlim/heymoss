@@ -647,6 +647,22 @@ impl DesktopPlatform for WindowsPlatform {
         }
         "en-US".into()
     }
+
+    fn local_calendar_date(&self) -> (i32, u8, u8) {
+        let mut st = native_win32::SystemTimeWin::default();
+        unsafe {
+            native_win32::GetLocalTime(&mut st);
+        }
+        if st.w_year >= 1970 && (1..=12).contains(&st.w_month) && (1..=31).contains(&st.w_day) {
+            (st.w_year as i32, st.w_month as u8, st.w_day as u8)
+        } else {
+            let secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            crate::usage_store::civil_from_unix_secs(secs)
+        }
+    }
 }
 
 #[cfg(all(test, target_os = "windows"))]

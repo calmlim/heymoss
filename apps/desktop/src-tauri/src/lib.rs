@@ -5,6 +5,7 @@ pub mod memory_store;
 pub mod platform;
 pub mod security;
 pub mod sidecar;
+pub mod usage_store;
 
 mod commands_chat;
 mod commands_pip_skills;
@@ -44,6 +45,10 @@ use tray::{
     graceful_quit_app, refresh_tray_and_window_titles, refresh_window_titles, resolve_tray_labels,
     setup_system_tray,
 };
+use usage_store::{
+    compute_usage_summary, load_token_usage_from_path, save_token_usage_to_path,
+    token_usage_file_path, TokenUsageLedger, TokenUsageSummary,
+};
 use window_layout::{
     dispatch_action_overlay, hide_action_overlay, hide_ambient_stage_window,
     toggle_window_visibility, OrbWindowLayoutState,
@@ -61,6 +66,7 @@ pub struct AppRuntimeState {
     pub orb_layout: StdMutex<OrbWindowLayoutState>,
     pub chat_history: RwLock<Vec<ChatHistoryEntry>>,
     pub user_memories: Arc<RwLock<Vec<UserMemoryItem>>>,
+    pub token_usage: RwLock<TokenUsageLedger>,
     pub takeover: Arc<TakeoverGuard>,
     pub host_bridge_url: RwLock<Option<String>>,
     pub overlay_hide_gen: Arc<AtomicU64>,
@@ -574,6 +580,31 @@ fn delete_user_memory(
     Ok(removed)
 }
 
+#[tauri::command]
+fn get_token_usage_summary(state: State<'_, AppRuntimeState>) -> Result<TokenUsageSummary, String> {
+    let today = state.platform.local_calendar_date();
+    let guard = state.token_usage.read().map_err(|e| e.to_string())?;
+    Ok(compute_usage_summary(&guard, today))
+}
+
+#[tauri::command]
+fn reset_token_usage(
+    app: AppHandle,
+    state: State<'_, AppRuntimeState>,
+) -> Result<TokenUsageSummary, String> {
+    let today = state.platform.local_calendar_date();
+    let summary = {
+        let mut guard = state.token_usage.write().map_err(|e| e.to_string())?;
+        *guard = TokenUsageLedger::default();
+        if let Ok(path) = token_usage_file_path() {
+            save_token_usage_to_path(&path, &guard)?;
+        }
+        compute_usage_summary(&guard, today)
+    };
+    let _ = app.emit("heymoss://usage-updated", ());
+    Ok(summary)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let session_token = generate_session_token();
@@ -585,6 +616,9 @@ pub fn run() {
         .unwrap_or_default();
     let initial_memories = memory_file_path()
         .map(|p| load_user_memories_from_path(&p))
+        .unwrap_or_default();
+    let initial_token_usage = token_usage_file_path()
+        .map(|p| load_token_usage_from_path(&p))
         .unwrap_or_default();
     let shared_memories = Arc::new(RwLock::new(initial_memories));
     let bridge_memories = shared_memories.clone();
@@ -620,6 +654,7 @@ pub fn run() {
         orb_layout: StdMutex::new(OrbWindowLayoutState::default()),
         chat_history: RwLock::new(initial_history),
         user_memories: shared_memories,
+        token_usage: RwLock::new(initial_token_usage),
         takeover,
         host_bridge_url: RwLock::new(None),
         overlay_hide_gen,
@@ -835,6 +870,8 @@ pub fn run() {
             list_user_memories,
             upsert_user_memory,
             delete_user_memory,
+            get_token_usage_summary,
+            reset_token_usage,
             commands_pip_skills::pip_start,
             commands_pip_skills::pip_navigate,
             commands_pip_skills::pip_set_takeover,
